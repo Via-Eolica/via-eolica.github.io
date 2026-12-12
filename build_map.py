@@ -25,6 +25,9 @@ with tempfile.TemporaryDirectory() as tmp:
     #panel a[href="bgr_drone_zones.kml"] {display:none!important}
     </style>"""
     s = s.replace("</head>", css+"</head>", 1)
+    # Never fetch drone zones, even if an old dataset remains in browser cache.
+    assert "\nwxLoadZones();" in s
+    s = s.replace("\nwxLoadZones();", "\nwxZoneCounts();", 1)
     # Empty the aviation zone dataset, keeping the expected GeoJSON schema.
     (dest/"zones.json").write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
     # Prevent aviation switches from being restored from saved or shared views.
