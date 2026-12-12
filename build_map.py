@@ -136,4 +136,21 @@ with tempfile.TemporaryDirectory() as tmp:
     anchor = "var BM_ORDER = ['osm', 'sat', 'dark', 'topo', 'winter', 'landscape'];"
     assert anchor in s
     s = s.replace(anchor, "delete BM.topo; delete BM.winter; delete BM.landscape;\nvar BM_ORDER = ['osm', 'sat', 'dark'];", 1)
+    # User-supplied unofficial XYZ endpoints; availability and usage rights unverified.
+    anchor = "var wxBasemap = '';"
+    google = """var GOOGLE_XYZ = {google_hybrid:'y',google_satellite:'s'};
+    Object.keys(GOOGLE_XYZ).forEach(function(id){
+      BM[id]={layers:[id],dark:true,name:id==='google_hybrid'?'Google Hybrid':'Google Satellite',border:'#ee2b2b'};
+      BM_ORDER.push(id); BM_ALL.push(id);
+    });
+    function googleEnsure(id){
+      if(!GOOGLE_XYZ[id] || map.getLayer(id)) return;
+      if(!map.getSource(id)) map.addSource(id,{type:'raster',tileSize:256,tiles:['https://mt0.google.com/vt/lyrs='+GOOGLE_XYZ[id]+'&hl=en&x={x}&y={y}&z={z}'],attribution:'Google'});
+      map.addLayer({id:id,type:'raster',source:id,layout:{visibility:'none'}},map.getLayer('osm')?'osm':undefined);
+    }
+    """
+    assert anchor in s
+    s=s.replace(anchor,google+anchor,1)
+    assert "  kadeEnsure(id);" in s
+    s=s.replace("  kadeEnsure(id);","  googleEnsure(id);\\n  kadeEnsure(id);",1)
     p.write_text(s,encoding="utf-8")
