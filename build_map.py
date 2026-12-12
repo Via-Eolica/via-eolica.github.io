@@ -85,4 +85,54 @@ with tempfile.TemporaryDirectory() as tmp:
     [data-i18n="natNote"]{display:none!important}
     </style>"""
     s = s.replace("</head>",css+"</head>",1)
+    # Discover compatible WMS layers at build time; keep documented fallback.
+    import urllib.request, xml.etree.ElementTree as ET, json
+    endpoint = "https://kade.si/cgi-bin/mapserv"
+    layers = [("BGtopoVJ-raster-v3.00","BGtopoVJ"),("ETK-1-5000","ЕТК 1:5000")]
+    try:
+        with urllib.request.urlopen(endpoint+"?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetCapabilities",timeout=15) as response:
+            root=ET.fromstring(response.read())
+        for el in root.iter():
+            el.tag=el.tag.split("}")[-1]
+        found=[]
+        def walk(el, inherited):
+            crs=inherited | set(" ".join(x.text or "" for x in el.findall("SRS")+el.findall("CRS")).split())
+            name=el.findtext("Name")
+            if name and "EPSG:3857" in crs:
+                found.append((name,el.findtext("Title") or name))
+            for child in el.findall("Layer"):
+                walk(child,crs)
+        for el in root.findall("./Capability/Layer"):
+            walk(el,set())
+        if found: layers=found
+    except Exception as exc:
+        print("WMS catalog unavailable; documented fallback:",exc)
+    js = """
+    var KADE = """+json.dumps(layers,ensure_ascii=True).replace("<","\\u003c")+""";
+    KADE.forEach(function(entry,i){
+      var id='kade_'+i;
+      BM[id]={layers:[id],dark:false,name:entry[1],border:'#666a70'};
+      BM_ALL.push(id);
+    });
+    function kadeEnsure(id){
+      if(id.indexOf('kade_')!==0 || map.getLayer(id)) return;
+      var entry=KADE[Number(id.slice(5))]; if(!entry) return;
+      if(!map.getSource(id)) map.addSource(id,{type:'raster',tileSize:256,tiles:['https://kade.si/cgi-bin/mapserv?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&STYLES=&LAYERS='+encodeURIComponent(entry[0])],attribution:'<a href="https://kade.si/">kade.si</a>'});
+      map.addLayer({id:id,type:'raster',source:id},map.getLayer('osm')?'osm':undefined);
+    }
+    """
+    anchor="var wxBasemap = '';"
+    assert anchor in s
+    s=s.replace(anchor,js+anchor,1)
+    s=s.replace("  BM_ALL.forEach(function(l)", "  kadeEnsure(id);\n  BM_ALL.forEach(function(l)",1)
+    anchor="    panel.innerHTML = html;"
+    assert anchor in s
+    s=s.replace(anchor,"""    html += '<details id="kadesub" '+(wxBasemap.indexOf('kade_')===0?'open':'')+'><summary style="cursor:pointer;padding:10px">kade.si (WMS)</summary>';
+    KADE.forEach(function(entry,i){
+      var safe=entry[1].replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      html += '<button class="bmopt" data-bm="kade_'+i+'"><span class="bmdot"></span><span>'+safe+'</span></button>';
+    });
+    html += '</details>';
+    """+anchor,1)
+    s=s.replace("</head>","<style>#bmpanel{max-height:75vh;overflow-y:auto}#kadesub .bmopt{padding-left:20px}</style></head>",1)
     p.write_text(s,encoding="utf-8")
