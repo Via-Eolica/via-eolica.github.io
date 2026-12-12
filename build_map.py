@@ -249,4 +249,10 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace('href="manifest.webmanifest"','href="manifest.webmanifest?v=via-eolica-1"')
     s=s.replace('href="icons/apple-touch-icon.png?v=2"','href="icons/via-eolica-180.png"')
     s=s.replace('name="apple-mobile-web-app-title" content="Дрон зони"','name="apple-mobile-web-app-title" content="Via Eolica"')
+    # Keep the address bar clean; preserve incoming shared view until parsed.
+    anchor = "history.replaceState(null, '', '#' + c.lat.toFixed(5) + '/' + c.lng.toFixed(5) + '/' + map.getZoom().toFixed(2));"
+    assert anchor in s
+    s=s.replace(anchor,"history.replaceState(history.state, '', location.pathname);",1)
+    s=s.replace("</head>","<script>(function(){var u=new URL(location.href);Array.from(u.searchParams.keys()).forEach(function(k){if(k.toLowerCase().indexOf('utm_')===0)u.searchParams.delete(k);});if(u.href!==location.href)history.replaceState(history.state,'',u.pathname+u.search+u.hash);})();</script></head>",1)
+    s=s.replace("location.href = location.pathname + location.hash;","location.href = location.pathname + '#' + map.getCenter().lat.toFixed(5) + '/' + map.getCenter().lng.toFixed(5) + '/' + map.getZoom().toFixed(2);")
     p.write_text(s,encoding="utf-8")
