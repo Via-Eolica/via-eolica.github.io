@@ -1,9 +1,10 @@
 // Deploy only with provider permission.
-const origin = "https://ladenspark-beep.github.io";
+const origins = new Set(["https://ladenspark-beep.github.io","https://via-eolica.github.io"]);
 const layers = new Set("BGtopoVJ-raster-v3.00 ETK-1-5000 ETK-5k-10k BGtopo-1933 BGtopo-126k BGtopo-210k GkME-200k BGtopo-100k Landsat-8 Sentinel-2 orthophoto-BG-2021 orthophoto-BG-2022 orthophoto-BG-2023 orthophoto-BG-2024 SEEtopo".split(" "));
 export default { async fetch(request) {
+ const origin = request.headers.get("Origin");
  const headers = {"Access-Control-Allow-Origin":origin,"Vary":"Origin","Access-Control-Allow-Methods":"GET, OPTIONS"};
- if(request.headers.get("Origin")!==origin) return new Response("Forbidden",{status:403});
+ if(!origins.has(origin)) return new Response("Forbidden",{status:403});
  if(request.method==="OPTIONS") return new Response(null,{status:204,headers});
  if(request.method!=="GET") return new Response("Method not allowed",{status:405,headers});
  const p=new URL(request.url).searchParams;
