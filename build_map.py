@@ -218,4 +218,9 @@ with tempfile.TemporaryDirectory() as tmp:
     </script>"""
     assert "</body>" in s
     s=s.replace("</body>",gwa+"</body>",1)
+    # Publish project-specific information page and replace only the footer link.
+    shutil.copy2("about.html",dest/"about.html")
+    anchor = 'href="https://github.com/MartinovEm/drone-zones-bg" target="_blank" rel="noopener" data-i18n="moreinfo"'
+    assert anchor in s
+    s=s.replace(anchor,'href="about.html" target="_blank" rel="noopener" data-i18n="moreinfo"',1)
     p.write_text(s,encoding="utf-8")
