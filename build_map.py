@@ -160,6 +160,24 @@ with tempfile.TemporaryDirectory() as tmp:
     # GWA: publish original rasters and lazy-load independent image overlays.
     for name in ("BGR_wind-speed_150m.tif","BGR_power-density_150m.tif"):
         shutil.copy2(name,dest/name)
+    import rasterio
+    from rasterio.warp import calculate_default_transform, reproject, Resampling, transform_bounds
+    import numpy as np
+    from PIL import Image
+    metadata={}
+    for k,maximum in (("wind-speed",12),("power-density",2500)):
+        with rasterio.open("BGR_"+k+"_150m.tif") as src:
+            tr,w,h=calculate_default_transform(src.crs,"EPSG:3857",src.width,src.height,*src.bounds)
+            arr=np.full((h,w),np.nan,dtype="float32")
+            reproject(rasterio.band(src,1),arr,src_transform=src.transform,src_crs=src.crs,src_nodata=src.nodata,dst_transform=tr,dst_crs="EPSG:3857",dst_nodata=np.nan,resampling=Resampling.nearest)
+            valid=np.isfinite(arr)&(arr>=0)
+            rgba=np.zeros((h,w,4),dtype=np.uint8)
+            for i,channel in enumerate(zip(*[(37,52,148),(65,182,196),(255,255,178),(253,141,60),(189,0,38)])):
+                rgba[:,:,i][valid]=np.interp(arr[valid],np.linspace(0,maximum,5),channel).astype(np.uint8)
+            rgba[:,:,3][valid]=255
+            Image.fromarray(rgba).save(dest/("gwa-"+k+".png"))
+            bounds=rasterio.transform.array_bounds(h,w,tr)
+            metadata[k]=list(transform_bounds("EPSG:3857","EPSG:4326",*bounds))
     gwa = """<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
     <script>
     (function(){
@@ -170,7 +188,7 @@ with tempfile.TemporaryDirectory() as tmp:
         el.innerHTML='<details><summary style="cursor:pointer">ВЯТЪРЕН ПОТЕНЦИАЛ · 150 m</summary><select id="gwaChoice" style="max-width:100%"><option value="">Изключен</option><option value="wind-speed">Скорост на вятъра (m/s)</option><option value="power-density">Плътност на мощността (W/m²)</option></select><div>Непрозрачност <input id="gwaOpacity" type="range" min="0" max="100" value="65"></div><div style="height:12px;background:linear-gradient(to right,#253494,#41b6c4,#ffffb2,#fd8d3c,#bd0026)"></div><div id="gwaLegend"></div><small id="gwaStatus"></small><small> Global Wind Atlas · DTU / World Bank</small></details>';
         panel.appendChild(el);
         var choice=el.querySelector('#gwaChoice'), opacity=el.querySelector('#gwaOpacity'), status=el.querySelector('#gwaStatus'), legend=el.querySelector('#gwaLegend'), seq=0, datasets={};
-        var colors=[[37,52,148],[65,182,196],[255,255,178],[253,141,60],[189,0,38]];
+        var bounds="""+json.dumps(metadata)+""";
         function hide(){Object.keys(datasets).forEach(function(k){if(map.getLayer('gwa-'+k))map.setLayoutProperty('gwa-'+k,'visibility','none');});}
         choice.onchange=async function(){
           var k=choice.value, n=++seq; hide(); status.textContent=''; legend.textContent='';
@@ -180,11 +198,7 @@ with tempfile.TemporaryDirectory() as tmp:
           try{
             status.textContent='Зареждане…';
             if(!datasets[k]){
-              var t=await GeoTIFF.fromUrl('BGR_'+k+'_150m.tif'), im=await t.getImage(), w=im.getWidth(), h=im.getHeight(), b=im.getBoundingBox(), a=(await im.readRasters())[0], nd=im.getGDALNoData();
-              if(im.getGeoKeys().GeographicTypeGeoKey!==4326)throw Error('Unsupported CRS');
-              var cv=document.createElement('canvas');cv.width=w;cv.height=h;var ctx=cv.getContext('2d'), pix=ctx.createImageData(w,h);
-              for(var i=0;i<a.length;i++){var v=a[i];if(!Number.isFinite(v)||v===nd||v<0)continue;var q=Math.min(4,Math.max(0,v/max*4)),j=Math.min(3,Math.floor(q)),f=q-j;for(var c=0;c<3;c++)pix.data[i*4+c]=Math.round(colors[j][c]*(1-f)+colors[j+1][c]*f);pix.data[i*4+3]=255;}
-              ctx.putImageData(pix,0,0);datasets[k]={a:a,w:w,h:h,b:b,nd:nd,url:cv.toDataURL('image/png')};
+              datasets[k]={b:bounds[k],url:'gwa-'+k+'.png'};
             }
             if(n!==seq)return;
             var d=datasets[k],id='gwa-'+k,b=d.b;
@@ -197,7 +211,7 @@ with tempfile.TemporaryDirectory() as tmp:
           }catch(e){if(n===seq)status.textContent='Грешка при зареждане: '+e.message;}
         };
         opacity.oninput=function(){var id='gwa-'+choice.value;if(map.getLayer(id))map.setPaintProperty(id,'raster-opacity',Number(opacity.value)/100);};
-        map.on('click',function(e){var k=choice.value,d=datasets[k];if(!d)return;var x=Math.floor((e.lngLat.lng-d.b[0])/(d.b[2]-d.b[0])*d.w),y=Math.floor((d.b[3]-e.lngLat.lat)/(d.b[3]-d.b[1])*d.h);if(x<0||y<0||x>=d.w||y>=d.h)return;var v=d.a[y*d.w+x];status.textContent=Number.isFinite(v)&&v!==d.nd&&v>=0?v.toFixed(2)+(k==='wind-speed'?' m/s':' W/m²'):'Няма данни';});
+        map.on('click',async function(e){var k=choice.value,d=datasets[k];if(!d)return;try{if(!d.a){var t=await GeoTIFF.fromUrl('BGR_'+k+'_150m.tif'),im=await t.getImage();d.a=(await im.readRasters())[0];d.w=im.getWidth();d.h=im.getHeight();d.rawBounds=im.getBoundingBox();d.nd=im.getGDALNoData();} }catch(err){status.textContent='Справката не е налична';return;} if(choice.value!==k)return;var b=d.rawBounds,x=Math.floor((e.lngLat.lng-b[0])/(b[2]-b[0])*d.w),y=Math.floor((b[3]-e.lngLat.lat)/(b[3]-b[1])*d.h);if(x<0||y<0||x>=d.w||y>=d.h)return;var v=d.a[y*d.w+x];status.textContent=Number.isFinite(v)&&v!==d.nd&&v>=0?v.toFixed(2)+(k==='wind-speed'?' m/s':' W/m²'):'Няма данни';});
       }
       if(typeof map!=='undefined'){if(map.loaded())init();else map.once('load',init);}
     })();
