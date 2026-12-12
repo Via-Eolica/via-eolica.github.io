@@ -40,4 +40,24 @@ with tempfile.TemporaryDirectory() as tmp:
     })();
     """
     s = s.replace(marker, guard+marker, 1)
+    # Natura SPA (A and combined C): blue, reverse diagonal hatch.
+    bird = "['in', ['get', 't'], ['literal', ['A','C']]]"
+    anchor = "function natMsg(){"
+    assert anchor in s
+    s = s.replace(anchor, """function natBirdHatch(){
+      if (map.hasImage('natbirdhatch')) return;
+      var pr=2,S=16,cv=document.createElement('canvas'); cv.width=cv.height=S*pr;
+      var x=cv.getContext('2d'); x.scale(pr,pr); x.strokeStyle='rgba(21,101,192,0.65)'; x.lineWidth=1.2;
+      for(var o=-S;o<=S;o+=8){x.beginPath();x.moveTo(o,0);x.lineTo(o+S,S);x.stroke();}
+      map.addImage('natbirdhatch',{width:S*pr,height:S*pr,data:x.getImageData(0,0,S*pr,S*pr).data},{pixelRatio:pr});
+    }
+    """+anchor,1)
+    for before, after in [
+      ("natHatch();", "natHatch(); natBirdHatch();"),
+      ("'fill-color': NAT_COL", "'fill-color': ['case', "+bird+", '#1976d2', NAT_COL]"),
+      ("'fill-pattern': 'nathatch'", "'fill-pattern': ['case', "+bird+", 'natbirdhatch', 'nathatch']"),
+      ("'line-color': NAT_EDGE", "'line-color': ['case', "+bird+", '#0d47a1', NAT_EDGE]"),
+    ]:
+        assert before in s, before
+        s=s.replace(before,after,1)
     p.write_text(s,encoding="utf-8")
