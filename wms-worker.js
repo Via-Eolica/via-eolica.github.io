@@ -12,8 +12,8 @@ export default { async fetch(request) {
  if(!layers.has(layer)||nums.length!==4||!nums.every(Number.isFinite)||nums.some(n=>Math.abs(n)>20037509)||nums[0]>=nums[2]||nums[1]>=nums[3]) return new Response("Invalid layer or bounds",{status:400,headers});
  const q=new URLSearchParams({SERVICE:"WMS",VERSION:"1.3.0",REQUEST:"GetMap",CRS:"EPSG:3857",BBOX:nums.join(","),WIDTH:"256",HEIGHT:"256",FORMAT:"image/png",STYLES:"",LAYERS:layer});
  try {
- const r=await fetch("https://www.kade.si/cgi-bin/mapserv?"+q,{redirect:"error",cf:{cacheEverything:true,cacheTtl:3600}});
+ const r=await fetch("https://www.kade.si/cgi-bin/mapserv?"+q,{redirect:"manual",cf:{cacheEverything:true,cacheTtl:3600}});
  if(!r.ok||!(r.headers.get("Content-Type")||"").startsWith("image/")) return new Response("WMS upstream error",{status:502,headers});
  return new Response(r.body,{headers:{...headers,"Content-Type":r.headers.get("Content-Type"),"Cache-Control":"public, max-age=3600"}});
- } catch {return new Response("WMS unavailable",{status:502,headers});}
+ } catch (err) {console.error("WMS fetch failed:",err.message);return new Response("WMS unavailable",{status:502,headers});}
 }};
