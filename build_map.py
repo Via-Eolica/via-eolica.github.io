@@ -132,4 +132,8 @@ with tempfile.TemporaryDirectory() as tmp:
     html += '</details>';
     """+anchor,1)
     s=s.replace("</head>","<style>#bmpanel{max-height:75vh;overflow-y:auto}#kadesub .bmopt{padding-left:20px}</style></head>",1)
+    # Retire MapTiler basemap choices; saved retired choices fall back to OSM.
+    anchor = "var BM_ORDER = ['osm', 'sat', 'dark', 'topo', 'winter', 'landscape'];"
+    assert anchor in s
+    s = s.replace(anchor, "delete BM.topo; delete BM.winter; delete BM.landscape;\nvar BM_ORDER = ['osm', 'sat', 'dark'];", 1)
     p.write_text(s,encoding="utf-8")
