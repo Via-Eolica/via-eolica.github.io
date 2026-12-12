@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     #panel .psec:has([data-i18n="secZones"]),
     #panel .psec:has([data-i18n="secAir"]),
     #panel .psec:has([data-i18n="secNotam"]),
+    #cbFire,[data-i18n="fireNote"],#wxfirefresh,#wxfiremsg,
     #flsec,#wxgj,#plnbtn,#ognbtn,#rulesbtn,#info,
     #panel a[href="bgr_drone_zones.kml"] {display:none!important}
     </style>"""
@@ -30,7 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
     marker = "// ---- restore the saved layer switches"
     assert marker in s
     guard = """(function(){
-      var keys=['gj','airc','airs','act','aero','notam','pln','ogn'];
+      var keys=['gj','airc','airs','act','aero','notam','pln','ogn','fire'];
       var get=ST.get;
       ST.get=function(k,d){return keys.indexOf(k)>=0 ? false : get.call(ST,k,d);};
     })();
