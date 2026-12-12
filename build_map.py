@@ -140,4 +140,21 @@ with tempfile.TemporaryDirectory() as tmp:
     (dest/"via-eolica.svg").write_text("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#eaf5f2"/><path d="M29 29L27 57H37L34 29" fill="#527b80"/><g fill="#167d78"><path id="blade" d="M32 27C26 19 29 6 33 3C37 10 36 20 34 27Z"/><use href="#blade" transform="rotate(120 32 28)"/><use href="#blade" transform="rotate(240 32 28)"/></g><circle cx="32" cy="28" r="4" fill="#164e63"/></svg>""",encoding="utf-8")
     s = re.sub(r'<link\\b[^>]*\\brel=["\\\'][^"\\\']*\\bicon\\b[^"\\\']*["\\\'][^>]*>', '', s, flags=re.I)
     s = s.replace("</head>", '<link rel="icon" type="image/svg+xml" href="via-eolica.svg?v=1"></head>', 1)
+    # User-supplied unofficial XYZ endpoints; availability and usage rights unverified.
+    anchor = "var wxBasemap = '';"
+    google = """var GOOGLE_XYZ = {google_hybrid:'y',google_satellite:'s'};
+    Object.keys(GOOGLE_XYZ).forEach(function(id){
+      BM[id]={layers:[id],dark:true,name:id==='google_hybrid'?'Google Hybrid':'Google Satellite',border:'#ee2b2b'};
+      BM_ORDER.push(id); BM_ALL.push(id);
+    });
+    function googleEnsure(id){
+      if(!GOOGLE_XYZ[id] || map.getLayer(id)) return;
+      if(!map.getSource(id)) map.addSource(id,{type:'raster',tileSize:256,tiles:['https://mt0.google.com/vt/lyrs='+GOOGLE_XYZ[id]+'&hl=en&x={x}&y={y}&z={z}'],attribution:'Google'});
+      map.addLayer({id:id,type:'raster',source:id,layout:{visibility:'none'}},map.getLayer('osm')?'osm':undefined);
+    }
+    """
+    assert anchor in s
+    s=s.replace(anchor,google+anchor,1)
+    assert "  kadeEnsure(id);" in s
+    s=s.replace("  kadeEnsure(id);","  googleEnsure(id);\n  kadeEnsure(id);",1)
     p.write_text(s,encoding="utf-8")
