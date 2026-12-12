@@ -69,4 +69,20 @@ with tempfile.TemporaryDirectory() as tmp:
       """+anchor,1)
     s = s.replace("['wxnat-line', 'wxnat-hatch', 'wxnat-fill']", "['wxnat-line', 'wxnat-birdhatch', 'wxnat-hatch', 'wxnat-fill']")
     s = s.replace("window.wxNatUrl = 'natura.json';", "window.wxNatUrl = 'natura.json?v=spa-blue-2';")
+    # Show the two Natura symbologies in the existing Nature menu.
+    legend = """<div class="flnote" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0">
+    <span><i style="display:inline-block;width:22px;height:13px;vertical-align:middle;border:1px solid #0d47a1;background:repeating-linear-gradient(45deg,transparent 0 4px,#1565c0 4px 5px)"></i> <span class="ve-spa"></span></span>
+    <span><i style="display:inline-block;width:22px;height:13px;vertical-align:middle;border:1px solid #1b5e20;background:repeating-linear-gradient(-45deg,transparent 0 4px,#2e7d32 4px 5px)"></i> <span class="ve-sci"></span></span></div>"""
+    anchor = '<div class="flnote" data-i18n="natNote">'
+    assert anchor in s
+    s = s.replace(anchor, legend+anchor,1)
+    css = """<style>
+    .ve-spa:after{content:'За птиците (SPA, A/C)'}
+    .ve-sci:after{content:'За местообитанията (SCI, B)'}
+    html[lang="en"] .ve-spa:after{content:'Birds (SPA, A/C)'}
+    html[lang="en"] .ve-sci:after{content:'Habitats (SCI, B)'}
+    #cbNat .dot{background:linear-gradient(90deg,#1565c0 50%,#2e7d32 50%)!important}
+    [data-i18n="natNote"]{display:none!important}
+    </style>"""
+    s = s.replace("</head>",css+"</head>",1)
     p.write_text(s,encoding="utf-8")
