@@ -85,28 +85,25 @@ with tempfile.TemporaryDirectory() as tmp:
     [data-i18n="natNote"]{display:none!important}
     </style>"""
     s = s.replace("</head>",css+"</head>",1)
-    # Discover compatible WMS layers at build time; keep documented fallback.
-    import urllib.request, xml.etree.ElementTree as ET, json
-    endpoint = "https://kade.si/cgi-bin/mapserv"
-    layers = [("BGtopoVJ-raster-v3.00","BGtopoVJ"),("ETK-1-5000","ЕТК 1:5000")]
-    try:
-        with urllib.request.urlopen(endpoint+"?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetCapabilities",timeout=15) as response:
-            root=ET.fromstring(response.read())
-        for el in root.iter():
-            el.tag=el.tag.split("}")[-1]
-        found=[]
-        def walk(el, inherited):
-            crs=inherited | set(" ".join(x.text or "" for x in el.findall("SRS")+el.findall("CRS")).split())
-            name=el.findtext("Name")
-            if name and "EPSG:3857" in crs:
-                found.append((name,el.findtext("Title") or name))
-            for child in el.findall("Layer"):
-                walk(child,crs)
-        for el in root.findall("./Capability/Layer"):
-            walk(el,set())
-        if found: layers=found
-    except Exception as exc:
-        print("WMS catalog unavailable; documented fallback:",exc)
+    # Fixed catalog from supplied WMS 1.3.0 GetCapabilities.
+    import json
+    layers = [
+        ("BGtopoVJ-raster-v3.00","BGtopoVJ"),
+        ("ETK-1-5000","ЕТК 1:5000"),
+        ("ETK-5k-10k","ЕТК 5k–10k"),
+        ("BGtopo-1933","BGtopo 1933"),
+        ("BGtopo-126k","BGtopo 126k"),
+        ("BGtopo-210k","BGtopo 210k"),
+        ("GkME-200k","GkME 200k"),
+        ("BGtopo-100k","BGtopo 100k"),
+        ("Landsat-8","Landsat-8"),
+        ("Sentinel-2","Sentinel-2"),
+        ("orthophoto-BG-2021","Orthophoto BG 2021"),
+        ("orthophoto-BG-2022","Orthophoto BG 2022"),
+        ("orthophoto-BG-2023","Orthophoto BG 2023"),
+        ("orthophoto-BG-2024","Orthophoto BG 2024"),
+        ("SEEtopo","SEEtopo"),
+    ]
     js = """
     var KADE = """+json.dumps(layers,ensure_ascii=True).replace("<","\\u003c")+""";
     KADE.forEach(function(entry,i){
@@ -117,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp:
     function kadeEnsure(id){
       if(id.indexOf('kade_')!==0 || map.getLayer(id)) return;
       var entry=KADE[Number(id.slice(5))]; if(!entry) return;
-      if(!map.getSource(id)) map.addSource(id,{type:'raster',tileSize:256,tiles:['https://kade.si/cgi-bin/mapserv?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&STYLES=&LAYERS='+encodeURIComponent(entry[0])],attribution:'<a href="https://kade.si/">kade.si</a>'});
+      if(!map.getSource(id)) map.addSource(id,{type:'raster',tileSize:256,tiles:['https://www.kade.si/cgi-bin/mapserv?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&STYLES=&LAYERS='+encodeURIComponent(entry[0])],attribution:'<a href="https://kade.si/">kade.si</a>'});
       map.addLayer({id:id,type:'raster',source:id},map.getLayer('osm')?'osm':undefined);
     }
     """
