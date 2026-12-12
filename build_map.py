@@ -152,5 +152,5 @@ with tempfile.TemporaryDirectory() as tmp:
     assert anchor in s
     s=s.replace(anchor,google+anchor,1)
     assert "  kadeEnsure(id);" in s
-    s=s.replace("  kadeEnsure(id);","  googleEnsure(id);\\n  kadeEnsure(id);",1)
+    s=s.replace("  kadeEnsure(id);","  googleEnsure(id);\n  kadeEnsure(id);",1)
     p.write_text(s,encoding="utf-8")
