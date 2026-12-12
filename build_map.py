@@ -60,4 +60,13 @@ with tempfile.TemporaryDirectory() as tmp:
     ]:
         assert before in s, before
         s=s.replace(before,after,1)
+    # Use separate fixed-pattern layers rather than a data-driven image expression.
+    s = s.replace("'fill-pattern': ['case', "+bird+", 'natbirdhatch', 'nathatch']", "'fill-pattern': 'nathatch'")
+    s = s.replace("id: 'wxnat-hatch', type: 'fill', source: 'wxnat',", "id: 'wxnat-hatch', type: 'fill', source: 'wxnat', filter: ['!', "+bird+"],")
+    anchor = "if (!map.getLayer('wxnat-line'))"
+    assert anchor in s
+    s = s.replace(anchor, """if (!map.getLayer('wxnat-birdhatch')) map.addLayer({id:'wxnat-birdhatch',type:'fill',source:'wxnat',filter:"""+bird+""",paint:{'fill-pattern':'natbirdhatch'}},b);
+      """+anchor,1)
+    s = s.replace("['wxnat-line', 'wxnat-hatch', 'wxnat-fill']", "['wxnat-line', 'wxnat-birdhatch', 'wxnat-hatch', 'wxnat-fill']")
+    s = s.replace("window.wxNatUrl = 'natura.json';", "window.wxNatUrl = 'natura.json?v=spa-blue-2';")
     p.write_text(s,encoding="utf-8")
