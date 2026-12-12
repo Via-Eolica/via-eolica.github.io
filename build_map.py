@@ -223,4 +223,30 @@ with tempfile.TemporaryDirectory() as tmp:
     anchor = 'href="https://github.com/MartinovEm/drone-zones-bg" target="_blank" rel="noopener" data-i18n="moreinfo"'
     assert anchor in s
     s=s.replace(anchor,'href="about.html" target="_blank" rel="noopener" data-i18n="moreinfo"',1)
+    # Rebrand installable web app and home-screen icons.
+    import json
+    from PIL import Image, ImageDraw
+    manifest=json.loads((dest/"manifest.webmanifest").read_text(encoding="utf-8"))
+    manifest.update(name=title,short_name="Via Eolica",description="Интерактивна GIS карта на възобновяемите енергийни ресурси и природозащитните ограничения в България.",theme_color="#eaf5f2",background_color="#eaf5f2")
+    manifest["icons"]=[]
+    for size in (192,512,180):
+        im=Image.new("RGB",(size,size),"#eaf5f2")
+        d=ImageDraw.Draw(im)
+        def poly(points,color):
+            d.polygon([(round(x*size/64),round(y*size/64)) for x,y in points],fill=color)
+        poly([(30,29),(27,54),(37,54),(34,29)],"#527b80")
+        import math
+        for angle in (0,120,240):
+            a=math.radians(angle)
+            pts=[(32+(x-32)*math.cos(a)-(y-28)*math.sin(a),28+(x-32)*math.sin(a)+(y-28)*math.cos(a)) for x,y in [(32,28),(28,19),(32,8),(36,17),(34,27)]]
+            poly(pts,"#167d78")
+        d.ellipse(tuple(round(v*size/64) for v in (28,24,36,32)),fill="#164e63")
+        name="icons/via-eolica-"+str(size)+".png"
+        im.save(dest/name)
+        if size!=180:
+            manifest["icons"].append(dict(src=name,sizes=f"{size}x{size}",type="image/png",purpose="any"))
+    (dest/"manifest.webmanifest").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+    s=s.replace('href="manifest.webmanifest"','href="manifest.webmanifest?v=via-eolica-1"')
+    s=s.replace('href="icons/apple-touch-icon.png?v=2"','href="icons/via-eolica-180.png"')
+    s=s.replace('name="apple-mobile-web-app-title" content="Дрон зони"','name="apple-mobile-web-app-title" content="Via Eolica"')
     p.write_text(s,encoding="utf-8")
