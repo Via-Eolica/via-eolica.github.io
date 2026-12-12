@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp:
     function kadeEnsure(id){
       if(id.indexOf('kade_')!==0 || map.getLayer(id)) return;
       var entry=KADE[Number(id.slice(5))]; if(!entry) return;
-      if(!map.getSource(id)) map.addSource(id,{type:'raster',tileSize:256,tiles:['https://www.kade.si/cgi-bin/mapserv?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&STYLES=&LAYERS='+encodeURIComponent(entry[0])],attribution:'<a href="https://kade.si/">kade.si</a>'});
+      if(!map.getSource(id)) map.addSource(id,{type:'raster',tileSize:256,tiles:['https://via-eolica-wms.ladenspark-efe.workers.dev/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&STYLES=&LAYERS='+encodeURIComponent(entry[0])],attribution:'<a href="https://kade.si/">kade.si</a>'});
       map.addLayer({id:id,type:'raster',source:id},map.getLayer('osm')?'osm':undefined);
     }
     """
