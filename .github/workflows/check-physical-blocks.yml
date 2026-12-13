@@ -2,7 +2,7 @@ name: Diagnose public physical-blocks layer
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/check-physical-blocks.yml']
+    paths: ['.github/workflows/check-physical-blocks.yml', 'physical-blocks-overlay.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,12 +54,13 @@ jobs:
             await page.waitForTimeout(17000);
             console.log('TITLE',await page.title());
             console.log('PANEL',await page.locator('#vePhysicalPanel').count());
-            console.log('STATUS',await page.locator('#vePhysicalPanel').innerText().catch(e=>e.message));
+            console.log('STATUS',await page.locator('#vePhysicalPanel').innerText({timeout:2500}).catch(e=>e.message));
             console.log('MAPSTATE', await page.evaluate(()=>{
               const m=window.map;
               return {map:!!m,loaded:m?.loaded?.(),sources:m?.getStyle?.()?.sources&&Object.keys(m.getStyle().sources),layers:m?.getStyle?.()?.layers?.map(l=>l.id).filter(id=>id.includes('physical'))};
             }));
             await page.screenshot({path:'/tmp/physical-blocks-live.png'});
+            if(await page.locator('#vePhysicalPanel').count()===0)throw Error('Missing physical blocks panel');
             await browser.close();
           })().catch(e=>{console.error('BROWSERFAILED',e);process.exit(1);});
           JS
