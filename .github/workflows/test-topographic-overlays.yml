@@ -1,0 +1,64 @@
+name: Test topographic overlays above orthophoto
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/test-topographic-overlays.yml','topographic-overlays.js','.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open published map and verify WMS overlays in Chromium
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir /tmp/topo-check
+          cd /tmp/topo-check
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright
+          npx playwright install chromium >/dev/null
+          cat > test.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--disable-dev-shm-usage']});
+            const page=await browser.newPage({viewport:{width:1500,height:960}});
+            page.on('pageerror',e=>console.log('PAGEERROR',e.message));
+            page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE_ERROR',m.text().slice(0,320));});
+            await page.goto('https://via-eolica.github.io/?topo-regression=20261213',{waitUntil:'domcontentloaded',timeout:60000});
+            await page.waitForFunction(()=>window.map&&document.querySelector('#veTopoOverlays'),{timeout:30000});
+            const result=await page.evaluate(()=>{
+              const m=window.map, menu=document.getElementById('bmpanel');
+              const controls=[...menu.querySelectorAll('input[data-topo]')].map(e=>e.dataset.topo);
+              if(controls.join(',')!=='bgtopovj,etk5000')throw Error('Missing topo controls: '+controls);
+              const b=document.querySelector('[data-topo="bgtopovj"]'),t=document.querySelector('[data-topo="etk5000"]');
+              b.checked=true;b.dispatchEvent(new Event('change',{bubbles:true}));
+              t.checked=true;t.dispatchEvent(new Event('change',{bubbles:true}));
+              window.wxApplyBasemap('kade_13');
+              const ids=['ve-topo-overlay-bgtopovj','ve-topo-overlay-etk5000'];
+              const order=m.getStyle().layers.map(l=>l.id);
+              if(!m.getLayer('kade_13'))throw Error('Orthophoto 2024 basemap missing');
+              if(m.getLayoutProperty('kade_13','visibility')!=='visible')throw Error('Orthophoto not visible');
+              for(const id of ids){
+                if(!m.getLayer(id))throw Error('Overlay missing '+id);
+                if(m.getLayoutProperty(id,'visibility')!=='visible')throw Error('Overlay not visible '+id);
+                if(order.indexOf(id)<order.indexOf('kade_13'))throw Error('Overlay behind ortho '+id);
+              }
+              const slider=document.querySelector('[data-topo-opacity="bgtopovj"]');
+              slider.value='30';slider.dispatchEvent(new Event('input',{bubbles:true}));
+              if(Math.abs(m.getPaintProperty(ids[0],'raster-opacity')-.3)>0.001)throw Error('Opacity slider failed');
+              // Switching base leaves both overlays untouched.
+              window.wxApplyBasemap('kade_12');
+              if(m.getLayoutProperty(ids[0],'visibility')!=='visible'||m.getLayoutProperty(ids[1],'visibility')!=='visible')
+                throw Error('Basemap switch hid overlay');
+              t.checked=false;t.dispatchEvent(new Event('change',{bubbles:true}));
+              if(m.getLayoutProperty(ids[1],'visibility')!=='none'||m.getLayoutProperty(ids[0],'visibility')!=='visible')
+                throw Error('Independent on/off failed');
+              return {controls,layer_order:ids.map(id=>order.indexOf(id)),ortho_index:order.indexOf('kade_13'),opacity:m.getPaintProperty(ids[0],'raster-opacity'),ortho_2022_visible:m.getLayoutProperty('kade_12','visibility')};
+            });
+            console.log('TOPO_TEST_PASSED',JSON.stringify(result));
+            await browser.close();
+          })().catch(e=>{console.error('TOPO_TEST_FAILED',e);process.exit(1);});
+          JS
+          node test.cjs
