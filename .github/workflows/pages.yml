@@ -102,10 +102,24 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=1">'
+          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=2">'
           if tag not in s:
               assert "</head>" in s
               s=s.replace("</head>",tag+"\n</head>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Apply thematic menu and map layer order
+        run: |
+          set -euo pipefail
+          cp thematic-layer-order.js _site/thematic-layer-order.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="thematic-layer-order.js?v=1" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
       - uses: actions/upload-pages-artifact@v3
