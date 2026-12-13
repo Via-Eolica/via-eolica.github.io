@@ -104,3 +104,35 @@
 #panel #vePhysicalPanel [role="status"]{
   margin:6px 0!important;
 }
+
+/* Native map sections: transmission/distribution grid and Nature share the
+   same typographic hierarchy as the other thematic legend sections. */
+#panel > .psec:has([data-i18n="secObs"]),
+#panel > .psec:has([data-i18n="secNat"]){
+  box-sizing:border-box;
+  width:100%;
+  margin:0;
+  padding:10px 0;
+  border-top:1px solid var(--border);
+  color:var(--fg);
+  font:12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;
+}
+#panel > .psec:has([data-i18n="secObs"]) .psh,
+#panel > .psec:has([data-i18n="secNat"]) .psh{
+  color:var(--fg);
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:.04em;
+  line-height:1.55;
+  text-transform:uppercase;
+  margin:2px 0 7px;
+}
+#panel > .psec:has([data-i18n="secObs"]) .chip,
+#panel > .psec:has([data-i18n="secNat"]) .chip{
+  font:12px/1.4 system-ui,'Segoe UI',Roboto,sans-serif;
+}
+#panel > .psec:has([data-i18n="secObs"]) .flnote,
+#panel > .psec:has([data-i18n="secNat"]) .flnote{
+  font-size:11px;
+  color:var(--muted);
+}
