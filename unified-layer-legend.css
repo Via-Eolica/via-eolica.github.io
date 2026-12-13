@@ -1,0 +1,106 @@
+/* Unified Via Eolica thematic legend. Align sections from wind potential
+   through soil map with the original .psec / details menu design. */
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel){
+  display:block!important;
+  box-sizing:border-box!important;
+  position:static!important;
+  width:100%!important;
+  max-width:100%!important;
+  max-height:none!important;
+  margin:0!important;
+  padding:10px 0!important;
+  border:0!important;
+  border-top:1px solid var(--border)!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+  background:transparent!important;
+  color:var(--fg)!important;
+  font:12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif!important;
+  overflow:visible!important;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) > details{
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  color:inherit!important;
+  max-height:none!important;
+  overflow:visible!important;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) > details > summary{
+  display:list-item!important;
+  cursor:pointer!important;
+  font-size:11px!important;
+  font-weight:700!important;
+  line-height:1.55!important;
+  letter-spacing:.04em!important;
+  text-transform:uppercase!important;
+  color:var(--fg)!important;
+  padding:2px 0!important;
+  margin:0 0 7px!important;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) > details > summary:hover{
+  color:var(--accent)!important;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) label{
+  color:var(--fg)!important;
+  font-size:12px!important;
+  line-height:1.4!important;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) input[type="checkbox"]{
+  accent-color:var(--accent);
+  width:15px;
+  height:15px;
+  flex-shrink:0;
+  vertical-align:middle;
+  cursor:pointer;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) input[type="range"]{
+  accent-color:var(--accent);
+  max-width:100%;
+  cursor:pointer;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) button{
+  color:var(--fg);
+  background:var(--glass-bg);
+  border:1px solid var(--border);
+  border-radius:6px;
+  font:12px/1.3 system-ui,sans-serif;
+  padding:4px 8px;
+  cursor:pointer;
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) button:hover{
+  background:var(--hover);
+}
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) small,
+#panel :is(#gwaPanel,#cadPanel,#mosvPanel,#soilPanel,#veJicaPanel,#vePhysicalPanel) [role="status"]{
+  font-size:11px!important;
+  color:var(--muted)!important;
+}
+#panel #veJicaPanel > details > details,
+#panel #vePhysicalPanel #veUsageGroups > details,
+#panel #soilPanel details details{
+  padding:3px 0 3px 8px!important;
+  margin:5px 0!important;
+  border-left:2px solid var(--border);
+  color:var(--fg)!important;
+}
+#panel #veJicaPanel > details > details > summary,
+#panel #vePhysicalPanel #veUsageGroups > details > summary,
+#panel #soilPanel details details > summary{
+  color:var(--fg)!important;
+  font-size:12px!important;
+  font-weight:600!important;
+  padding:3px 0!important;
+  cursor:pointer!important;
+}
+#panel #vePhysicalPanel #veUsageGroups{
+  margin:5px 0!important;
+}
+#panel #vePhysicalPanel #veUsageGroups label{
+  padding:4px 0!important;
+}
+#panel #veJicaPanel [role="status"],
+#panel #vePhysicalPanel [role="status"]{
+  margin:6px 0!important;
+}
