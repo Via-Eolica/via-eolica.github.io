@@ -102,7 +102,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=2">'
+          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=3">'
           if tag not in s:
               assert "</head>" in s
               s=s.replace("</head>",tag+"\n</head>",1)
@@ -116,7 +116,21 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="thematic-layer-order.js?v=2" defer></script>'
+          tag='<script src="thematic-layer-order.js?v=3" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Expose existing network and protected-area layers as checkboxes
+        run: |
+          set -euo pipefail
+          cp native-layer-controls.js _site/native-layer-controls.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="native-layer-controls.js?v=1" defer></script>'
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
