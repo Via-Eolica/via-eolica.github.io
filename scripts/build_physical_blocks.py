@@ -59,12 +59,11 @@ def main():
                         if not block:
                             break
                         target.write(block)
-        mbtiles = pathlib.Path(workdir) / "physical_blocks.mbtiles"
+        # Tippecanoe >= 2.17 writes PMTiles directly; no separate CLI required.
         run(["tippecanoe", "-P", "--force", "-Z", "5", "-z", "14",
              "--drop-densest-as-needed",
              "--extend-zooms-if-still-dropping",
-             "-l", "physical_blocks", "-o", mbtiles, geojsonl])
-        run(["pmtiles", "convert", mbtiles, dest])
+             "-l", "physical_blocks", "-o", dest, geojsonl])
     print("Created:", dest, "bytes:", dest.stat().st_size, flush=True)
 
 
