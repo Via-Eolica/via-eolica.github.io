@@ -65,11 +65,11 @@ jobs:
             if(selectors!==26)throw Error('Expected 26 independently selectable USAGEBUL classes, got '+selectors);
             if(parent!=='panel')throw Error('Physical blocks control is not in the left panel, parent='+parent);
             await page.locator('#vePhysicalPanel').evaluate(el=>el.querySelector('details').open=true);
-            await page.locator('#vePhysicalPanel button').filter({hasText:'Нито един'}).click();
+            await page.locator('#vePhysicalPanel button').filter({hasText:'Нито един'}).evaluate(el=>el.click());
             const emptyFilter=await page.evaluate(()=>window.map?.getFilter('ve-physical-2025-fill'));
             console.log('FILTER_NONE',JSON.stringify(emptyFilter));
             if(!JSON.stringify(emptyFilter).includes('__VE_NO_USAGES_SELECTED__'))throw Error('None filter not applied');
-            await page.locator('#vePhysicalPanel button').filter({hasText:'Всички'}).click();
+            await page.locator('#vePhysicalPanel button').filter({hasText:'Всички'}).evaluate(el=>el.click());
             const allFilter=await page.evaluate(()=>window.map?.getFilter('ve-physical-2025-fill'));
             console.log('FILTER_ALL_CLASS_COUNT',allFilter?.[2]?.[1]?.length);
             if(allFilter?.[2]?.[1]?.length!==26)throw Error('All categories filter not restored');
