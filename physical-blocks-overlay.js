@@ -1,33 +1,37 @@
-/* Via Eolica — physical blocks 2025, PMTiles from MZH (historic campaign). */
+/* Via Eolica — МЗХ 2025 physical blocks.
+   Layer controls live in the LEFT panel beside JICA; every USAGEBUL category
+   has an independent filter. Original PMTiles stay unchanged. */
 (function(){
 "use strict";
-const ARCHIVE_URL = new window.URL("data/physical_blocks_2025.pmtiles", document.baseURI).href;
-const SID="ve-physical-2025", FILL=SID+"-fill", LINE=SID+"-line";
+const ARCHIVE_URL=new window.URL("data/physical_blocks_2025.pmtiles",document.baseURI).href;
+const SID="ve-physical-2025",FILL=SID+"-fill",LINE=SID+"-line";
 const EXPECTED_SIZE=637656916;
-// Literal USAGEBUL categories verified from the 2025 MZH PMTiles metadata and sampled tiles.
 const USAGE_PALETTE=[["Земеделски земи",[["Обработваеми земи","#E5C65B"],["Оранжерийни площи","#B3CB69"],["Оризища","#78C2C5"],["Лозови насаждения","#9A80BC"],["Овощни насаждения","#E5A964"],["Други трайни насаждения","#D4B77F"],["Пасища, мери и ливади","#B6D87D"],["Cмесено земеползване","#CDBF87"],["Дворни места","#D9AC8D"]]],["Гори и природни територии",[["Горски територии","#32784D"],["Храсти и затревени територии","#8BB56D"],["Дерета, оврази и промойни","#A38E7C"],["Области с бедна растителност","#D5C6A0"],["Голи и ерозирали терени","#BC9A7E"]]],["Води и водни съоръжения",[["Водни площи и влажни зони","#429DCB"],["Реки и речни корита","#1F78B4"],["Воднотехнически съоръжения","#4EB7C9"]]],["Селища и инфраструктура",[["Застроени площи","#CA7772"],["Транспортна инфраструктура","#7D8695"],["Полски пътища, прокари и просеки","#C2AE93"],["Енергийна и комуникационна инфраструктура","#9F7FA9"],["Зони за спорт и отдих","#7EBB83"],["Гробищни паркове","#8F899E"],["Археологически обекти, паметници, могили","#95735A"]]],["Други и нарушени терени",[["Нарушени терени","#BF6958"],["Площ с друго /неземеделско/ предназначение","#B7B0A5"]]]];
-const USAGE_COLORS=new Map(USAGE_PALETTE.flatMap(group=>group[1]));
-const COLOR_EXPR=["match",["get","USAGEBUL"],...USAGE_PALETTE.flatMap(group=>group[1].flat()),"#8F9397"];
-
-function getMap(){try{if(typeof map!=="undefined"&&map&&map.addSource)return map;}catch(_){}
- return window.map&&window.map.addSource?window.map:null;}
+const CATEGORIES=USAGE_PALETTE.flatMap(group=>group[1]);
+const COLOR_EXPR=["match",["get","USAGEBUL"],...CATEGORIES.flat(),"#8F9397"];
+const ALL_VALUES=new Set(CATEGORIES.map(item=>item[0]));
+function getMap(){
+ try{if(typeof map!=="undefined"&&map&&map.addSource)return map;}catch(_){}
+ return window.map&&window.map.addSource?window.map:null;
+}
 function start(){
- const m=getMap(), panel=document.getElementById("panel")||document.getElementById("physicalPanelHost");
+ const m=getMap(), panel=document.getElementById("panel")||document.getElementById("jicaPanelHost");
  if(!m||!panel){setTimeout(start,400);return;}
  if(document.getElementById("vePhysicalPanel"))return;
  const section=document.createElement("section");section.id="vePhysicalPanel";
- section.style.cssText="position:fixed;top:86px;right:12px;z-index:9999;max-width:min(310px,calc(100vw - 24px));font:13px system-ui,sans-serif;line-height:1.45;margin:0;padding:10px;border:2px solid #4f9c67;border-radius:9px;box-shadow:0 3px 14px #0004;background:rgba(255,255,255,.98);color:#163d28";
- const detail=document.createElement("details");detail.open=true;
- const summary=document.createElement("summary");summary.textContent="Физически блокове · МЗХ, 2025";summary.style.cssText="font-weight:700;cursor:pointer";
+ section.style.cssText="font:13px system-ui,sans-serif;line-height:1.45;max-height:48vh;overflow-y:auto;margin:8px 0;padding:9px;border:1px solid #8fc0a0;border-radius:8px;background:rgba(255,255,255,.94);color:#163d28";
+ const detail=document.createElement("details");detail.open=false;
+ const summary=document.createElement("summary");summary.textContent="МЗХ · Физически блокове (2025)";
+ summary.style.cssText="font-weight:700;cursor:pointer";
  const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer";
- const checkbox=document.createElement("input");checkbox.type="checkbox";
+ const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.id="vePhysicalEnabled";
  const name=document.createElement("span");name.textContent="Покажи физическите блокове";
  label.append(checkbox,name);
- const small=document.createElement("div");small.textContent="Оцветяване по USAGEBUL · 26 категории земеползване. Векторни плочки от мащаб 1:5.";
- small.style.cssText="font-size:11px;color:#526960";
- const status=document.createElement("div");status.setAttribute("role","status");status.style.cssText="font-size:11px;color:#375a48;margin:5px 0";
- const zoomBtn=document.createElement("button");zoomBtn.type="button";zoomBtn.textContent="Приближи до физическите блокове";
- zoomBtn.style.cssText="font-size:12px;padding:4px 8px;cursor:pointer";
+ const small=document.createElement("div");small.textContent="Оцветяване и филтриране по USAGEBUL · 26 класа. Изборът на класове се запазва при скриване на слоя.";
+ small.style.cssText="font-size:11px;color:#526960;margin-bottom:6px";
+ const status=document.createElement("div");status.setAttribute("role","status");status.style.cssText="font-size:11px;color:#375a48;margin:6px 0";
+ const zoomBtn=document.createElement("button");zoomBtn.type="button";zoomBtn.textContent="Приближи до блоковете";
+ zoomBtn.style.cssText="font-size:12px;padding:4px 8px;cursor:pointer;max-width:100%";
  zoomBtn.addEventListener("click",()=>m.easeTo({center:[25.2,42.6],zoom:8}));
  const opacityBox=document.createElement("label");
  opacityBox.style.cssText="display:flex;align-items:center;gap:7px;margin:6px 0;font-size:12px";
@@ -36,65 +40,125 @@ function start(){
  const opacityValue=document.createElement("span");opacityValue.textContent="65%";
  opacityBox.append(opacityText,opacity,opacityValue);
  opacity.addEventListener("input",()=>{
-   const value=Number(opacity.value)/100;
    opacityValue.textContent=opacity.value+"%";
-   if(m.getLayer(FILL))m.setPaintProperty(FILL,"fill-opacity",value);
+   if(m.getLayer(FILL))m.setPaintProperty(FILL,"fill-opacity",Number(opacity.value)/100);
  });
- const legend=document.createElement("details");legend.open=false;
- const legendHeading=document.createElement("summary");legendHeading.textContent="Легенда · USAGEBUL (26 категории)";
- legendHeading.style.cssText="font-weight:600;cursor:pointer;margin:8px 0";
- legend.append(legendHeading);
- const legendScroll=document.createElement("div");legendScroll.style.cssText="max-height:42vh;overflow-y:auto;font-size:11px";
+
+ const filterHeading=document.createElement("div");
+ filterHeading.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:5px;margin:8px 0 3px";
+ const heading=document.createElement("strong");heading.textContent="Класове USAGEBUL";
+ const count=document.createElement("span");count.id="veUsageCount";count.style.cssText="font-size:11px;color:#536558";
+ filterHeading.append(heading,count);
+ const actions=document.createElement("div");actions.style.cssText="display:flex;gap:7px;margin-bottom:6px";
+ const allBtn=document.createElement("button");allBtn.type="button";allBtn.textContent="Всички";
+ const noneBtn=document.createElement("button");noneBtn.type="button";noneBtn.textContent="Нито един";
+ for(const b of [allBtn,noneBtn])b.style.cssText="font:12px system-ui,sans-serif;cursor:pointer;padding:3px 8px";
+ actions.append(allBtn,noneBtn);
+
+ const groupArea=document.createElement("div");groupArea.id="veUsageGroups";
+ groupArea.style.cssText="font-size:12px";
+ const classInputs=new Map();
  for(const [sectionName,items] of USAGE_PALETTE){
-   const group=document.createElement("div");group.style.cssText="margin:5px 0 3px;font-weight:700;color:#3a4955";group.textContent=sectionName;legendScroll.append(group);
+   const group=document.createElement("details");group.style.cssText="margin:5px 0";
+   const head=document.createElement("summary");head.textContent=sectionName;head.style.cssText="font-weight:600;cursor:pointer;margin:4px 0";
+   group.append(head);
    for(const [title,color] of items){
-     const item=document.createElement("div");item.style.cssText="display:flex;align-items:flex-start;gap:7px;margin:3px 0";
-     const swatch=document.createElement("span");swatch.style.cssText="flex:none;width:15px;height:13px;border:1px solid #6f7a7944;border-radius:2px;background:"+color;
-     const caption=document.createElement("span");caption.textContent=title;item.append(swatch,caption);legendScroll.append(item);
+     const row=document.createElement("label");row.style.cssText="display:flex;align-items:flex-start;gap:6px;padding:3px 0;cursor:pointer";
+     const input=document.createElement("input");input.type="checkbox";input.checked=true;
+     input.dataset.usagebul=title;input.style.cssText="margin:1px 2px 0 0;flex:none";
+     const swatch=document.createElement("span");swatch.style.cssText="flex:none;width:13px;height:13px;border:1px solid #6f7a7944;border-radius:2px;background:"+color;
+     const caption=document.createElement("span");caption.textContent=title;
+     row.append(input,swatch,caption);group.append(row);classInputs.set(title,input);
    }
+   groupArea.append(group);
  }
- legend.append(legendScroll);
- detail.append(summary,label,small,opacityBox,legend,status,zoomBtn);section.append(detail);document.body.append(section);
- let protocol, loading=false, clickBound=false, errorBound=false;
+ const sectionText=document.createElement("div");sectionText.style.cssText="font-size:11px;color:#526960;margin:5px 0";
+ sectionText.textContent="Отметни само класовете, които искаш да виждаш. Цветовете съответстват на оригиналните категории USAGEBUL.";
+ detail.append(summary,label,small,opacityBox,filterHeading,actions,groupArea,sectionText,status,zoomBtn);
+ section.append(detail);
+ // Left-side layers control, aligned with the existing JICA section.
+ const jica=panel.querySelector("#veJicaPanel");
+ if(jica)jica.insertAdjacentElement("afterend",section);
+ else panel.append(section);
+
+ let protocol=null,loading=false,errorBound=false,clickBound=false,archive=null;
+ function chosenValues(){return [...classInputs].filter(([,input])=>input.checked).map(([v])=>v);}
+ function updateCount(){
+   const selected=chosenValues().length;
+   count.textContent=selected+" / "+CATEGORIES.length;
+   if(!checkbox.checked)return;
+   status.textContent=selected?("Активен · "+selected+" класа. Приближи за детайл."):"Няма избрани класове.";
+ }
+ function applyFilter(){
+   updateCount();
+   const selected=chosenValues();
+   const expr=selected.length?
+     ["in",["get","USAGEBUL"],["literal",selected]]:
+     ["==",["get","USAGEBUL"],"__VE_NO_USAGES_SELECTED__"];
+   for(const id of [FILL,LINE])if(m.getLayer(id))m.setFilter(id,expr);
+ }
+ classInputs.forEach(input=>input.addEventListener("change",applyFilter));
+ allBtn.addEventListener("click",()=>{
+   classInputs.forEach(input=>{input.checked=true;});applyFilter();
+ });
+ noneBtn.addEventListener("click",()=>{
+   classInputs.forEach(input=>{input.checked=false;});applyFilter();
+ });
  function onClick(e){
-   const f=e.features&&e.features[0];if(!f)return;
+   const f=e.features?.[0];if(!f)return;
    const box=document.createElement("div");
    const title=document.createElement("strong");title.textContent="Физически блок (МЗХ, 2025)";box.append(title);
-   const usage=document.createElement("div");usage.textContent="Предназначение: "+String(f.properties?.USAGEBUL||"Няма данни");usage.style.cssText="font-weight:600;margin:5px 0";box.append(usage);
-   Object.entries(f.properties||{}).slice(0,24).forEach(([k,v])=>{const row=document.createElement("div");row.textContent=k+": "+String(v);box.append(row);});
+   const usage=document.createElement("div");usage.textContent="USAGEBUL: "+String(f.properties?.USAGEBUL??"Няма данни");
+   usage.style.cssText="font-weight:600;margin:5px 0";box.append(usage);
+   Object.entries(f.properties||{}).slice(0,24).forEach(([k,v])=>{
+     const row=document.createElement("div");row.textContent=k+": "+String(v);box.append(row);
+   });
    new maplibregl.Popup({maxWidth:"360px"}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);
  }
- function ensure(archive){
+ function ensure(){
    if(!window.pmtiles)throw Error("Библиотеката PMTiles не е заредена");
-   if(!protocol){protocol=new window.pmtiles.Protocol();maplibregl.addProtocol("pmtiles",protocol.tile);protocol.add(archive||new window.pmtiles.PMTiles(ARCHIVE_URL));}
+   if(!protocol){
+     protocol=new window.pmtiles.Protocol();
+     maplibregl.addProtocol("pmtiles",protocol.tile);
+     protocol.add(archive||new window.pmtiles.PMTiles(ARCHIVE_URL));
+   }
    if(!m.getSource(SID))m.addSource(SID,{type:"vector",url:"pmtiles://"+ARCHIVE_URL,
-        attribution:'Физически блокове, кампания 2025 · МЗХ'});
+       attribution:"Физически блокове, кампания 2025 · МЗХ"});
    const anchor=(m.getStyle().layers||[]).find(l=>l.type==="symbol");
    if(!m.getLayer(FILL))m.addLayer({id:FILL,type:"fill",source:SID,"source-layer":"physical_blocks",
-     minzoom:5,paint:{"fill-color":COLOR_EXPR,"fill-opacity":Number(opacity.value)/100}},anchor&&anchor.id);
+     minzoom:5,paint:{"fill-color":COLOR_EXPR,"fill-opacity":Number(opacity.value)/100}},anchor?.id);
    if(!m.getLayer(LINE))m.addLayer({id:LINE,type:"line",source:SID,"source-layer":"physical_blocks",
-     minzoom:5,paint:{"line-color":"#5D665F","line-width":["interpolate",["linear"],["zoom"],5,0.1,10,0.45,14,0.85],"line-opacity":0.6}},anchor&&anchor.id);
+     minzoom:5,paint:{"line-color":"#5D665F","line-width":["interpolate",["linear"],["zoom"],5,0.1,10,0.45,14,0.85],"line-opacity":0.6}},anchor?.id);
    if(!clickBound){m.on("click",FILL,onClick);clickBound=true;}
-   if(!errorBound){m.on("error",event=>{if(checkbox.checked&&(event.sourceId===SID||String(event.error?.message||"").includes(ARCHIVE_URL)))status.textContent="Грешка при четене на PMTiles: "+String(event.error?.message||"");});errorBound=true;}
+   if(!errorBound){m.on("error",event=>{
+     if(checkbox.checked&&(event.sourceId===SID||String(event.error?.message||"").includes(ARCHIVE_URL)))
+       status.textContent="Грешка при четене на PMTiles: "+String(event.error?.message||"");
+   });errorBound=true;}
+   applyFilter();
+   for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility",checkbox.checked?"visible":"none");
  }
  async function toggle(){
-   if(!checkbox.checked){for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");status.textContent="Слоят е скрит.";return;}
+   if(!checkbox.checked){
+     for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
+     status.textContent="Слоят е скрит.";return;
+   }
    if(loading)return;
    loading=true;checkbox.disabled=true;status.textContent="Проверявам PMTiles архива…";
    try{
-     if(!window.pmtiles)throw Error("PMTiles библиотеката липсва.");
-     const archive=new window.pmtiles.PMTiles(ARCHIVE_URL);
-     const header=await archive.getHeader();
-     if(!header || header.tileType!==1)throw Error("Невалиден архив с векторни плочки.");
+     if(!archive){
+       archive=new window.pmtiles.PMTiles(ARCHIVE_URL);
+       const header=await archive.getHeader();
+       if(!header||header.tileType!==1)throw Error("Невалиден архив с векторни плочки.");
+     }
      if(!checkbox.checked)return;
-     ensure(archive);
-     for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","visible");
-     status.textContent="Активен. Приближи картата, за да видиш границите на блоковете.";
+     ensure();
+     status.textContent=chosenValues().length?"Активен · "+chosenValues().length+" класа. Приближи за детайл.":"Няма избрани класове.";
    }catch(e){checkbox.checked=false;status.textContent="Неуспешно зареждане: "+e.message;console.error(e);}
    finally{loading=false;checkbox.disabled=false;}
  }
  checkbox.addEventListener("change",toggle);
- m.on("style.load",()=>{if(checkbox.checked&&protocol)try{ensure();}catch(e){status.textContent=e.message;}});
+ m.on("style.load",()=>{if(checkbox.checked&&archive)try{ensure();}catch(e){status.textContent=e.message;}});
+ updateCount();
  checkbox.checked=true;
  if(m.loaded())toggle();else m.once("load",toggle);
 }
