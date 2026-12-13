@@ -144,7 +144,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          s=s.replace("</body>",'<script src="top-right-tools.js?v=3" defer></script>\n<script src="area-measure.js?v=2" defer></script>\n</body>',1)
+          s=s.replace("</body>",'<script src="top-right-tools.js?v=4" defer></script>\n<script src="area-measure.js?v=2" defer></script>\n</body>',1)
           p.write_text(s,encoding="utf-8")
           PY
       - name: Put information and sources link inside bottom-right info
