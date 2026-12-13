@@ -102,7 +102,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=6">'
+          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=7">'
           if tag not in s:
               assert "</head>" in s
               s=s.replace("</head>",tag+"\n</head>",1)
@@ -169,7 +169,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="thematic-flat-controls.js?v=1" defer></script>'
+          tag='<script src="thematic-flat-controls.js?v=2" defer></script>'
           if tag not in s:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
