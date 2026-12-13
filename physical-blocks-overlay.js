@@ -159,8 +159,9 @@ function start(){
  checkbox.addEventListener("change",toggle);
  m.on("style.load",()=>{if(checkbox.checked&&archive)try{ensure();}catch(e){status.textContent=e.message;}});
  updateCount();
- checkbox.checked=true;
- if(m.loaded())toggle();else m.once("load",toggle);
+ // Physical blocks start hidden; explicitly enabling them is user-driven.
+ checkbox.checked=false;
+
 }
 function loadLib(){
  if(window.pmtiles){start();return;}
