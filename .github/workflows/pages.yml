@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m pip install rasterio numpy pillow
-      - run: python3 build_map.py
+      - run: python3 build_map_mosv.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
