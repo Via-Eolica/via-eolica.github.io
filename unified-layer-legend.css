@@ -193,3 +193,37 @@
   content:" …";
   color:var(--accent);
 }
+
+/* Unified menu typography, matching original Tools heading. */
+#panel, #panel .psec, #panel .psec button, #panel .psec label,
+#panel .psec input, #panel .psec select, #panel .psec summary,
+#veToolsWrap, #veToolsWrap button, #veToolsWrap .psec {
+  font-family:system-ui,'Segoe UI',Roboto,sans-serif!important;
+}
+#panel .psec .psh, #panel .psec > details > summary,
+#panel .psec.ve-native-layer > details > summary{
+  font-size:11px!important;font-weight:700!important;
+  letter-spacing:.04em!important;line-height:1.55!important;
+  text-transform:uppercase!important;
+}
+#veToolsWrap{position:relative;display:flex;align-items:center}
+#veToolsButton{min-height:34px;padding:5px 11px;cursor:pointer}
+#veToolsMenu{position:absolute;right:0;top:calc(100% + 9px);
+  width:min(300px,calc(100vw - 24px));max-height:70vh;overflow:auto;
+  padding:13px;border:1px solid var(--border);border-radius:12px;
+  background:var(--glass-bg);color:var(--fg);box-shadow:var(--shadow);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:10000}
+#veToolsMenu[hidden]{display:none!important}
+#veToolsMenu .psec{display:block!important;border:0!important;margin:0!important;padding:0!important;background:transparent!important}
+#veToolsMenu .psh{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:9px}
+#veToolsMenu .prow{display:flex;flex-direction:column;align-items:stretch;gap:7px}
+#veToolsMenu .pbtn{display:flex;justify-content:flex-start;align-items:center;gap:5px;width:100%;text-align:left;box-sizing:border-box}
+#veToolsMenu .flnote{font-size:11px;line-height:1.5;margin-top:8px}
+#veAreaWrap{position:relative;display:inline-flex}
+#veAreaButton.on{outline:2px solid var(--accent)}
+#veAreaReadout{position:absolute;top:calc(100% + 8px);right:0;
+  white-space:nowrap;max-width:90vw;padding:8px 11px;
+  border-radius:9px;border:1px solid var(--border);background:var(--glass-bg);
+  color:var(--fg);box-shadow:var(--shadow);font:12px/1.4 system-ui,sans-serif;
+  pointer-events:none;z-index:900}
+#veAreaReadout[hidden]{display:none!important}
