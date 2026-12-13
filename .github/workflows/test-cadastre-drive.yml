@@ -1,0 +1,35 @@
+name: Test read-only Drive access for cadastral publishing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/test-cadastre-drive.yml']
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe anonymous read of the source file and folder without changing sharing
+        env:
+          FILE_ID: 1iP0yb_A_u6SKkmUZPC4qxm51EgF7eKWs
+          FOLDER_ID: 1jahii9viwsQfjifmMHXclofud-njtUEz
+        run: |
+          set -euo pipefail
+          for url in \
+            "https://drive.google.com/uc?export=download&id=$FILE_ID" \
+            "https://drive.usercontent.google.com/download?id=$FILE_ID&export=download&confirm=t" \
+            "https://www.googleapis.com/drive/v3/files/$FILE_ID?alt=media" \
+            "https://drive.google.com/drive/folders/$FOLDER_ID"; do
+            echo "Testing: \${url%%\\?*}"
+            curl -L -sS --max-time 25 -o /tmp/probe \
+              -w "HTTP %{http_code}; bytes %{size_download}; type %{content_type}\n" \
+              "$url" || true
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('/tmp/probe')
+          if p.exists():
+              a=p.read_bytes()
+              print('First bytes:',repr(a[:48]))
+              print('ZIP magic:',a[:4] == b'PK\x03\x04')
+          PY
+          done
