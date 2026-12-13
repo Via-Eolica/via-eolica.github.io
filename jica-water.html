@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Via Eolica · JICA исторически водни слоеве</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.5.0/dist/maplibre-gl.css">
+<style>
+html,body,#map{height:100%;margin:0}
+body{font-family:system-ui,sans-serif}
+#map{position:absolute;inset:0}
+#panel{position:absolute;left:12px;top:12px;z-index:5;width:min(350px,calc(100vw - 24px));max-height:90vh;overflow-y:auto;background:white;border-radius:10px;padding:12px;box-shadow:0 3px 18px #0003}
+#panel h1{font-size:17px;margin:0 0 5px}
+#panel p{font-size:12px;color:#516575;margin:5px 0}
+#veJicaPanel{max-height:60vh!important}
+a{color:#17659a}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Интерактивна карта на историческите водни обекти JICA"></div>
+<div id="panel">
+<h1>Via Eolica · JICA Water</h1>
+<p>20 водни GIS слоя · 102 358 обекта · исторически данни</p>
+<p><a href="./">Обратно към основната карта</a></p>
+<div id="jicaPanelHost"></div>
+<p>Векторните слоеве се зареждат при включване. Геометриите са препроектирани от EPSG:32635 в EPSG:4326 за визуализация, без опростяване. Не са актуални нормативни данни.</p>
+</div>
+<script src="https://unpkg.com/maplibre-gl@5.5.0/dist/maplibre-gl.js"></script>
+<script>
+const map=new maplibregl.Map({
+ container:"map",
+ style:{version:8,
+ sources:{osm:{type:"raster",tiles:["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+ tileSize:256,attribution:"© OpenStreetMap contributors"}},
+ layers:[{id:"osm",type:"raster",source:"osm"}]},
+ center:[25.6,42.9],zoom:6
+});
+map.addControl(new maplibregl.NavigationControl());
+map.addControl(new maplibregl.ScaleControl());
+</script>
+<script src="jica-water-layers.js"></script>
+</body>
+</html>
