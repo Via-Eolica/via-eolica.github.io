@@ -1,5 +1,5 @@
 /* Via Eolica thematic layering and consistent left-menu order.
-   Top to bottom: grid, Nature, priority zones, JICA water, physical blocks.
+   Top to bottom: Theme, grid, Natura 2000, protected territories, priority zones, JICA water, physical blocks.
    No layers/sources are deleted; existing visibility and filters are retained. */
 (function(){
 "use strict";
@@ -10,12 +10,14 @@ function getMap(){
 function panelSections(){
  const panel=document.getElementById("panel");
  if(!panel)return null;
- const grid=panel.querySelector(':scope > .psec:has([data-i18n="secObs"])');
- const nature=panel.querySelector(':scope > .psec:has([data-i18n="secNat"])');
+ const theme=panel.querySelector(":scope > #veThemePanel");
+ const grid=panel.querySelector(":scope > #veGridPanel");
+ const natura=panel.querySelector(":scope > #veNaturaPanel");
+ const protectedAreas=panel.querySelector(":scope > #veProtectedPanel");
  const priority=panel.querySelector(":scope > #mosvPanel");
  const water=panel.querySelector(":scope > #veJicaPanel");
  const physical=panel.querySelector(":scope > #vePhysicalPanel");
- return {panel,nodes:[grid,nature,priority,water,physical]};
+ return {panel,nodes:[theme,grid,natura,protectedAreas,priority,water,physical]};
 }
 function alignMenu(){
  const found=panelSections();if(!found)return;
