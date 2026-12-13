@@ -1,0 +1,14 @@
+{
+  "source_archive": "Via_Eolica_JICA_Water_Validated.zip",
+  "source_archive_size_bytes": 46534539,
+  "source_archive_sha256": "fb19048550f86103029554e08ef1a5701e8a78cb6616012662ae95461af65cb2",
+  "gpkg_name": "Via_Eolica_JICA_Water_Validated.gpkg",
+  "gpkg_size_bytes": 74194944,
+  "gpkg_sha256": "5552890b287e73e7ddc987734e73dad4eae6cfd149cbff469938d2759f7873c8",
+  "parts": [
+    {"file":"Via_Eolica_JICA_Water_Validated.zip.part001","size_bytes":23000000,"sha256":"2e037ac97267b507ab8c8a257f1ef65b42b3355bdc416237e0f174789edc1e7a"},
+    {"file":"Via_Eolica_JICA_Water_Validated.zip.part002","size_bytes":23000000,"sha256":"20242d6a57186771febcc5fe5f7281be184150cd179aadb48affa512facf3e63"},
+    {"file":"Via_Eolica_JICA_Water_Validated.zip.part003","size_bytes":534539,"sha256":"682165ce1c1407950c90149e0c77f17f533ec848817208062d206454a604b7e0"}
+  ],
+  "note":"Part files are slices of the ZIP archive, not individually valid ZIP/GPKG files."
+}
