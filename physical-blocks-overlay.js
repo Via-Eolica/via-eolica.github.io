@@ -11,8 +11,8 @@ function start(){
  if(!m||!panel){setTimeout(start,400);return;}
  if(document.getElementById("vePhysicalPanel"))return;
  const section=document.createElement("section");section.id="vePhysicalPanel";
- section.style.cssText="font:13px system-ui,sans-serif;line-height:1.45;margin:8px 0;padding:9px;border:1px solid #8fc3a0;border-radius:8px;background:rgba(255,255,255,.95);color:#163d28";
- const detail=document.createElement("details");detail.open=!!document.getElementById("physicalPanelHost");
+ section.style.cssText="position:fixed;top:86px;right:12px;z-index:9999;max-width:min(310px,calc(100vw - 24px));font:13px system-ui,sans-serif;line-height:1.45;margin:0;padding:10px;border:2px solid #4f9c67;border-radius:9px;box-shadow:0 3px 14px #0004;background:rgba(255,255,255,.98);color:#163d28";
+ const detail=document.createElement("details");detail.open=true;
  const summary=document.createElement("summary");summary.textContent="Физически блокове · МЗХ, 2025";summary.style.cssText="font-weight:700;cursor:pointer";
  const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer";
  const checkbox=document.createElement("input");checkbox.type="checkbox";
@@ -24,7 +24,7 @@ function start(){
  const zoomBtn=document.createElement("button");zoomBtn.type="button";zoomBtn.textContent="Приближи до физическите блокове";
  zoomBtn.style.cssText="font-size:12px;padding:4px 8px;cursor:pointer";
  zoomBtn.addEventListener("click",()=>m.easeTo({center:[25.2,42.6],zoom:8}));
- detail.append(summary,label,small,status,zoomBtn);section.append(detail);panel.append(section);
+ detail.append(summary,label,small,status,zoomBtn);section.append(detail);document.body.append(section);
  let protocol, loading=false, clickBound=false, errorBound=false;
  function onClick(e){
    const f=e.features&&e.features[0];if(!f)return;
@@ -33,9 +33,9 @@ function start(){
    Object.entries(f.properties||{}).slice(0,24).forEach(([k,v])=>{const row=document.createElement("div");row.textContent=k+": "+String(v);box.append(row);});
    new maplibregl.Popup({maxWidth:"360px"}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);
  }
- function ensure(){
+ function ensure(archive){
    if(!window.pmtiles)throw Error("Библиотеката PMTiles не е заредена");
-   if(!protocol){protocol=new window.pmtiles.Protocol();maplibregl.addProtocol("pmtiles",protocol.tile);protocol.add(new window.pmtiles.PMTiles(URL));}
+   if(!protocol){protocol=new window.pmtiles.Protocol();maplibregl.addProtocol("pmtiles",protocol.tile);protocol.add(archive||new window.pmtiles.PMTiles(URL));}
    if(!m.getSource(SID))m.addSource(SID,{type:"vector",url:"pmtiles://"+URL,
         attribution:'Физически блокове, кампания 2025 · МЗХ'});
    const anchor=(m.getStyle().layers||[]).find(l=>l.type==="symbol");
@@ -51,14 +51,12 @@ function start(){
    if(loading)return;
    loading=true;checkbox.disabled=true;status.textContent="Проверявам PMTiles архива…";
    try{
-     if(!m.getSource(SID)){
-       const response=await fetch(URL,{method:"GET",headers:{Range:"bytes=0-6"}});
-       if(response.status!==206)throw Error("Сървърът не поддържа HTTP Range (получен статус "+response.status+").");
-       const range=response.headers.get("Content-Range")||"";
-       if(!range.endsWith("/"+EXPECTED_SIZE))throw Error("Неочакван размер на архива: "+range);
-     }
+     if(!window.pmtiles)throw Error("PMTiles библиотеката липсва.");
+     const archive=new window.pmtiles.PMTiles(URL);
+     const header=await archive.getHeader();
+     if(!header || header.tileType!==1)throw Error("Невалиден архив с векторни плочки.");
      if(!checkbox.checked)return;
-     ensure();
+     ensure(archive);
      for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","visible");
      status.textContent="Активен. Приближи картата, за да видиш границите на блоковете.";
    }catch(e){checkbox.checked=false;status.textContent="Неуспешно зареждане: "+e.message;console.error(e);}
@@ -66,7 +64,8 @@ function start(){
  }
  checkbox.addEventListener("change",toggle);
  m.on("style.load",()=>{if(checkbox.checked&&protocol)try{ensure();}catch(e){status.textContent=e.message;}});
- if(document.getElementById("physicalPanelHost")){checkbox.checked=true;toggle();}
+ checkbox.checked=true;
+ if(m.loaded())toggle();else m.once("load",toggle);
 }
 function loadLib(){
  if(window.pmtiles){start();return;}
