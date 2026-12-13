@@ -291,6 +291,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert priority_checked in s
     s = s.replace(priority_checked,
                   '<label><input type="checkbox"> Приоритетни зони за вятърна енергия</label>', 1)
+    # For polygon area mode, ruler segment labels show only side lengths,
+    # never the cumulative distance on the last segment.
+    ruler_total = "if (i === nseg-1 && nseg >= 2) html = fmt(seg[i])"
+    assert ruler_total in s, "Upstream ruler label expression has changed"
+    s = s.replace(ruler_total,
+                  "if (!window.wxAreaMode && i === nseg-1 && nseg >= 2) html = fmt(seg[i])", 1)
     p.write_text(s,encoding="utf-8")
 
 
