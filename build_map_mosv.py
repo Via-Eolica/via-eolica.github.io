@@ -282,7 +282,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # but is cleared before any map/layer state is restored on a new load.
     store_anchor = "var Z = {type: 'FeatureCollection', features: []};"
     assert store_anchor in s, "Cannot find settings initialization boundary"
-    s = s.replace(store_anchor, "ST.clear();\\n" + store_anchor, 1)
+    s = s.replace(store_anchor, "ST.clear();" + store_anchor, 1)
     assert "ST.get('obs', true)" in s
     s = s.replace("ST.get('obs', true)", "ST.get('obs', false)", 1)
     # The Ministry of Environment priority layer was historically prechecked.
