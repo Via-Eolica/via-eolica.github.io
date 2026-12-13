@@ -136,6 +136,17 @@ jobs:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Expose top-right Tools menu and polygon measurement
+        run: |
+          set -euo pipefail
+          cp top-right-tools.js area-measure.js _site/
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          s=s.replace("</body>",'<script src="top-right-tools.js?v=1" defer></script>\n<script src="area-measure.js?v=1" defer></script>\n</body>',1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
