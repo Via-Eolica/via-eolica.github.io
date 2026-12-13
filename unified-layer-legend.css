@@ -285,3 +285,13 @@
  color:var(--fg);background:var(--glass-bg);font:11px/1.4 system-ui,'Segoe UI',Roboto,sans-serif;
  padding:4px 8px;cursor:pointer}
 #panel .ve-bulk-actions button:hover{background:var(--hover)}
+
+/* Polygon measurements: values live inside the polygon, with no side readout. */
+.ve-area-center-label{
+  pointer-events:none;white-space:nowrap;text-align:center;
+  font:700 12px/1.5 system-ui,'Segoe UI',Roboto,sans-serif;
+  color:#083744;text-shadow:0 1px 2px #fff,0 -1px 2px #fff,1px 0 2px #fff,-1px 0 2px #fff;
+}
+.ve-area-center-label > div{display:block}
+.ve-area-closing-label{pointer-events:none}
+#veAreaReadout{display:none!important}
