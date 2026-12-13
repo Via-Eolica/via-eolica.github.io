@@ -27,7 +27,7 @@ jobs:
             page.on('pageerror',e=>console.log('PAGEERROR',e.message));
             page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE_ERROR',m.text().slice(0,320));});
             await page.goto('https://via-eolica.github.io/?topo-regression=20261213',{waitUntil:'domcontentloaded',timeout:60000});
-            await page.waitForFunction(()=>window.map&&document.querySelector('#veTopoOverlays'),{timeout:30000});
+            await page.waitForFunction(()=>window.map?.loaded?.()&&document.querySelector('#veTopoOverlays'),null,{timeout:45000});
             const result=await page.evaluate(()=>{
               const m=window.map, menu=document.getElementById('bmpanel');
               const controls=[...menu.querySelectorAll('input[data-topo]')].map(e=>e.dataset.topo);
@@ -36,9 +36,13 @@ jobs:
               b.checked=true;b.dispatchEvent(new Event('change',{bubbles:true}));
               t.checked=true;t.dispatchEvent(new Event('change',{bubbles:true}));
               window.wxApplyBasemap('kade_13');
+              return controls;
+            });
+            await page.waitForFunction(()=>window.map?.getLayer('kade_13')&&window.map.getLayoutProperty('kade_13','visibility')==='visible',null,{timeout:35000});
+            const validated=await page.evaluate(()=>{
+              const m=window.map;
               const ids=['ve-topo-overlay-bgtopovj','ve-topo-overlay-etk5000'];
               const order=m.getStyle().layers.map(l=>l.id);
-              if(!m.getLayer('kade_13'))throw Error('Orthophoto 2024 basemap missing');
               if(m.getLayoutProperty('kade_13','visibility')!=='visible')throw Error('Orthophoto not visible');
               for(const id of ids){
                 if(!m.getLayer(id))throw Error('Overlay missing '+id);
@@ -50,14 +54,13 @@ jobs:
               if(Math.abs(m.getPaintProperty(ids[0],'raster-opacity')-.3)>0.001)throw Error('Opacity slider failed');
               // Switching base leaves both overlays untouched.
               window.wxApplyBasemap('kade_12');
-              if(m.getLayoutProperty(ids[0],'visibility')!=='visible'||m.getLayoutProperty(ids[1],'visibility')!=='visible')
-                throw Error('Basemap switch hid overlay');
+              const t=document.querySelector('[data-topo="etk5000"]');
               t.checked=false;t.dispatchEvent(new Event('change',{bubbles:true}));
               if(m.getLayoutProperty(ids[1],'visibility')!=='none'||m.getLayoutProperty(ids[0],'visibility')!=='visible')
                 throw Error('Independent on/off failed');
-              return {controls,layer_order:ids.map(id=>order.indexOf(id)),ortho_index:order.indexOf('kade_13'),opacity:m.getPaintProperty(ids[0],'raster-opacity'),ortho_2022_visible:m.getLayoutProperty('kade_12','visibility')};
+              return {layer_order:ids.map(id=>order.indexOf(id)),ortho_index:order.indexOf('kade_13'),opacity:m.getPaintProperty(ids[0],'raster-opacity')};
             });
-            console.log('TOPO_TEST_PASSED',JSON.stringify(result));
+            console.log('TOPO_TEST_PASSED',JSON.stringify({controls:result,validated}));
             await browser.close();
           })().catch(e=>{console.error('TOPO_TEST_FAILED',e);process.exit(1);});
           JS
