@@ -1,0 +1,87 @@
+/* Via Eolica thematic layering and consistent left-menu order.
+   Top to bottom: grid, Nature, priority zones, JICA water, physical blocks.
+   No layers/sources are deleted; existing visibility and filters are retained. */
+(function(){
+"use strict";
+function getMap(){
+ try{if(typeof map!=="undefined"&&map&&map.getStyle)return map;}catch(_){}
+ return window.map?.getStyle?window.map:null;
+}
+function panelSections(){
+ const panel=document.getElementById("panel");
+ if(!panel)return null;
+ const grid=panel.querySelector(':scope > .psec:has([data-i18n="secObs"])');
+ const nature=panel.querySelector(':scope > .psec:has([data-i18n="secNat"])');
+ const priority=panel.querySelector(":scope > #mosvPanel");
+ const water=panel.querySelector(":scope > #veJicaPanel");
+ const physical=panel.querySelector(":scope > #vePhysicalPanel");
+ return {panel,nodes:[grid,nature,priority,water,physical]};
+}
+function alignMenu(){
+ const found=panelSections();if(!found)return;
+ const {panel,nodes}=found;
+ const header=panel.querySelector(":scope > .phead");
+ if(!header)return;
+ let cursor=header;
+ for(const node of nodes){
+   if(!node)continue;
+   if(cursor.nextElementSibling!==node)panel.insertBefore(node,cursor.nextElementSibling);
+   cursor=node;
+ }
+}
+let map=null, scheduled=false, busy=false;
+function orderMap(){
+ if(!map?.getStyle?.()||busy)return;
+ const style=map.getStyle(),layers=style?.layers||[];
+ if(!layers.length)return;
+ const ids=layers.map(l=>l.id);
+ // Place the physical and JICA overlays BELOW the priority zones and
+ // below the native Natura/Protected-area layers. Do not disturb electrical
+ // grid 3D meshes, symbol layers or base maps.
+ const physical=ids.filter(id=>/^ve-physical-2025-(fill|line)$/.test(id));
+ const jica=ids.filter(id=>/^ve-jica-/.test(id));
+ const priority=ids.filter(id=>/^mosv-priority-(fill|line)$/.test(id));
+ const nature=ids.filter(id=>/^wxnat-(?:t-|birdhatch|fill|hatch|line)/.test(id));
+ const power=ids.filter(id=>/^(?:obs-|via-power-mesh)/.test(id));
+ // Only attempt re-order once the corresponding layers have been added.
+ if(!physical.length&&!jica.length&&!priority.length)return;
+ const overlays=[...physical,...jica,...priority];
+ // Prefer first Nature layer as the upper boundary; native grid layers are
+ // already above the thematic overlays in their own application lifecycle.
+ const firstNature=nature.length?nature[0]:undefined;
+ const anchor=firstNature&&map.getLayer(firstNature)?firstNature:undefined;
+ if(!anchor)return;
+ busy=true;
+ try{
+   // map.moveLayer changes the display order, so only move when necessary.
+   // Preserve original relative ordering inside each thematic group.
+   let next=anchor;
+   for(let i=overlays.length-1;i>=0;i--){
+     const id=overlays[i];
+     if(!map.getLayer(id))continue;
+     const current=map.getStyle().layers.map(l=>l.id);
+     if(current[current.indexOf(id)+1]!==next)map.moveLayer(id,next);
+     next=id;
+   }
+ }catch(e){console.warn("Via Eolica layer ordering:",e);}
+ finally{busy=false;}
+}
+function schedule(){
+ if(scheduled)return;
+ scheduled=true;
+ setTimeout(()=>{scheduled=false;alignMenu();orderMap();},80);
+}
+function init(){
+ map=getMap();
+ if(!document.getElementById("panel")||!map){setTimeout(init,300);return;}
+ alignMenu();
+ const panel=document.getElementById("panel");
+ const observer=new MutationObserver(schedule);
+ observer.observe(panel,{childList:true});
+ map.on("styledata",schedule);
+ map.on("load",schedule);
+ schedule();
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
+else init();
+})();
