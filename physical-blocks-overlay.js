@@ -159,8 +159,17 @@ function start(){
  checkbox.addEventListener("change",toggle);
  m.on("style.load",()=>{if(checkbox.checked&&archive)try{ensure();}catch(e){status.textContent=e.message;}});
  updateCount();
- // Physical blocks start hidden; explicitly enabling them is user-driven.
+ // Always start hidden, including when a previously styled map reuses the layers.
  checkbox.checked=false;
+ for(const id of [FILL,LINE])
+   if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
+ window.veResetPhysicalBlocks=function(){
+   checkbox.checked=false;
+   for(const id of [FILL,LINE])
+     if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
+   status.textContent="";
+ };
+
 
 }
 function loadLib(){
