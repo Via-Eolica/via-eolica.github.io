@@ -1,6 +1,12 @@
 name: Build Bulgaria physical-blocks vector tiles
 
 on:
+  push:
+    branches:
+      - feature/physical-blocks-pipeline
+    paths:
+      - '.github/workflows/build-physical-blocks.yml'
+      - 'scripts/build_physical_blocks.py'
   workflow_dispatch:
   # Manual run to avoid repeated 900 MB downloads from the MZH server.
 
