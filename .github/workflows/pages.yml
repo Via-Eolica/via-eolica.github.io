@@ -4,7 +4,8 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -23,6 +24,49 @@ jobs:
           sudo apt-get install -y --no-install-recommends gdal-bin
       - name: Build full-resolution JICA historical water GeoJSON overlays
         run: python3 scripts/build_jica_web.py
+      - name: Fetch and permanently retain verified physical blocks PMTiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p _site/data
+          RELEASE_TAG=physical-blocks-2025
+          FILE=physical_blocks_2025.pmtiles
+          EXPECTED=3eb3b5e36249d175250be520dfb16b7dbf1ca8da91386c01f7baabe13e6a505d
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Downloading permanent PMTiles release asset"
+            gh release download "$RELEASE_TAG" --pattern "$FILE" --dir _site/data --clobber
+          else
+            echo "Seeding release from completed GitHub Actions artifact"
+            curl --fail --location --retry 4 --retry-delay 4 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/16673846012/zip" \
+              -o /tmp/physical-blocks-2025-artifact.zip
+            unzip -p /tmp/physical-blocks-2025-artifact.zip "$FILE" > "_site/data/$FILE"
+            echo "$EXPECTED  _site/data/$FILE" | sha256sum --check
+            gh release create "$RELEASE_TAG" "_site/data/$FILE" \
+              --title "Physical blocks of Bulgaria — 2025 (PMTiles)" \
+              --notes "Historical MZH 2025 physical blocks. PMTiles SHA-256: $EXPECTED. For publication review and web visualization."
+          fi
+          echo "$EXPECTED  _site/data/$FILE" | sha256sum --check
+          test "$(stat -c %s _site/data/$FILE)" -eq 637656916
+          echo "Verified hosted PMTiles: $(du -h _site/data/$FILE)"
+      - name: Connect physical blocks layer to main and dedicated map
+        run: |
+          set -euo pipefail
+          cp physical-blocks-overlay.js _site/physical-blocks-overlay.js
+          cp physical-blocks.html _site/physical-blocks.html
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="physical-blocks-overlay.js" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
