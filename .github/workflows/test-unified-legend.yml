@@ -2,7 +2,7 @@ name: Check unified left legend
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/test-unified-legend.yml','unified-layer-legend.css']
+    paths: ['.github/workflows/test-unified-legend.yml','unified-layer-legend.css','thematic-layer-order.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,6 +48,27 @@ jobs:
               if(document.querySelectorAll('#vePhysicalPanel input[data-usagebul]').length!==26)throw Error('Usage filter controls damaged');
               return result;
             });
+            await page.waitForFunction(()=>{
+              const panel=document.getElementById('panel');
+              if(!panel)return false;
+              const ids=[...panel.children].map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n'));
+              const expected=['secObs','secNat','mosvPanel','veJicaPanel','vePhysicalPanel'];
+              return expected.every((x,i)=>ids[i+1]===x);
+            },null,{timeout:15000});
+            const ordering=await page.evaluate(()=>{
+              const panel=document.getElementById('panel');
+              const ids=[...panel.children].map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n'));
+              if(!document.getElementById('cbObs')||!document.getElementById('cbNat')||!document.getElementById('cbZzt'))
+                throw Error('Native network/Nature toggles missing');
+              if(!document.querySelector('#mosvPanel input[type=checkbox]'))
+                throw Error('Priority checkbox missing');
+              if(!document.querySelectorAll('#veJicaPanel input[data-jica]').length)
+                throw Error('JICA switches missing');
+              if(document.querySelectorAll('#vePhysicalPanel input[data-usagebul]').length!==26)
+                throw Error('USAGEBUL switches missing');
+              return ids.slice(1,6);
+            });
+            console.log('THEMATIC_MENU_ORDER_SUCCESS',JSON.stringify(ordering));
             console.log('LEGEND_UNIFIED_SUCCESS',JSON.stringify(data));
             await browser.close();
           })().catch(e=>{console.error('LEGEND_UNIFIED_FAILED',e);process.exit(1);});
