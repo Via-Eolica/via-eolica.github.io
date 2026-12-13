@@ -22,6 +22,17 @@ function init(){
    if(e)e.stopPropagation();
    try{localStorage.removeItem("settings");localStorage.removeItem("lang");}catch(_){}
    try{sessionStorage.removeItem("settings");}catch(_){}
+   // Hide physical blocks immediately, before the page reload.
+   // Covers maps whose PMTiles layer is already present in MapLibre.
+   try{if(window.veResetPhysicalBlocks)window.veResetPhysicalBlocks();}catch(err){console.warn(err);}
+   const physical=document.getElementById("vePhysicalEnabled");
+   if(physical)physical.checked=false;
+   try{
+     const m=window.map||(typeof map!=="undefined"?map:null);
+     for(const id of ["ve-physical-2025-fill","ve-physical-2025-line"]){
+       if(m&&m.getLayer&&m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
+     }
+   }catch(err){console.warn("Physical reset:",err);}
    const clean=location.origin+location.pathname;
    if(location.href===clean)location.reload();else location.replace(clean);
  };
