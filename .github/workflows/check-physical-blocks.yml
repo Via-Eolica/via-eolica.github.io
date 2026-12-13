@@ -32,3 +32,35 @@ jobs:
           head -c 12 /tmp/pmtiles-header | od -An -tx1 || true
           echo "=== Releases ==="
           echo "done"
+      - name: Test live map in headless Chromium
+        shell: bash
+        run: |
+          set -e
+          mkdir -p /tmp/browser-test
+          cd /tmp/browser-test
+          npm init -y >/dev/null
+          npm install --silent playwright@1.58.2
+          npx playwright install chromium >/dev/null
+          cat > test.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--disable-dev-shm-usage']});
+            const page=await browser.newPage({viewport:{width:1600,height:1000}});
+            page.on('console',msg=>{if(['error','warning'].includes(msg.type()))console.log('CONSOLE',msg.type(),msg.text().slice(0,600));});
+            page.on('pageerror',e=>console.log('PAGEERROR',e.message));
+            page.on('requestfailed',r=>console.log('REQUESTFAILED',r.url(),r.failure()?.errorText));
+            page.on('response',r=>{if(/physical-blocks-overlay|physical_blocks_2025\.pmtiles|pmtiles@/.test(r.url()))console.log('RESOURCE',r.status(),r.url());});
+            await page.goto('https://via-eolica.github.io/?browser-check=1797171672943',{waitUntil:'domcontentloaded',timeout:60000});
+            await page.waitForTimeout(17000);
+            console.log('TITLE',await page.title());
+            console.log('PANEL',await page.locator('#vePhysicalPanel').count());
+            console.log('STATUS',await page.locator('#vePhysicalPanel').innerText().catch(e=>e.message));
+            console.log('MAPSTATE', await page.evaluate(()=>{
+              const m=window.map;
+              return {map:!!m,loaded:m?.loaded?.(),sources:m?.getStyle?.()?.sources&&Object.keys(m.getStyle().sources),layers:m?.getStyle?.()?.layers?.map(l=>l.id).filter(id=>id.includes('physical'))};
+            }));
+            await page.screenshot({path:'/tmp/physical-blocks-live.png'});
+            await browser.close();
+          })().catch(e=>{console.error('BROWSERFAILED',e);process.exit(1);});
+          JS
+          node test.cjs
