@@ -7,14 +7,21 @@ function init(){
  if(!btn||!right||!window.wxRulerGet){setTimeout(init,250);return;}
  if(document.getElementById("veAreaWrap"))return;
  const wrap=document.createElement("span");wrap.id="veAreaWrap";
- const toggle=document.createElement("button");toggle.id="veAreaButton";toggle.type="button";toggle.className="pill";
- toggle.textContent="▱ m²";toggle.title="Измерване на площ / Measure area";
- toggle.setAttribute("aria-label","Измерване на площ");
+ const menu=document.createElement("div");menu.id="veMeasureMenu";menu.hidden=true;
+ menu.setAttribute("role","menu");menu.setAttribute("aria-label","Измерване");
+ const distance=document.createElement("button");distance.type="button";distance.id="veDistanceChoice";
+ distance.setAttribute("role","menuitemradio");distance.textContent="📏 Разстояние";
+ const area=document.createElement("button");area.type="button";area.id="veAreaChoice";
+ area.setAttribute("role","menuitemradio");area.textContent="▱ Площ";
  const info=document.createElement("div");info.id="veAreaReadout";info.hidden=true;info.setAttribute("role","status");
- wrap.append(toggle,info);btn.insertAdjacentElement("afterend",wrap);
+ menu.append(distance,area);
+ // Relocate, rather than duplicate, the native ruler button and its icons.
+ btn.parentNode.insertBefore(wrap,btn);wrap.append(btn,menu,info);
+ btn.setAttribute("aria-haspopup","menu");
+ btn.setAttribute("aria-expanded","false");
  const m=(typeof map!=="undefined"&&map&&map.addSource)?map:window.map;
  if(!m)return;
- let active=false,signature="";
+ let active=false,signature="",mode=null;
  const ids=["ve-area-fill","ve-area-edge"],sid="ve-area-polygon";
  const empty={type:"FeatureCollection",features:[]};
  function ensure(){
@@ -49,13 +56,46 @@ function init(){
        "Площ: "+nf.format(sqMeters(pts))+" m² · "+nf.format(sqMeters(pts)/1000)+" дка · "+nf.format(sqMeters(pts)/10000)+" ha";
    }catch(e){console.warn("Area measurement",e);}
  }
- toggle.addEventListener("click",e=>{
-   e.stopPropagation();active=!active;signature="";
-   toggle.classList.toggle("on",active);info.hidden=!active;
-   if(active&&!window.wxRulerOn)btn.click();
+ // The original button click handler remains the authoritative activation path.
+ const nativeClick=btn.onclick;
+ function setRulerOn(on){
+   if(Boolean(window.wxRulerOn)===on)return;
+   if(typeof nativeClick==="function")nativeClick.call(btn,{stopPropagation(){}});
+ }
+ function close(){menu.hidden=true;btn.setAttribute("aria-expanded","false");}
+ function switchMode(next){
+   const same=mode===next&&Boolean(window.wxRulerOn);
+   if(same){
+     setRulerOn(false);mode=null;active=false;
+   }else{
+     // Start a fresh trace on mode changes. The upstream ruler owns draggable pins.
+     if(mode!==next&&window.wxRulerSet)window.wxRulerSet([]);
+     mode=next;active=next==="area";setRulerOn(true);
+   }
+   signature="";
+   btn.classList.toggle("on",Boolean(window.wxRulerOn));
+   distance.setAttribute("aria-checked",String(mode==="distance"));
+   area.setAttribute("aria-checked",String(mode==="area"));
+   info.hidden=!active;
    if(!active&&m.getSource(sid))m.getSource(sid).setData(empty);
-   sync();
+   close();sync();
+ }
+ btn.onclick=function(e){
+   if(e&&e.stopPropagation)e.stopPropagation();
+   menu.hidden=!menu.hidden;
+   btn.setAttribute("aria-expanded",String(!menu.hidden));
+ };
+ distance.addEventListener("click",e=>{e.stopPropagation();switchMode("distance");});
+ area.addEventListener("click",e=>{e.stopPropagation();switchMode("area");});
+ document.addEventListener("pointerdown",e=>{if(!wrap.contains(e.target))close();});
+ document.addEventListener("keydown",e=>{
+   if(e.key==="Escape"){
+     close();if(mode){mode=null;active=false;info.hidden=true;
+       if(m.getSource(sid))m.getSource(sid).setData(empty);}
+   }
  });
+ // Keep state coherent if another native control turns the ruler off.
+ m.on("click",()=>{if(mode&&!window.wxRulerOn){mode=null;active=false;info.hidden=true;}});
  m.on("render",sync);
  m.on("style.load",()=>{signature="";sync();});
 }
