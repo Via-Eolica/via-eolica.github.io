@@ -273,3 +273,15 @@
  margin:7px 0 4px;color:var(--fg)}
 #panel :is(#veJicaPanel,#vePhysicalPanel,#soilPanel) .ve-flat-details{
  overflow:visible!important;max-height:none!important}
+
+/* Sub-layer groups are headings, never collapsible menus. */
+#panel .ve-flat-details{display:block!important;overflow:visible!important;margin:6px 0!important}
+#panel .ve-flat-details > summary{display:none!important}
+#panel .ve-flat-subheading{display:block;font:600 12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;
+ padding:5px 0 2px;color:var(--fg);cursor:default}
+#panel .ve-flat-options{display:block;padding:0 0 3px 8px}
+#panel .ve-bulk-actions{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0 8px}
+#panel .ve-bulk-actions button{border:1px solid var(--border);border-radius:6px;
+ color:var(--fg);background:var(--glass-bg);font:11px/1.4 system-ui,'Segoe UI',Roboto,sans-serif;
+ padding:4px 8px;cursor:pointer}
+#panel .ve-bulk-actions button:hover{background:var(--hover)}
