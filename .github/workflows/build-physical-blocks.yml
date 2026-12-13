@@ -1,0 +1,48 @@
+name: Build Bulgaria physical-blocks vector tiles
+
+on:
+  workflow_dispatch:
+  # Manual run to avoid repeated 900 MB downloads from the MZH server.
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GDAL and tile tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdal-bin unzip build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth=1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j2
+          sudo make -C /tmp/tippecanoe install
+          go install github.com/protomaps/go-pmtiles@latest
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+      - name: Fetch and inspect official MZH archive
+        env:
+          URL: https://shape.mzh.government.bg/00_BG/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BG.zip
+        run: |
+          mkdir -p build/source build/output
+          curl --fail --location --retry 4 --retry-delay 15 --connect-timeout 60 "$URL" -o build/source.zip
+          unzip -t build/source.zip | tail -1
+          unzip -q build/source.zip -d build/source
+          find build/source -maxdepth 5 -type f | head -40
+          python3 scripts/build_physical_blocks.py inspect build/source
+      - name: Convert physical blocks to PMTiles
+        run: python3 scripts/build_physical_blocks.py convert build/source build/output/physical_blocks_2025.pmtiles
+      - name: Record output checksums and sizes
+        run: |
+          ls -lh build/output/
+          sha256sum build/source.zip build/output/*.pmtiles > build/output/SHA256SUMS.txt
+          cat build/output/SHA256SUMS.txt
+      - name: Upload tile archive for review/hosting
+        uses: actions/upload-artifact@v4
+        with:
+          name: physical-blocks-pmtiles-2025
+          path: build/output/
+          retention-days: 7
+          if-no-files-found: error
