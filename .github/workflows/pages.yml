@@ -102,7 +102,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=5">'
+          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=6">'
           if tag not in s:
               assert "</head>" in s
               s=s.replace("</head>",tag+"\n</head>",1)
@@ -144,7 +144,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          s=s.replace("</body>",'<script src="top-right-tools.js?v=1" defer></script>\n<script src="area-measure.js?v=2" defer></script>\n</body>',1)
+          s=s.replace("</body>",'<script src="top-right-tools.js?v=2" defer></script>\n<script src="area-measure.js?v=2" defer></script>\n</body>',1)
           p.write_text(s,encoding="utf-8")
           PY
       - name: Put information and sources link inside bottom-right info
@@ -158,6 +158,19 @@ jobs:
           tag='<script src="attribution-info-link.js?v=1" defer></script>'
           if tag not in s:
               assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Show flat thematic layer controls
+        run: |
+          set -euo pipefail
+          cp thematic-flat-controls.js _site/thematic-flat-controls.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="thematic-flat-controls.js?v=1" defer></script>'
+          if tag not in s:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
