@@ -1,5 +1,8 @@
 name: Check unified left legend
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/test-unified-legend.yml','unified-layer-legend.css']
   workflow_dispatch:
 permissions:
   contents: read
