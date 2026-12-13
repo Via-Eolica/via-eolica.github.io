@@ -136,3 +136,60 @@
   font-size:11px;
   color:var(--muted);
 }
+
+/* Native controls represented using the same independent thematic layer style.
+   Their original source nodes remain in DOM (for upstream handlers) but hidden. */
+#panel > .psec.ve-native-source{display:none!important}
+#panel > #veThemePanel,
+#panel > .psec.ve-native-layer{
+  box-sizing:border-box;
+  width:100%;
+  margin:0;
+  padding:10px 0;
+  border-top:1px solid var(--border);
+  background:transparent;
+  color:var(--fg);
+  font:12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;
+}
+#panel > #veThemePanel{padding-top:7px;border-top:0}
+#panel > .ve-native-layer > details{
+  margin:0;padding:0;border:0;background:transparent;color:inherit;
+}
+#panel > .ve-native-layer > details > summary{
+  cursor:pointer;
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:.04em;
+  line-height:1.55;
+  text-transform:uppercase;
+  color:var(--fg);
+  margin:2px 0 7px;
+}
+#panel > .ve-native-layer > details > summary:hover{color:var(--accent)}
+#panel .ve-native-label{
+  display:flex;
+  align-items:flex-start;
+  gap:7px;
+  color:var(--fg);
+  font:12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;
+  cursor:pointer;
+  margin:5px 0 7px;
+}
+#panel .ve-native-label input{
+  flex:0 0 auto;
+  width:15px;
+  height:15px;
+  margin:1px 0 0;
+  accent-color:var(--accent);
+  cursor:pointer;
+}
+#panel .ve-native-layer .flnote{
+  font-size:11px;
+  line-height:1.5;
+  color:var(--muted);
+  margin:5px 0;
+}
+#panel .ve-native-layer.ve-layer-loading > details > summary::after{
+  content:" …";
+  color:var(--accent);
+}
