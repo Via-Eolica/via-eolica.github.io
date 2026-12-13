@@ -60,9 +60,10 @@ def main():
                             break
                         target.write(block)
         # Tippecanoe >= 2.17 writes PMTiles directly; no separate CLI required.
+        # Never discard features to meet the default tile size or feature-count limits.
+        # Detail geometry can be simplified at lower zooms, but features remain.
         run(["tippecanoe", "-P", "--force", "-Z", "5", "-z", "14",
-             "--drop-densest-as-needed",
-             "--extend-zooms-if-still-dropping",
+             "--no-feature-limit", "--no-tile-size-limit",
              "-l", "physical_blocks", "-o", dest, geojsonl])
     print("Created:", dest, "bytes:", dest.stat().st_size, flush=True)
 
