@@ -277,5 +277,20 @@ with tempfile.TemporaryDirectory() as tmp:
                 geom["type"]="Polygon"
         (dest/"soil.geojson").write_text(json.dumps(soil_data,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
     s=s.replace("</body>","<script>\n(function(){\nfunction init(){\nconst panel=document.getElementById('panel');if(!panel||document.getElementById('soilPanel'))return;\nconst el=document.createElement('div');el.id='soilPanel';el.className='psec';el.innerHTML='<details><summary>ПОЧВЕНА КАРТА НА БЪЛГАРИЯ – 1:400 000</summary><label><input type=\"checkbox\"> Почвена карта</label><div>Непрозрачност <input type=\"range\" min=\"0\" max=\"100\" value=\"55\"></div><small></small><details><summary>Легенда по FAO</summary><div class=\"soilLegend\"></div></details></details>';panel.appendChild(el);\nconst cb=el.querySelector('input'),op=el.querySelector('input[type=range]'),status=el.querySelector('small'),legend=el.querySelector('.soilLegend');\nconst colors={CH:'#795548',LV:'#d9a441',CM:'#c88753',FL:'#75b9ad',VR:'#82739e',PH:'#a18b55',LP:'#b7b7a4',RG:'#e4c89b',GL:'#78a6d1',PL:'#d8bb73',AR:'#efdb9c',HS:'#625345',SN:'#d4a0b0',SC:'#b4a1cf',AL:'#c87c67',AC:'#df9568',PZ:'#a4b8c5',UM:'#8d9b66'};\nlet pending=false;\ncb.onchange=async function(){try{\nif(cb.checked&&!map.getSource('soil-bg')&&!pending){pending=true;status.textContent='Зареждане…';const response=await fetch('soil.geojson');if(!response.ok)throw Error('Липсва soil.geojson');const data=await response.json();const groups=new Set();data.features.forEach(f=>{const g=String(f.properties.FAOSMU||'').slice(0,2).toUpperCase()||'—';f.properties.soilGroup=g;groups.add(g);});const expr=['match',['get','soilGroup']];legend.replaceChildren();Array.from(groups).sort().forEach(g=>{const c=colors[g]||'#aaaaaa';expr.push(g,c);const d=document.createElement('div'),sw=document.createElement('span');sw.style.cssText='display:inline-block;width:16px;height:12px;margin-right:6px;background:'+c;d.append(sw,document.createTextNode(g));legend.append(d);});expr.push('#aaaaaa');map.addSource('soil-bg',{type:'geojson',data});const before=map.getStyle().layers.find(l=>l.type==='symbol');map.addLayer({id:'soil-bg-fill',type:'fill',source:'soil-bg',paint:{'fill-color':expr,'fill-opacity':Number(op.value)/100,'fill-outline-color':'#746653'}},before&&before.id);map.on('click','soil-bg-fill',e=>{const p=e.features[0].properties,b=document.createElement('div');['BG_LEGENDE','NAME_LAT','FAOSMU','TEXTURE','MOSHTN','Area_ha'].forEach(k=>{const d=document.createElement('div');d.textContent=k+': '+(p[k]??'');b.append(d);});new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(b).addTo(map);});status.textContent='';}\nif(map.getLayer('soil-bg-fill'))map.setLayoutProperty('soil-bg-fill','visibility',cb.checked?'visible':'none');\n}catch(e){status.textContent=e.message;}finally{pending=false;}};\nop.oninput=()=>{if(map.getLayer('soil-bg-fill'))map.setPaintProperty('soil-bg-fill','fill-opacity',Number(op.value)/100);};\n}\nif(typeof map!=='undefined'){if(map.loaded())init();else map.once('load',init);}\n})();\n</script>"+"</body>",1)
+    # Every fresh opening starts clean: OSM 2D and no thematic overlays.
+    # The upstream settings store is still usable during the current visit,
+    # but is cleared before any map/layer state is restored on a new load.
+    store_anchor = "var Z = {type: 'FeatureCollection', features: []};"
+    assert store_anchor in s, "Cannot find settings initialization boundary"
+    s = s.replace(store_anchor, "ST.clear();\\n" + store_anchor, 1)
+    assert "ST.get('obs', true)" in s
+    s = s.replace("ST.get('obs', true)", "ST.get('obs', false)", 1)
+    # The Ministry of Environment priority layer was historically prechecked.
+    # Switch it off by default, keeping the checkbox and its normal handler.
+    priority_checked = '<label><input type="checkbox" checked> Приоритетни зони за вятърна енергия</label>'
+    assert priority_checked in s
+    s = s.replace(priority_checked,
+                  '<label><input type="checkbox"> Приоритетни зони за вятърна енергия</label>', 1)
     p.write_text(s,encoding="utf-8")
+
 
