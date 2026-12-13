@@ -237,3 +237,13 @@
   color:var(--fg);box-shadow:var(--shadow);font:12px/1.4 system-ui,sans-serif;
   pointer-events:none;z-index:900}
 #veAreaReadout[hidden]{display:none!important}
+
+/* Information and sources link belongs to the existing bottom-right ⓘ. */
+.maplibregl-ctrl-attrib-inner .ve-attribution-moreinfo{
+ display:block;margin-top:7px;padding-top:7px;
+ border-top:1px solid var(--border,rgba(127,127,127,.3));
+ font:600 12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;
+}
+.maplibregl-ctrl-attrib-inner .ve-attribution-moreinfo a{
+ color:var(--accent,#2563eb);text-decoration:underline;
+}
