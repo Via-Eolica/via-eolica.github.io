@@ -27,8 +27,6 @@ jobs:
           git clone --depth=1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
           make -C /tmp/tippecanoe -j2
           sudo make -C /tmp/tippecanoe install
-          go install github.com/protomaps/go-pmtiles@latest
-          echo "$HOME/go/bin" >> "$GITHUB_PATH"
       - name: Fetch and inspect official MZH archive
         env:
           URL: https://shape.mzh.government.bg/00_BG/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BG.zip
@@ -39,7 +37,7 @@ jobs:
           unzip -q build/source.zip -d build/source
           find build/source -maxdepth 5 -type f | head -40
           python3 scripts/build_physical_blocks.py inspect build/source
-      - name: Convert physical blocks to PMTiles
+      - name: Generate PMTiles directly with Tippecanoe
         run: python3 scripts/build_physical_blocks.py convert build/source build/output/physical_blocks_2025.pmtiles
       - name: Record output checksums and sizes
         run: |
