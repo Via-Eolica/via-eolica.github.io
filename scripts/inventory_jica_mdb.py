@@ -78,12 +78,12 @@ def inspect_mdbtools(path, sample_limit):
                             text=True, capture_output=True, check=True).stdout
     tables = []
     for name in table_names:
-        pattern = r"CREATE TABLE\\s+[^;]*?" + re.escape(name) + r"[^;]*?\\);"
+        pattern = r"CREATE TABLE\s+[^;]*?" + re.escape(name) + r"[^;]*?\);"
         match = re.search(pattern, schema, re.I | re.S)
         snippet = match.group(0) if match else ""
         columns = []
         for line in snippet.splitlines()[1:]:
-            m = re.match(r'^\\s*"([^"]+)"\\s+([^,]+)', line)
+            m = re.match(r'^\s*"([^"]+)"\s+([^,]+)', line)
             if m:
                 columns.append({"name": m.group(1), "type": m.group(2).strip()})
         spatial = [f["name"] for f in columns if SPATIAL_NAMES.search(f["name"])]
