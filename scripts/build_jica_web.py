@@ -101,7 +101,6 @@ def build():
         }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     shutil.copyfile(ROOT / "jica-water-layers.js", OUT / "jica-water-layers.js")
-    shutil.copyfile(ROOT / "jica-water.html", OUT / "jica-water.html")
     index = OUT / "index.html"
     html = index.read_text(encoding="utf-8")
     insert = '<script src="jica-water-layers.js" defer></script>'
