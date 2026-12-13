@@ -12,6 +12,14 @@ function init(){
  btn.setAttribute("aria-haspopup","true");btn.setAttribute("aria-expanded","false");
  const menu=document.createElement("div");menu.id="veToolsMenu";menu.hidden=true;
  menu.append(section);wrap.append(btn,menu);lang.insertAdjacentElement("afterend",wrap);
+ // Relocate the original theme selector and its bound handlers above Tools.
+ const theme=panel.querySelector("#veThemePanel")||
+   panel.querySelector('[data-i18n="secTheme"]')?.closest(".psec");
+ if(theme){
+   theme.id="veThemePanel";
+   theme.classList.add("ve-top-theme");
+   right.insertBefore(theme,wrap);
+ }
  const localize=()=>{
    const en=(document.documentElement.lang||"").toLowerCase().startsWith("en")||
      (typeof window.LANG==="string"&&window.LANG==="en");
