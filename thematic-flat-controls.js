@@ -37,6 +37,12 @@ function flattenNested(root){
      d.append(group);
      addBulkControls(group);
    }
+   // A <details> without <summary> generates a browser-native "Подробности"
+   // disclosure. Replace the wrapper with a regular div, retaining children.
+   const plain=document.createElement("div");
+   plain.className="ve-flat-details";
+   while(d.firstChild)plain.append(d.firstChild);
+   d.replaceWith(plain);
  });
 }
 
@@ -94,18 +100,24 @@ function construct(root){
  details.before(header);
  details.open=true;
  details.classList.add("ve-flat-root");
+ // The root <details> would render an automatic disclosure after removing its
+ // summary. Swap only the wrapper; all original controls keep their listeners.
+ const body=document.createElement("div");
+ body.className="ve-flat-root";
+ while(details.firstChild)body.append(details.firstChild);
+ details.replaceWith(body);
  // Keep all original inputs in place to preserve upstream event listeners.
- flattenNested(details);
+ flattenNested(body);
  if(root.id==="veNaturaPanel"){
-   const controls=details.querySelector(".ve-natura-controls")||details;
+   const controls=body.querySelector(".ve-natura-controls")||body;
    const inputs=[...controls.querySelectorAll("#veNatBirdsToggle,#veNatHabitatsToggle")];
-   if(inputs.length>1&&!details.querySelector(".ve-bulk-natura")){
+   if(inputs.length>1&&!body.querySelector(".ve-bulk-natura")){
      const bulk=document.createElement("div");bulk.className="ve-bulk-actions ve-bulk-natura";
      for(const [caption,checked] of [["Всички",true],["Нито един",false]]){
        const b=document.createElement("button");b.type="button";b.textContent=caption;
        b.onclick=()=>inputs.forEach(x=>{if(x.checked!==checked)x.click();});bulk.append(b);
      }
-     details.append(bulk);
+     body.append(bulk);
    }
  }
  refresh();
