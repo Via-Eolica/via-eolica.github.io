@@ -52,11 +52,10 @@ jobs:
           echo "$EXPECTED  _site/data/$FILE" | sha256sum --check
           test "$(stat -c %s _site/data/$FILE)" -eq 637656916
           echo "Verified hosted PMTiles: $(du -h _site/data/$FILE)"
-      - name: Connect physical blocks layer to main and dedicated map
+      - name: Connect physical blocks layer to the main map
         run: |
           set -euo pipefail
           cp physical-blocks-overlay.js _site/physical-blocks-overlay.js
-          cp physical-blocks.html _site/physical-blocks.html
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
