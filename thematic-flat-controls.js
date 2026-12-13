@@ -5,6 +5,20 @@
 const ids=["veGridPanel","veNaturaPanel","veProtectedPanel","gwaPanel",
  "cadPanel","mosvPanel","veJicaPanel","vePhysicalPanel","soilPanel"];
 const multi=new Set(["veJicaPanel"]);
+function addBulkControls(scope){
+ const targets=[...scope.querySelectorAll('input[type="checkbox"][data-jica],input[type="checkbox"][data-usagebul]')];
+ if(targets.length<2||scope.querySelector(":scope > .ve-bulk-actions"))return;
+ const actions=document.createElement("div");actions.className="ve-bulk-actions";
+ const all=document.createElement("button"),none=document.createElement("button");
+ all.type=none.type="button";all.textContent="Всички";none.textContent="Нито един";
+ for(const [button,enabled] of [[all,true],[none,false]]){
+   button.addEventListener("click",e=>{
+     e.preventDefault();e.stopPropagation();
+     targets.forEach(input=>{if(input.checked!==enabled)input.click();});
+   });
+ }
+ actions.append(all,none);scope.insertBefore(actions,scope.firstChild);
+}
 function flattenNested(root){
  root.querySelectorAll("details").forEach(d=>{
    if(d.dataset.veFlat==="1")return;
@@ -16,8 +30,16 @@ function flattenNested(root){
      title.textContent=summary.textContent;
      summary.replaceWith(title);
    }
+   if(d.querySelectorAll('input[type="checkbox"][data-jica],input[type="checkbox"][data-usagebul]').length>1){
+     const children=[...d.children].filter(x=>x.matches('label'));
+     const group=document.createElement("div");group.className="ve-flat-options";
+     children.forEach(x=>group.append(x));
+     d.append(group);
+     addBulkControls(group);
+   }
  });
 }
+
 function construct(root){
  if(root.dataset.veFlatPanel==="1")return;
  const details=root.querySelector(":scope > details");
@@ -68,13 +90,24 @@ function construct(root){
    refresh();
  });
  root.addEventListener("change",e=>{if(e.target!==cb)queueMicrotask(refresh);});
- const children=[...details.children];
  if(summary)summary.remove();
  details.before(header);
  details.open=true;
  details.classList.add("ve-flat-root");
  // Keep all original inputs in place to preserve upstream event listeners.
  flattenNested(details);
+ if(root.id==="veNaturaPanel"){
+   const controls=details.querySelector(".ve-natura-controls")||details;
+   const inputs=[...controls.querySelectorAll("#veNatBirdsToggle,#veNatHabitatsToggle")];
+   if(inputs.length>1&&!details.querySelector(".ve-bulk-natura")){
+     const bulk=document.createElement("div");bulk.className="ve-bulk-actions ve-bulk-natura";
+     for(const [caption,checked] of [["Всички",true],["Нито един",false]]){
+       const b=document.createElement("button");b.type="button";b.textContent=caption;
+       b.onclick=()=>inputs.forEach(x=>{if(x.checked!==checked)x.click();});bulk.append(b);
+     }
+     details.append(bulk);
+   }
+ }
  refresh();
 }
 function process(){
@@ -84,8 +117,11 @@ function process(){
 function init(){
  const panel=document.getElementById("panel");if(!panel){setTimeout(init,250);return;}
  process();
- const observer=new MutationObserver(()=>process());
- observer.observe(panel,{childList:true,subtree:false});
+ const observer=new MutationObserver(()=>{
+   process();
+   panel.querySelectorAll(".ve-flat-root").forEach(flattenNested);
+ });
+ observer.observe(panel,{childList:true,subtree:true});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();
