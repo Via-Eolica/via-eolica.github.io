@@ -1,0 +1,92 @@
+/* Permanent thematic layer panels. Preserve original event handlers,
+   slider, legend and subclass filters; only remove outer collapsing UI. */
+(function(){
+"use strict";
+const ids=["veGridPanel","veNaturaPanel","veProtectedPanel","gwaPanel",
+ "cadPanel","mosvPanel","veJicaPanel","vePhysicalPanel","soilPanel"];
+const multi=new Set(["veJicaPanel"]);
+function flattenNested(root){
+ root.querySelectorAll("details").forEach(d=>{
+   if(d.dataset.veFlat==="1")return;
+   d.open=true;d.dataset.veFlat="1";d.classList.add("ve-flat-details");
+   const summary=d.querySelector(":scope > summary");
+   if(summary){
+     const title=document.createElement("div");
+     title.className="ve-flat-subheading";
+     title.textContent=summary.textContent;
+     summary.replaceWith(title);
+   }
+ });
+}
+function construct(root){
+ if(root.dataset.veFlatPanel==="1")return;
+ const details=root.querySelector(":scope > details");
+ if(!details)return;
+ root.dataset.veFlatPanel="1";
+ const summary=details.querySelector(":scope > summary");
+ const title=summary?.textContent?.trim()||root.id;
+ const header=document.createElement("label");
+ header.className="ve-flat-layer-head";
+ const cb=document.createElement("input");cb.type="checkbox";
+ cb.className="ve-flat-main-check";cb.setAttribute("aria-label",title);
+ const name=document.createElement("span");name.className="ve-flat-title";name.textContent=title;
+ header.append(cb,name);
+ const master=multi.has(root.id);
+ const nature=root.id==="veNaturaPanel";
+ const getItems=()=>{
+   if(nature)return [...root.querySelectorAll("#veNatBirdsToggle,#veNatHabitatsToggle")];
+   if(master)return [...root.querySelectorAll('input[type="checkbox"][data-jica]')];
+   return [];
+ };
+ const primary=!master&&!nature?details.querySelector('input[type="checkbox"]'):null;
+ const choice=root.id==="gwaPanel"?details.querySelector("#gwaChoice"):null;
+ let savedChoice="wind-speed";
+ if(primary){
+   // Hide only the duplicate label of the primary checkbox. Other elements
+   // (sliders, legends, filtering options) remain visible.
+   const primaryLabel=primary.closest("label");
+   if(primaryLabel&&details.contains(primaryLabel))primaryLabel.classList.add("ve-flat-duplicate");
+ }
+ function refresh(){
+   if(primary)cb.checked=primary.checked;
+   else if(choice)cb.checked=Boolean(choice.value);
+   else {
+     const items=getItems();cb.checked=items.length>0&&items.every(x=>x.checked);
+     cb.indeterminate=items.some(x=>x.checked)&&!cb.checked;
+   }
+ }
+ cb.addEventListener("change",()=>{
+   if(primary){
+     if(primary.checked!==cb.checked)primary.click();
+   }else if(choice){
+     if(!cb.checked){if(choice.value)savedChoice=choice.value;choice.value="";}
+     else choice.value=savedChoice||"wind-speed";
+     choice.dispatchEvent(new Event("change",{bubbles:true}));
+   }else{
+     getItems().forEach(x=>{if(x.checked!==cb.checked)x.click();});
+   }
+   refresh();
+ });
+ root.addEventListener("change",e=>{if(e.target!==cb)queueMicrotask(refresh);});
+ const children=[...details.children];
+ if(summary)summary.remove();
+ details.before(header);
+ details.open=true;
+ details.classList.add("ve-flat-root");
+ // Keep all original inputs in place to preserve upstream event listeners.
+ flattenNested(details);
+ refresh();
+}
+function process(){
+ const panel=document.getElementById("panel");if(!panel)return;
+ for(const id of ids){const root=panel.querySelector("#"+id);if(root)construct(root);}
+}
+function init(){
+ const panel=document.getElementById("panel");if(!panel){setTimeout(init,250);return;}
+ process();
+ const observer=new MutationObserver(()=>process());
+ observer.observe(panel,{childList:true,subtree:false});
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
+else init();
+})();
