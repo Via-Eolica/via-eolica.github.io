@@ -30,27 +30,36 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p _site/data
-          RELEASE_TAG=physical-blocks-2025
           FILE=physical_blocks_2025.pmtiles
-          EXPECTED=3eb3b5e36249d175250be520dfb16b7dbf1ca8da91386c01f7baabe13e6a505d
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Downloading permanent PMTiles release asset"
-            gh release download "$RELEASE_TAG" --pattern "$FILE" --dir _site/data --clobber
+          EXPECTED_OLD=3eb3b5e36249d175250be520dfb16b7dbf1ca8da91386c01f7baabe13e6a505d
+          if gh release view physical-blocks-2025-complete >/dev/null 2>&1; then
+            echo "Using newly rebuilt, complete-feature PMTiles from versioned release"
+            mkdir -p /tmp/physical-complete
+            gh release download physical-blocks-2025-complete \
+              --pattern physical_blocks_2025_complete.pmtiles \
+              --pattern PMTILES_SHA256SUM.txt \
+              --dir /tmp/physical-complete --clobber
+            (cd /tmp/physical-complete && sha256sum --check PMTILES_SHA256SUM.txt)
+            mv /tmp/physical-complete/physical_blocks_2025_complete.pmtiles "_site/data/$FILE"
+            echo "Full-feature archive verified."
           else
-            echo "Seeding release from completed GitHub Actions artifact"
-            curl --fail --location --retry 4 --retry-delay 4 \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/16673846012/zip" \
-              -o /tmp/physical-blocks-2025-artifact.zip
-            unzip -p /tmp/physical-blocks-2025-artifact.zip "$FILE" > "_site/data/$FILE"
-            echo "$EXPECTED  _site/data/$FILE" | sha256sum --check
-            gh release create "$RELEASE_TAG" "_site/data/$FILE" \
-              --title "Physical blocks of Bulgaria — 2025 (PMTiles)" \
-              --notes "Historical MZH 2025 physical blocks. PMTiles SHA-256: $EXPECTED. For publication review and web visualization."
+            echo "Complete-feature version not yet built; keeping original archive."
+            if gh release view physical-blocks-2025 >/dev/null 2>&1; then
+              gh release download physical-blocks-2025 --pattern "$FILE" --dir _site/data --clobber
+            else
+              curl --fail --location --retry 4 --retry-delay 4 \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/16673846012/zip" \
+                -o /tmp/physical-blocks-2025-artifact.zip
+              unzip -p /tmp/physical-blocks-2025-artifact.zip "$FILE" > "_site/data/$FILE"
+              gh release create physical-blocks-2025 "_site/data/$FILE" \
+                --title "Physical blocks of Bulgaria — 2025 (PMTiles)" \
+                --notes "Historical MZH 2025 physical blocks. Previous version."
+            fi
+            echo "$EXPECTED_OLD  _site/data/$FILE" | sha256sum --check
+            test "$(stat -c %s _site/data/$FILE)" -eq 637656916
           fi
-          echo "$EXPECTED  _site/data/$FILE" | sha256sum --check
-          test "$(stat -c %s _site/data/$FILE)" -eq 637656916
           echo "Verified hosted PMTiles: $(du -h _site/data/$FILE)"
       - name: Connect physical blocks layer to the main map
         run: |
