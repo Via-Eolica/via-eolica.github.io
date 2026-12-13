@@ -12,14 +12,19 @@ function init(){
  btn.setAttribute("aria-haspopup","true");btn.setAttribute("aria-expanded","false");
  const menu=document.createElement("div");menu.id="veToolsMenu";menu.hidden=true;
  menu.append(section);wrap.append(btn,menu);lang.insertAdjacentElement("afterend",wrap);
- // Relocate the original theme selector and its bound handlers above Tools.
+ // Reuse the native theme buttons without duplicating their handlers.
+ // Right-side order: language, theme choices, 2D/3D, Tools, map controls.
  const theme=panel.querySelector("#veThemePanel")||
    panel.querySelector('[data-i18n="secTheme"]')?.closest(".psec");
+ const mode=right.querySelector(":scope > .seg");
  if(theme){
    theme.id="veThemePanel";
    theme.classList.add("ve-top-theme");
-   right.insertBefore(theme,wrap);
+   const title=theme.querySelector('[data-i18n="secTheme"]');
+   if(title)title.hidden=true;
+   right.insertBefore(theme,mode||wrap);
  }
+ if(mode)mode.insertAdjacentElement("afterend",wrap);
  const localize=()=>{
    const en=(document.documentElement.lang||"").toLowerCase().startsWith("en")||
      (typeof window.LANG==="string"&&window.LANG==="en");
