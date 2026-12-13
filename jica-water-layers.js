@@ -1,4 +1,4 @@
-/* Via Eolica - JICA historical water, 20 full-resolution GeoJSON overlays.
+/* Via Eolica - JICA historical water, 18 full-resolution GeoJSON overlays.
    Each layer loads only when selected. The original GeoPackage is unchanged. */
 (function () {
 "use strict";
@@ -23,10 +23,7 @@ const GROUPS = [
  ["I_Pump_Station","Помпени станции",673,"point","#da725a"],
  ["I_Water_Intake","Водовземания",150,"point","#bd4c6a"],
  ["I_Comp_Basin","Изравнителни басейни",400,"point","#b5834e"],
- ["I_Irrigation_System","Напоителни системи",288,"fill","#da993e"]]},
- {name:"Допълнителни исторически обхвати",items:[
- ["HydroRasters","Обхват на хидроложки растери",2,"fill","#8ca3a9"],
- ["Precipitation","Обхват на валежни растери",13,"fill","#9eaab6"]]}
+ ["I_Irrigation_System","Напоителни системи",288,"fill","#da993e"]]}
 ];
 const all = GROUPS.flatMap(g=>g.items);
 const cache = new Map(), pending = new Map();
@@ -89,7 +86,7 @@ function init(){
  root.style.cssText="font:13px system-ui,sans-serif;line-height:1.45;max-height:48vh;overflow-y:auto;margin:8px 0;padding:9px;border:1px solid #93b3c9;border-radius:8px;background:rgba(255,255,255,.94);color:#16334d";
  const heading=document.createElement("details");heading.open=!!document.getElementById("jicaPanelHost");
  const summary=document.createElement("summary");summary.style.cssText="font-weight:700;cursor:pointer";
- summary.textContent="JICA · Водни слоеве (20)";
+ summary.textContent="JICA · Водни слоеве (18)";
  heading.append(summary);
  const message=document.createElement("div");message.style.cssText="font-size:11px;color:#596c7a;margin:5px 0";
  message.textContent="Исторически данни · EPSG:4326 за картата · без опростяване. Включвай слоевете поотделно.";
