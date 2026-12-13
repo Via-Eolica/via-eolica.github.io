@@ -1,0 +1,68 @@
+name: Inspect MZH usage categories in live PMTiles
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-physical-usage.yml']
+permissions: {contents: read}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sample PMTiles vector tiles and aggregate actual USAGEBUL values
+        run: |
+          set -eux
+          mkdir /tmp/usage
+          cd /tmp/usage
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund pmtiles @mapbox/vector-tile pbf
+          cat > inspect.mjs <<'JS'
+          import {PMTiles} from "pmtiles";
+          import {VectorTile} from "@mapbox/vector-tile";
+          import Pbf from "pbf";
+          const p=new PMTiles("https://via-eolica.github.io/data/physical_blocks_2025.pmtiles");
+          const h=await p.getHeader();
+          console.log("HEADER",JSON.stringify(h));
+          console.log("METADATA",JSON.stringify(await p.getMetadata()).slice(0,8000));
+          const cats=new Map(), codes=new Map(), fields=new Map();
+          let tiles=0,features=0;
+          function tile(lon,lat,z){
+            const x=Math.floor((lon+180)/360*Math.pow(2,z));
+            const y=Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*Math.pow(2,z));
+            return [z,x,y];
+          }
+          const targets=new Set();
+          for(const z of [6,7,9]){
+            for(let lon=22.3;lon<28.9;lon+=z===9?0.48:0.75) {
+              for(let lat=41.3;lat<43.95;lat+=z===9?0.48:0.65){
+                targets.add(tile(lon,lat,z).join(','));
+              }
+            }
+          }
+          for(const target of targets){
+            const [z,x,y]=target.split(',').map(Number);
+            try{
+              const response=await p.getZxy(z,x,y);
+              if(!response?.data)continue;
+              const vector=new VectorTile(new Pbf(response.data));
+              const layer=vector.layers.physical_blocks;
+              if(!layer)continue;
+              tiles++;
+              for(let i=0;i<layer.length;i++){
+                const v=layer.feature(i),a=v.properties;
+                features++;
+                for(const k of Object.keys(a))fields.set(k,(fields.get(k)||0)+1);
+                const name=String(a.USAGEBUL??a.usagebul??a.usage_bul??'');
+                const code=String(a.USAGECODE??'');
+                cats.set(name,(cats.get(name)||0)+1);
+                if(!codes.has(code))codes.set(code,new Set());
+                codes.get(code).add(name);
+              }
+            }catch(e){console.log("TILE_ERROR",target,e.message);}
+          }
+          console.log("SAMPLED",tiles,features,"of",targets.size);
+          console.log("FIELDS",JSON.stringify([...fields]));
+          console.log("CATEGORIES",JSON.stringify([...cats].sort((a,b)=>b[1]-a[1])));
+          console.log("CODES",JSON.stringify([...codes].map(([k,v])=>[k,[...v]])));
+          if(!features||!cats.size)throw Error('No categories found');
+          JS
+          node inspect.mjs
