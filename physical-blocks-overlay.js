@@ -1,7 +1,7 @@
 /* Via Eolica — physical blocks 2025, PMTiles from MZH (historic campaign). */
 (function(){
 "use strict";
-const URL = new URL("data/physical_blocks_2025.pmtiles", document.baseURI).href;
+const ARCHIVE_URL = new window.URL("data/physical_blocks_2025.pmtiles", document.baseURI).href;
 const SID="ve-physical-2025", FILL=SID+"-fill", LINE=SID+"-line";
 const EXPECTED_SIZE=637656916;
 function getMap(){try{if(typeof map!=="undefined"&&map&&map.addSource)return map;}catch(_){}
@@ -35,8 +35,8 @@ function start(){
  }
  function ensure(archive){
    if(!window.pmtiles)throw Error("Библиотеката PMTiles не е заредена");
-   if(!protocol){protocol=new window.pmtiles.Protocol();maplibregl.addProtocol("pmtiles",protocol.tile);protocol.add(archive||new window.pmtiles.PMTiles(URL));}
-   if(!m.getSource(SID))m.addSource(SID,{type:"vector",url:"pmtiles://"+URL,
+   if(!protocol){protocol=new window.pmtiles.Protocol();maplibregl.addProtocol("pmtiles",protocol.tile);protocol.add(archive||new window.pmtiles.PMTiles(ARCHIVE_URL));}
+   if(!m.getSource(SID))m.addSource(SID,{type:"vector",url:"pmtiles://"+ARCHIVE_URL,
         attribution:'Физически блокове, кампания 2025 · МЗХ'});
    const anchor=(m.getStyle().layers||[]).find(l=>l.type==="symbol");
    if(!m.getLayer(FILL))m.addLayer({id:FILL,type:"fill",source:SID,"source-layer":"physical_blocks",
@@ -44,7 +44,7 @@ function start(){
    if(!m.getLayer(LINE))m.addLayer({id:LINE,type:"line",source:SID,"source-layer":"physical_blocks",
      minzoom:5,paint:{"line-color":"#117a40","line-width":["interpolate",["linear"],["zoom"],5,0.2,11,0.8,14,1.3],"line-opacity":0.8}},anchor&&anchor.id);
    if(!clickBound){m.on("click",FILL,onClick);clickBound=true;}
-   if(!errorBound){m.on("error",event=>{if(checkbox.checked&&(event.sourceId===SID||String(event.error?.message||"").includes(URL)))status.textContent="Грешка при четене на PMTiles: "+String(event.error?.message||"");});errorBound=true;}
+   if(!errorBound){m.on("error",event=>{if(checkbox.checked&&(event.sourceId===SID||String(event.error?.message||"").includes(ARCHIVE_URL)))status.textContent="Грешка при четене на PMTiles: "+String(event.error?.message||"");});errorBound=true;}
  }
  async function toggle(){
    if(!checkbox.checked){for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");status.textContent="Слоят е скрит.";return;}
@@ -52,7 +52,7 @@ function start(){
    loading=true;checkbox.disabled=true;status.textContent="Проверявам PMTiles архива…";
    try{
      if(!window.pmtiles)throw Error("PMTiles библиотеката липсва.");
-     const archive=new window.pmtiles.PMTiles(URL);
+     const archive=new window.pmtiles.PMTiles(ARCHIVE_URL);
      const header=await archive.getHeader();
      if(!header || header.tileType!==1)throw Error("Невалиден архив с векторни плочки.");
      if(!checkbox.checked)return;
