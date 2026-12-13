@@ -249,13 +249,13 @@
 }
 
 /* Top-right theme remains an independent control above Tools. */
-#rightui > #veThemePanel{display:block;position:relative;box-sizing:border-box;
- width:auto;max-width:min(270px,calc(100vw - 20px));padding:7px 10px;
- border:1px solid var(--border);border-radius:12px;background:var(--glass-bg);
- color:var(--fg);box-shadow:var(--shadow);font:12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif}
-#rightui > #veThemePanel .psh{font:700 11px/1.55 system-ui,'Segoe UI',Roboto,sans-serif;
- text-transform:uppercase;letter-spacing:.04em;margin:0 0 5px}
-#rightui > #veThemePanel .thmseg{display:flex}
+#rightui > #veThemePanel{display:flex!important;position:relative;box-sizing:border-box;
+ width:auto!important;max-width:none!important;margin:0!important;padding:0!important;
+ border:0!important;border-radius:0!important;background:none!important;
+ box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ color:var(--fg);font:12px/1.45 system-ui,'Segoe UI',Roboto,sans-serif}
+#rightui > #veThemePanel .psh{display:none!important}
+#rightui > #veThemePanel .thmseg{display:inline-flex!important;margin:0!important}
 #rightui > #veThemePanel button{cursor:pointer}
 #panel .ve-flat-layer-head{display:flex;align-items:center;gap:8px;
  margin:7px 0 5px;cursor:pointer;color:var(--fg)}
