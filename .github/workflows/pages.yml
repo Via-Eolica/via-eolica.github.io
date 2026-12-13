@@ -94,6 +94,20 @@ jobs:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Apply unified left-menu legend styling
+        run: |
+          set -euo pipefail
+          cp unified-layer-legend.css _site/unified-layer-legend.css
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=1">'
+          if tag not in s:
+              assert "</head>" in s
+              s=s.replace("</head>",tag+"\n</head>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
