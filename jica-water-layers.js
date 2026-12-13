@@ -123,9 +123,6 @@ function init(){
    }
    heading.append(details);
  }
- const link=document.createElement("a");link.href="jica-water.html";link.textContent="Отвори отделна водна карта";
- link.style.cssText="display:inline-block;margin-top:8px;color:#1565a6;text-decoration:underline";
- if(!document.getElementById("jicaPanelHost"))heading.append(link);
  root.append(heading);panel.append(root);
  // Re-enable selected layers if the main app swaps basemap style.
  m.on("style.load",()=>{for(const cfg of all){
