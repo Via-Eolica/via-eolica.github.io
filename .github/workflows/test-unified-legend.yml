@@ -1,0 +1,52 @@
+name: Check unified left legend
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate published menu and shared legend CSS in Chromium
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/legend-test
+          cd /tmp/legend-test
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright
+          npx playwright install chromium >/dev/null
+          cat > test.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--disable-dev-shm-usage']});
+            const page=await browser.newPage({viewport:{width:1440,height:960}});
+            page.on('pageerror',e=>console.log('PAGEERROR',e.message));
+            const response=await page.goto('https://via-eolica.github.io/?legend-unified=20261213',{waitUntil:'domcontentloaded',timeout:60000});
+            if(response.status()!==200)throw Error('Site HTTP '+response.status());
+            await page.waitForFunction(()=>window.map?.loaded?.()&&document.getElementById('soilPanel')&&document.getElementById('vePhysicalPanel')&&document.getElementById('veJicaPanel'),null,{timeout:45000});
+            const data=await page.evaluate(()=>{
+              const panels=['gwaPanel','cadPanel','mosvPanel','soilPanel','veJicaPanel','vePhysicalPanel'];
+              const result=panels.map(id=>{
+                const el=document.getElementById(id);
+                const root=getComputedStyle(el);
+                const summary=el.querySelector(':scope > details > summary');
+                if(!summary)throw Error(id+' missing top level summary');
+                const head=getComputedStyle(summary);
+                return {id,borderTop:root.borderTopWidth,background:root.backgroundColor,position:root.position,color:root.color,font:root.fontSize,headingSize:head.fontSize,headingWeight:head.fontWeight,headingTransform:head.textTransform,headingColor:head.color};
+              });
+              const p=result[0];
+              for(const x of result){
+                for(const key of ['background','position','color','font','headingSize','headingWeight','headingTransform','headingColor']){
+                  if(x[key]!==p[key])throw Error('Mismatch '+key+': '+x.id+' '+x[key]+' vs '+p[key]);
+                }
+                if(x.position!=='static')throw Error('Unexpected floating legend '+x.id);
+              }
+              if(document.querySelectorAll('#vePhysicalPanel input[data-usagebul]').length!==26)throw Error('Usage filter controls damaged');
+              return result;
+            });
+            console.log('LEGEND_UNIFIED_SUCCESS',JSON.stringify(data));
+            await browser.close();
+          })().catch(e=>{console.error('LEGEND_UNIFIED_FAILED',e);process.exit(1);});
+          JS
+          node test.cjs
