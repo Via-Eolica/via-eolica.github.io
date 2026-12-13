@@ -2,7 +2,7 @@ name: Check unified left legend
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/test-unified-legend.yml','unified-layer-legend.css','thematic-layer-order.js']
+    paths: ['.github/workflows/test-unified-legend.yml','unified-layer-legend.css','thematic-layer-order.js','native-layer-controls.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
               const panel=document.getElementById('panel');
               if(!panel)return false;
               const ids=[...panel.children].map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n'));
-              const expected=['secObs','secNat','mosvPanel','veJicaPanel','vePhysicalPanel'];
+              const expected=['veThemePanel','veGridPanel','veNaturaPanel','veProtectedPanel','mosvPanel','veJicaPanel','vePhysicalPanel'];
               return expected.every((x,i)=>ids[i+1]===x);
             },null,{timeout:15000});
             const ordering=await page.evaluate(()=>{
@@ -66,7 +66,25 @@ jobs:
                 throw Error('JICA switches missing');
               if(document.querySelectorAll('#vePhysicalPanel input[data-usagebul]').length!==26)
                 throw Error('USAGEBUL switches missing');
-              return ids.slice(1,6);
+              const controls=[
+                ['veGridPanel','cbObs'],
+                ['veNaturaPanel','cbNat'],
+                ['veProtectedPanel','cbZzt']
+              ];
+              for(const [section,chip] of controls){
+                const input=document.querySelector('#'+section+' input[type=checkbox]');
+                const native=document.getElementById(chip);
+                if(!input||!native)throw Error('Missing layer checkbox '+section);
+                const originally=native.classList.contains('on');
+                if(input.checked!==originally)throw Error('Initial checkbox mismatch '+section);
+                input.click();
+                if(input.checked!==native.classList.contains('on')||input.checked===originally)
+                  throw Error('Native layer not switched '+section);
+                input.click();
+                if(input.checked!==originally||native.classList.contains('on')!==originally)
+                  throw Error('Native layer failed to restore '+section);
+              }
+              return ids.slice(1,8);
             });
             console.log('THEMATIC_MENU_ORDER_SUCCESS',JSON.stringify(ordering));
             console.log('LEGEND_UNIFIED_SUCCESS',JSON.stringify(data));
