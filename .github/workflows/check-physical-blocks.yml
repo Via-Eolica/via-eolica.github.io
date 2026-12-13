@@ -1,0 +1,34 @@
+name: Diagnose public physical-blocks layer
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-physical-blocks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect deployed HTML, JS, and PMTiles range responses
+        shell: bash
+        run: |
+          set -uo pipefail
+          URL=https://via-eolica.github.io
+          echo "=== HTML and scripts ==="
+          curl -L -sS -D /tmp/html-h -o /tmp/index.html "$URL/?diagnose=${{ github.sha }}"
+          head -n 12 /tmp/html-h
+          grep -n -o 'physical-blocks-overlay.js' /tmp/index.html | head || true
+          echo "=== Script ==="
+          curl -L -sS -D /tmp/js-h -o /tmp/physical.js "$URL/physical-blocks-overlay.js"
+          head -n 12 /tmp/js-h
+          wc -c /tmp/physical.js
+          head -c 100 /tmp/physical.js || true
+          echo
+          echo "=== PMTiles first 16k: range request ==="
+          curl -L -sS --max-time 60 -D /tmp/tile-h -H 'Range: bytes=0-16383' -o /tmp/pmtiles-header "$URL/data/physical_blocks_2025.pmtiles" || true
+          head -n 25 /tmp/tile-h
+          wc -c /tmp/pmtiles-header || true
+          head -c 12 /tmp/pmtiles-header | od -An -tx1 || true
+          echo "=== Releases ==="
+          echo "done"
