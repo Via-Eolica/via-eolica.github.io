@@ -12,7 +12,7 @@ on:
   # Manual run to avoid repeated 900 MB downloads from the MZH server.
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -38,16 +38,49 @@ jobs:
           find build/source -maxdepth 5 -type f | head -40
           python3 scripts/build_physical_blocks.py inspect build/source
       - name: Generate PMTiles directly with Tippecanoe
-        run: python3 scripts/build_physical_blocks.py convert build/source build/output/physical_blocks_2025.pmtiles
+        run: python3 scripts/build_physical_blocks.py convert build/source build/output/physical_blocks_2025_complete.pmtiles
       - name: Record output checksums and sizes
         run: |
           ls -lh build/output/
           sha256sum build/source.zip build/output/*.pmtiles > build/output/SHA256SUMS.txt
           cat build/output/SHA256SUMS.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("build/output/physical_blocks_2025_complete.pmtiles")
+          if p.stat().st_size < 637656916:
+              raise SystemExit("Unusually small complete archive; investigate before publishing")
+          print("New lossless-feature archive size:",p.stat().st_size)
+          PY
       - name: Upload tile archive for review/hosting
         uses: actions/upload-artifact@v4
         with:
-          name: physical-blocks-pmtiles-2025
+          name: physical-blocks-complete-2025
           path: build/output/
           retention-days: 7
           if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: physical-blocks-complete-2025
+          path: release
+      - name: Publish new immutable versioned archive and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          FILE=release/physical_blocks_2025_complete.pmtiles
+          test -s "$FILE"
+          grep "physical_blocks_2025_complete.pmtiles" release/SHA256SUMS.txt | sed 's@build/output/@@g' > release/PMTILES_SHA256SUM.txt
+          cd release
+          sha256sum --check PMTILES_SHA256SUM.txt
+          cd ..
+          gh release create physical-blocks-2025-complete \
+            "$FILE" release/PMTILES_SHA256SUM.txt \
+            --repo "${{ github.repository }}" \
+            --title "Physical blocks of Bulgaria — complete 2025 tiles" \
+            --notes "Rebuilt without feature dropping. Source: MZH. SHA-256 in attached checksum. The previous release is unchanged." \
+            --latest=false
