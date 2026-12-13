@@ -45,12 +45,16 @@ function orderMap(){
  const power=ids.filter(id=>/^(?:obs-|via-power-mesh)/.test(id));
  // Only attempt re-order once the corresponding layers have been added.
  if(!physical.length&&!jica.length&&!priority.length)return;
- const overlays=[...physical,...jica,...priority];
- // Prefer first Nature layer as the upper boundary; native grid layers are
- // already above the thematic overlays in their own application lifecycle.
- const firstNature=nature.length?nature[0]:undefined;
- const anchor=firstNature&&map.getLayer(firstNature)?firstNature:undefined;
+ // When Nature is off its layers may not yet exist. Use the nearest
+ // available higher-priority group as the anchor, so priority always
+ // stays above JICA and JICA above physical blocks even in that case.
+ const firstNature=nature.find(id=>map.getLayer(id));
+ const firstPriority=priority.find(id=>map.getLayer(id));
+ const firstWater=jica.find(id=>map.getLayer(id));
+ const anchor=firstNature||firstPriority||firstWater;
  if(!anchor)return;
+ const overlays=firstNature?[...physical,...jica,...priority]:
+   firstPriority?[...physical,...jica]:[...physical];
  busy=true;
  try{
    // map.moveLayer changes the display order, so only move when necessary.
