@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/physical-blocks-pipeline
+      - main
     paths:
       - '.github/workflows/build-physical-blocks.yml'
       - 'scripts/build_physical_blocks.py'
