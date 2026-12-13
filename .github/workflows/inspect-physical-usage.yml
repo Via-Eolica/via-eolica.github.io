@@ -18,7 +18,7 @@ jobs:
           cat > inspect.mjs <<'JS'
           import {PMTiles} from "pmtiles";
           import {VectorTile} from "@mapbox/vector-tile";
-          import Pbf from "pbf";
+          import { Pbf } from "pbf";
           const p=new PMTiles("https://via-eolica.github.io/data/physical_blocks_2025.pmtiles");
           const h=await p.getHeader();
           console.log("HEADER",JSON.stringify(h));
