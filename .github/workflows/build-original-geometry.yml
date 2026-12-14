@@ -194,11 +194,14 @@ jobs:
           if ! grep -q '"ready": true' data/physical-original-manifest.json; then
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/physical-original-manifest.json
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish validated original-geometry statistics manifest"
-            git push
-          fi
+          # Push only the validated manifest through the Contents API against the
+          # latest branch state; a long-running GIS build may start from an old SHA.
+          FILE=data/physical-original-manifest.json
+          CONTENT="$(base64 -w0 "$FILE")"
+          API="repos/${{ github.repository }}/contents/$FILE"
+          CURRENT="$(gh api "$API" --jq .sha)"
+          gh api --method PUT "$API" \
+            -f message="Publish validated original-geometry statistics manifest" \
+            -f content="$CONTENT" \
+            -f sha="$CURRENT" >/dev/null
           gh workflow run pages.yml --ref main
