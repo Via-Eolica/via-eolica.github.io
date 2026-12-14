@@ -32,6 +32,14 @@ window.veJicaStatsSources=function(){
    return cb&&cb.checked;
  }).map(cfg=>({
    id:cfg[0],name:"JICA · "+cfg[1],type:cfg[3],
+   attributes:(()=>{
+     const keys=new Set();
+     const features=cache.get(cfg[0])?.features||[];
+     for(const feature of features.slice(0,100)){
+       for(const key of Object.keys(feature.properties||{}))keys.add(key);
+     }
+     return [...keys].sort((a,b)=>a.localeCompare(b,"bg"));
+   })(),
    fetchData:()=>fetchLayer(cfg[0])
  }));
 };
