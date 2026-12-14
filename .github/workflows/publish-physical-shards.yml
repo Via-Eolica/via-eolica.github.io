@@ -151,3 +151,6 @@ jobs:
           gh api --method PUT "repos/${{ github.repository }}/contents/data/physical-original-manifest.json" \
             -f message="Enable automatic original-geometry MZH polygon statistics from validated GitHub Raw shards" \
             -f content="$CONTENT" -f sha="$CURRENT" >/dev/null
+          # GITHUB_TOKEN-written commits do not trigger push workflows.
+          # Explicitly dispatch the GitHub Pages deployment after activating the manifest.
+          gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
