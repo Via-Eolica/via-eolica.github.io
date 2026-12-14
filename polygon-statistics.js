@@ -15,16 +15,13 @@ function init(){
  overlay.innerHTML='<section id="veStatsDialog" role="dialog" aria-modal="true" aria-labelledby="veStatsHeading">'+
   '<header><strong id="veStatsHeading">Статистика по полигон</strong><button id="veStatsClose" type="button" aria-label="Затвори">✕</button></header>'+
   '<p>Анализ на пресичанията между начертания полигон и избраните активни слоеве.</p>'+
-  '<div id="veStatsPhysicalLocal" hidden><label for="veStatsPhysicalFile">Оригинални физически блокове (.fgb), локален файл:</label>'+
-  '<input id="veStatsPhysicalFile" type="file" accept=".fgb,application/octet-stream">'+
-  '<small>Избери оригиналния индексиран FlatGeobuf файл (1,73 GB). Файлът се чете локално и не се качва. <a href="https://github.com/Via-Eolica/via-eolica.github.io/releases/download/physical-blocks-2025-original-geometry/blocks_000_Physical_blocks_13032026_BG.fgb" target="_blank" rel="noopener">Изтегли оригиналния FlatGeobuf</a></small></div>'+
   '<div id="veStatsSources"></div>'+
   '<div class="ve-stats-actions"><button id="veStatsGenerate" type="button">Генерирай статистика</button>'+
   '<button id="veStatsCSV" type="button" disabled>Експорт CSV</button>'+
   '<button id="veStatsXLSX" type="button" disabled>Експорт Excel</button></div>'+
   '<div id="veStatsStatus" role="status" aria-live="polite"></div>'+
   '<div id="veStatsResults"></div>'+
-  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се използват пълни геометрии от локално избран FlatGeobuf файл или от проверен публичен източник. Файлът не се качва. За WMS растери пълен пространствен анализ не се извършва.</p></section>';
+  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се използват пълни оригинални геометрии, автоматично зареждани по територии от GitHub, без локален файл. За WMS растери пълен пространствен анализ не се извършва.</p></section>';
  document.body.append(overlay);
  const $=id=>document.getElementById(id);
  const status=$("veStatsStatus"),sources=$("veStatsSources"),results=$("veStatsResults");
@@ -91,7 +88,6 @@ function init(){
    // The original geometry can come from the user's local file; never approximate via PMTiles.
    if($("vePhysicalEnabled")?.checked&&window.vePhysicalStatsReady)
      await window.vePhysicalStatsReady();
-   $("veStatsPhysicalLocal").hidden=!$("vePhysicalEnabled")?.checked;
    candidates=discover();sources.replaceChildren();
    if(!candidates.length){sources.textContent="Няма включени тематични слоеве за анализ.";}
    candidates.forEach(c=>{
@@ -122,15 +118,6 @@ function init(){
    overlay.hidden=false;
  }
  trigger.addEventListener("click",e=>{e.stopPropagation();$("veMeasureMenu").hidden=true;show();});
- $("veStatsPhysicalFile").addEventListener("change",async e=>{
-   const file=e.target.files?.[0];if(!file)return;
-   try{
-     if(!window.veSetPhysicalStatsFile)throw Error("Модулът за оригиналните геометрии не е зареден.");
-     await window.veSetPhysicalStatsFile(file);
-     await show();
-     status.textContent="Оригиналният файл е избран: "+file.name+". Изчислението ще използва пълните геометрии.";
-   }catch(error){status.textContent="Грешка при отваряне на FlatGeobuf: "+error.message;}
- });
  function close(){if(!busy)overlay.hidden=true;}
  $("veStatsClose").onclick=close;
  overlay.addEventListener("click",e=>{if(e.target===overlay)close();});
@@ -349,7 +336,7 @@ function init(){
        ["Върхове",report.vertices],["Дата UTC",report.generated],
        ["Метод","Пълна геометрия FlatGeobuf (при физически блокове), или налична GeoJSON; сферични площи и геодезични дължини"],
        ["Ограничения",report.warnings.join(" | ")],
-       ["Забележка","Натура 2000 и защитените територии могат да са опростени. Припокриванията могат да надвишат 100%. Физическите блокове използват оригинални FlatGeobuf геометрии от локален файл или проверен публичен източник. WMS не се изчисляват."]
+       ["Забележка","Натура 2000 и защитените територии могат да са опростени. Припокриванията могат да надвишат 100%. Физическите блокове използват оригинални геометрии, разделени по територии и автоматично зареждани от GitHub. WMS не се изчисляват."]
      ]),"Методика");
      X.writeFile(book,"Via_Eolica_polygon_statistics_"+new Date().toISOString().slice(0,10)+".xlsx");
    }catch(e){status.textContent="Експортът към Excel не успя: "+e.message;}
