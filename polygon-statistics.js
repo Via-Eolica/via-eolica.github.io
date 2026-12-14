@@ -81,10 +81,13 @@ function init(){
    if(topo.length)unsupported("Топографски WMS","Растерните изображения не съдържат векторни геометрии за пресичане.");
    return out;
  }
- function show(){
+ async function show(){
    const p=coords();
    if(!p){status.textContent="Избери „Площ“ и очертай поне 3 точки.";return;}
    report=null;results.replaceChildren();$("veStatsCSV").disabled=$("veStatsXLSX").disabled=true;
+   // Wait for the manifest before deciding whether the full-source layer is available.
+   if($("vePhysicalEnabled")?.checked&&window.vePhysicalStatsReady)
+     await window.vePhysicalStatsReady();
    candidates=discover();sources.replaceChildren();
    if(!candidates.length){sources.textContent="Няма включени тематични слоеве за анализ.";}
    candidates.forEach(c=>{
