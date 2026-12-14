@@ -1,10 +1,12 @@
 {
   "schema": "via-eolica-original-geometry-v1",
-  "ready": false,
-  "source": "Министерство на земеделието и храните · Физически блокове, кампания 2025",
+  "ready": true,
+  "source": "МЗХ · Физически блокове, кампания 2025",
   "attribute": "USAGEBUL",
   "crs": "EPSG:4326",
   "simplified": false,
-  "files": [],
-  "reason": "Оригиналните геометрии са подготвени за изграждане; все още няма проверен публичен FlatGeobuf източник с HTTP Range и CORS."
+  "method": "partitioned-geojsonl-gzip",
+  "total_features": 1511442,
+  "index_url": "https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/dataset-physical-2025/manifest.json",
+  "source_original_flatgeobuf_sha256": "b1c4fffea7a91f5fa89f7e85e4841714817dc7508ea9bb444cb62ff315d60920"
 }
