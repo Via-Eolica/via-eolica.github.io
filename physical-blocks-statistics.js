@@ -50,7 +50,7 @@ function geojsonReader(){
    const api=window.flatgeobuf?.geojson||window.flatgeobuf;
    if(api?.deserialize)return resolve(api.deserialize);
    const script=document.createElement("script");
-   script.src="https://unpkg.com/flatgeobuf@4.3.3/dist/flatgeobuf-geojson.min.js";
+   script.src="vendor/flatgeobuf-geojson.min.js";
    script.onload=()=>{
      const decoder=window.flatgeobuf?.geojson||window.flatgeobuf;
      decoder?.deserialize?resolve(decoder.deserialize):
