@@ -6,7 +6,7 @@
 "use strict";
 const MANIFEST="data/physical-original-manifest.json";
 const version="via-eolica-original-geometry-v1";
-let manifestPromise=null;
+let manifestPromise=null,loaded=null,manifestError=null;
 function manifest(){
  if(!manifestPromise)manifestPromise=fetch(MANIFEST,{cache:"no-store"}).then(async response=>{
    if(!response.ok)throw Error("Манифестът за оригиналните геометрии не е достъпен (HTTP "+response.status+").");
@@ -19,8 +19,9 @@ function manifest(){
          file.bbox.length!==4||!file.sha256||!Number.isInteger(file.count))
        throw Error("Невалиден манифест с изходните геометрии.");
    }
+   loaded=m;
    return m;
- });
+ }).catch(e=>{manifestError=e;throw e;});
  return manifestPromise;
 }
 manifest().catch(()=>{});
@@ -77,12 +78,14 @@ window.vePhysicalStatsSource=function(){
        if(analyzed%300===0)await new Promise(r=>setTimeout(r,0));
      }
    }
-   return {warning:"МЗХ 2025: пълни негeнерализираните геометрии (FlatGeobuf). Проверени "+
+   return {warning:"МЗХ 2025: пълни негeнерализирани геометрии (FlatGeobuf). Проверени "+
      analyzed+" обекта, пресечени "+intersected+
      ". Площите са изчислени по географски координати чрез Turf; не заменят официални кадастрални площи."};
  }
  return {id:"physical",name:"МЗХ · Физически блокове (оригинална геометрия)",
-   available:true,attribute:"USAGEBUL",attributes:["USAGEBUL"],
+   available:!!loaded,
+   reason:manifestError?.message||"Проверява се достъпът до пълните оригинални геометрии.",
+   attribute:"USAGEBUL",attributes:["USAGEBUL"],
    method:"FlatGeobuf · оригинална геометрия",
    group:p=>String(p.USAGEBUL??"Неуточнено"),processPolygon,approximate:false};
 };
