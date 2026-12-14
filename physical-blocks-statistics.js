@@ -66,8 +66,15 @@ async function fetchFeatures(file){
    throw Error("Този браузър не поддържа gzip декомпресия. Използвай актуален браузър.");
  const response=await fetch(file.url,{cache:"force-cache"});
  if(!response.ok)throw Error("Не може да се зареди територията "+file.name+": HTTP "+response.status);
- const stream=response.body?.pipeThrough(new DecompressionStream("gzip"));
- if(!stream)throw Error("Браузърът не поддържа потокова декомпресия.");
+ const compressed=await response.arrayBuffer();
+ if(compressed.byteLength!==file.bytes)
+   throw Error("Непълен териториален файл "+file.name+": размерът не съвпада.");
+ if(!crypto?.subtle?.digest)throw Error("Не е налична проверка SHA-256 в браузъра.");
+ const digest=await crypto.subtle.digest("SHA-256",compressed);
+ const sum=[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,"0")).join("");
+ if(sum!==file.sha256)
+   throw Error("Неуспешна проверка SHA-256 на оригиналните геометрии: "+file.name);
+ const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
  const text=await new Response(stream).text();
  const lines=text.trimEnd().split("\n");
  if(lines.length!==file.count)throw Error("Непълен териториален файл "+file.name+
