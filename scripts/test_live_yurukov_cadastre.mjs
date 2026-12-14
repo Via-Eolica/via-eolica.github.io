@@ -8,7 +8,7 @@ const page=await browser.newPage({viewport:{width:1420,height:940},acceptDownloa
 page.on('pageerror',e=>console.log('PAGE ERROR:',e.message.slice(0,200)));
 try{
   await page.goto('https://via-eolica.github.io/',{waitUntil:'domcontentloaded',timeout:90000});
-  await page.waitForSelector('#veYurukovCadastrePanel',{timeout:45000});
+  await page.waitForSelector('#veYurukovCadastrePanel',{state:'attached',timeout:45000});
   const state=await page.evaluate(async()=>{
     const r=await fetch('data/cadastre/yurukov-manifest.json',{cache:'no-store'});
     if(!r.ok)throw Error('Missing cadastre manifest: '+r.status);
