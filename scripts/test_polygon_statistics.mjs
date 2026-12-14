@@ -21,7 +21,7 @@ try {
       typeof window.vePhysicalStatsReady === 'function' &&
       typeof window.vePhysicalStatsSource === 'function' &&
       !!document.querySelector('#vePolygonStatsButton'),
-    {timeout: 90000},
+    undefined, {timeout: 90000},
   );
   console.log('PASS: Layer controls, polygon statistics button and GIS source are present.');
   const result = await page.evaluate(async () => {
@@ -94,7 +94,7 @@ try {
       returnedCategories:[...counts.categories],
       diagnostic:diagnostic.warning
     };
-  }, undefined, {timeout:180000});
+  });
   console.log('PASS: Real original feature intersected with Turf via production source');
   console.log(JSON.stringify(result,null,2));
   if (browserErrors.some(x=>/physical-blocks-statistics|polygon-statistics/.test(x))){
