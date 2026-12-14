@@ -295,3 +295,34 @@
 .ve-area-center-label > div{display:block}
 .ve-area-closing-label{pointer-events:none}
 #veAreaReadout{display:none!important}
+
+/* Spatial statistics dialog for an existing polygon measurement. */
+#veStatsOverlay[hidden]{display:none!important}
+#veStatsOverlay{position:fixed;inset:0;z-index:20000;display:flex;
+ align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.5)}
+#veStatsDialog{width:min(850px,calc(100vw - 24px));max-height:calc(100vh - 28px);
+ overflow:auto;background:var(--glass-strong,#fff);color:var(--fg,#222);
+ border:1px solid var(--border,#aaa);border-radius:14px;padding:17px 19px;
+ box-shadow:0 12px 38px #0005;font:13px/1.5 system-ui,'Segoe UI',Roboto,sans-serif}
+#veStatsDialog header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#veStatsDialog header strong{font-size:16px}
+#veStatsDialog header button{border:0;background:transparent;color:inherit;font-size:19px;cursor:pointer}
+#veStatsSources{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));
+ gap:6px 12px;max-height:180px;overflow:auto;padding:8px;
+ border:1px solid var(--border,#aaa);border-radius:7px}
+#veStatsSources label{display:flex;align-items:flex-start;gap:6px;cursor:pointer}
+#veStatsSources label input{margin-top:3px;accent-color:var(--accent)}
+#veStatsSources small{display:block;color:var(--muted,#777);grid-column:1/-1}
+#veStatsDialog .ve-stats-actions{display:flex;gap:7px;flex-wrap:wrap;margin:11px 0}
+#veStatsDialog .ve-stats-actions button{border:1px solid var(--border,#888);border-radius:7px;
+ color:var(--fg,#222);background:var(--glass-bg,#fff);padding:7px 10px;
+ font:600 12px/1.4 system-ui,sans-serif;cursor:pointer}
+#veStatsDialog .ve-stats-actions button:disabled{opacity:.45;cursor:default}
+#veStatsStatus{color:var(--fg,#222);padding:5px 0}
+#veStatsResults{overflow-x:auto;max-height:36vh}
+#veStatsResults table{border-collapse:collapse;width:100%;font-size:12px}
+#veStatsResults th,#veStatsResults td{border-bottom:1px solid var(--border,#ddd);
+ padding:6px 9px;text-align:left;white-space:nowrap}
+#veStatsResults th{position:sticky;top:0;background:var(--glass-strong,#fff)}
+#veStatsDialog .ve-stats-note{color:var(--muted,#777);font-size:11px;margin:12px 0 0}
+#vePolygonStatsButton{border-top:1px solid var(--border,#777)!important;margin-top:3px}
