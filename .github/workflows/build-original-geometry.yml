@@ -23,7 +23,42 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gdal-bin unzip
           python3 -m pip install awscli
+      - name: Restore durable original-geometry release when available
+        id: original_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/original-indexed build
+          TAG=physical-blocks-2025-original-geometry
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release download "$TAG" --repo "${{ github.repository }}" \
+              --pattern 'blocks_*.fgb' --pattern 'manifest-source.json' \
+              --dir build/original-indexed --clobber
+            gh release download "$TAG" --repo "${{ github.repository }}" \
+              --pattern 'source-zip-sha256.txt' --dir build --clobber
+            python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          directory=Path('build/original-indexed')
+          data=json.loads((directory/'manifest-source.json').read_text(encoding='utf-8'))
+          if data.get('schema')!='via-eolica-original-geometry-v1' or data.get('total_features',0)<1000000:
+              raise SystemExit('Invalid cached original geometry manifest')
+          for item in data['files']:
+              f=directory/item['name']
+              if not f.is_file() or f.stat().st_size != item['bytes']:
+                  raise SystemExit('Missing/truncated cached FlatGeobuf: '+item['name'])
+              with f.open('rb') as stream:
+                  if hashlib.file_digest(stream,'sha256').hexdigest()!=item['sha256']:
+                      raise SystemExit('SHA mismatch for cached geometry '+item['name'])
+          print('Verified release cache:',data['total_features'],'full-resolution features')
+          PY
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Download official 2025 MZH shapefiles
+        if: steps.original_cache.outputs.hit != 'true'
         run: |
           set -euo pipefail
           mkdir -p build/original-source build/original-indexed
@@ -34,12 +69,32 @@ jobs:
           unzip -q build/physical-source.zip -d build/original-source
           sha256sum build/physical-source.zip | tee build/source-zip-sha256.txt
       - name: Build indexed full-geometry FlatGeobuf without simplification
+        if: steps.original_cache.outputs.hit != 'true'
         run: |
           set -euo pipefail
           python3 scripts/build_original_physical_fgb.py \
             build/original-source build/original-indexed
           test -s build/original-indexed/manifest-source.json
           python3 -m json.tool build/original-indexed/manifest-source.json >/dev/null
+      - name: Retain verified original geometry as immutable GitHub release
+        if: steps.original_cache.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=physical-blocks-2025-original-geometry
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Original geometry release already created by another build."
+          else
+            gh release create "$TAG" \
+              build/original-indexed/*.fgb \
+              build/original-indexed/manifest-source.json \
+              build/source-zip-sha256.txt \
+              --repo "${{ github.repository }}" \
+              --title "MZH physical blocks 2025 - original indexed geometry" \
+              --notes "Original full-resolution geometries indexed as FlatGeobuf, verified against source feature count and SHA-256. NOT a CORS-enabled website endpoint. For browser analysis upload to public R2 with HTTP Range/CORS." \
+              --latest=false
+          fi
       - name: Publish original geometry to configured R2 and validate public HTTP Range access
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
