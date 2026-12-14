@@ -1,6 +1,6 @@
 /* Via Eolica: polygon overlay statistics. GeoJSON intersections are calculated
    from complete selected source files, never from clipped screen pixels.
-   PMTiles/WMS are explicitly flagged as unsupported for full-area statistics. */
+   Physical blocks use indexed original FlatGeobuf; WMS remains unsupported. */
 (function(){
 "use strict";
 function init(){
@@ -21,7 +21,7 @@ function init(){
   '<button id="veStatsXLSX" type="button" disabled>Експорт Excel</button></div>'+
   '<div id="veStatsStatus" role="status" aria-live="polite"></div>'+
   '<div id="veStatsResults"></div>'+
-  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се отчита приблизителна площ по USAGEBUL от избраните PMTiles; обектите могат да са разделени между плочки. За WMS растери пълен пространствен анализ не се извършва.</p></section>';
+  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се използват пълните геометрии от индексирани FlatGeobuf файлове само ако публикуването им е потвърдено. За WMS растери пълен пространствен анализ не се извършва.</p></section>';
  document.body.append(overlay);
  const $=id=>document.getElementById(id);
  const status=$("veStatsStatus"),sources=$("veStatsSources"),results=$("veStatsResults");
@@ -73,7 +73,7 @@ function init(){
    if($("vePhysicalEnabled")?.checked){
      const physical=window.vePhysicalStatsSource?.();
      if(physical)out.push(physical);
-     else unsupported("МЗХ · Физически блокове","PMTiles модулът за приближено площно пресичане не се зареди.");
+     else unsupported("МЗХ · Физически блокове","Оригиналните геометрии все още не са достъпни за статистика.");
    }
    if($("veGridPanelToggle")?.checked)
      unsupported("ЕП и ЕР мрежа","Данните се зареждат по текущ изглед; пълната геометрия не е достъпна за този анализ.");
@@ -91,7 +91,7 @@ function init(){
      const label=document.createElement("label");label.className="ve-stats-source";
      const checkbox=document.createElement("input");checkbox.type="checkbox";
      checkbox.value=c.id;checkbox.checked=!!c.available;checkbox.disabled=!c.available;
-     const span=document.createElement("span");span.textContent=c.name+(c.approximate?" — приблизително (PMTiles)":c.available?"":" — няма пълна геометрия");
+     const span=document.createElement("span");span.textContent=c.name+(c.approximate?" — приблизително":c.available?"":" — няма достъпен източник");
      label.append(checkbox,span);
      const row=document.createElement("div");row.className="ve-stats-source-row";row.append(label);
      if(c.available&&c.attributes?.length){
@@ -213,7 +213,7 @@ function init(){
          String(p[src.attribute]):String(src.group?.(p)||"Неуточнена");
        if(!aggregates.has(category))
          aggregates.set(category,{layer:src.name,attribute:src.attribute||"Категория",
-           category,count:0,area_m2:0,length_m:0,points:0,method:src.approximate?"PMTiles - приблизително":"GeoJSON"});
+           category,count:0,area_m2:0,length_m:0,points:0,method:src.method||(src.approximate?"Приблизително":"GeoJSON")});
        const row=aggregates.get(category);
        row.count++;row.area_m2+=hit.area;row.length_m+=hit.length;row.points+=hit.points;
        localDetails.push({layer:src.name,attribute:src.attribute||"Категория",category,
@@ -221,7 +221,7 @@ function init(){
          intersection_m2:hit.area,intersection_dka:hit.area/1000,intersection_ha:hit.area/10000,
          intersection_length_m:hit.length,points_inside:hit.points,
          percent_of_polygon_area:hit.area/totalArea*100,
-         method:src.approximate?"PMTiles - приблизително":"GeoJSON"});
+         method:src.method||(src.approximate?"Приблизително":"GeoJSON")});
      };
      if(src.processPolygon){
        try{
@@ -252,7 +252,7 @@ function init(){
      if(failures)warnings.push(src.name+": "+failures+" геометрии не можаха да се обработят.");
      if(!aggregates.size)summary.push({layer:src.name,attribute:src.attribute||"Категория",
        category:"Няма пресичане",count:0,area_m2:0,length_m:0,points:0,
-       method:src.approximate?"PMTiles - приблизително":"GeoJSON"});
+       method:src.method||(src.approximate?"Приблизително":"GeoJSON")});
    }
    if(!completedSources)throw Error("Няма успешно обработен слой: "+warnings.join(" | "));
    return {summary,details,warnings,polygon_m2:totalArea,vertices:pts.length-1,generated:new Date().toISOString()};
@@ -289,7 +289,7 @@ function init(){
      const polygon=t.polygon([[...p,p[0]]]);
      report=await analyze(chosen,polygon,t);
      present(report);
-     status.textContent="Готово: "+report.details.length+" пресичания. В PMTiles те може да са фрагменти от един обект. Отчетът е за състоянието при генерирането.";
+     status.textContent="Готово: "+report.details.length+" пресичания. Отчетът е за състоянието при генерирането.";
      $("veStatsCSV").disabled=$("veStatsXLSX").disabled=false;
    }catch(e){status.textContent="Анализът не успя: "+e.message;console.error(e);}
    finally{busy=false;$("veStatsGenerate").disabled=false;}
@@ -331,7 +331,7 @@ function init(){
        ["Върхове",report.vertices],["Дата UTC",report.generated],
        ["Метод","Пресичане на наличните GeoJSON геометрии; сферични площи и геодезични дължини"],
        ["Ограничения",report.warnings.join(" | ")],
-       ["Забележка","Натура 2000 и защитените територии могат да са опростени. Припокриванията могат да надвишат 100%. PMTiles площите са приблизителни и броят е по фрагменти. WMS не се изчисляват."]
+       ["Забележка","Натура 2000 и защитените територии могат да са опростени. Припокриванията могат да надвишат 100%. Физическите блокове използват негeнерализирани FlatGeobuf геометрии само при публикуван източник. WMS не се изчисляват."]
      ]),"Методика");
      X.writeFile(book,"Via_Eolica_polygon_statistics_"+new Date().toISOString().slice(0,10)+".xlsx");
    }catch(e){status.textContent="Експортът към Excel не успя: "+e.message;}
