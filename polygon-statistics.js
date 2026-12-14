@@ -4,13 +4,19 @@
 (function(){
 "use strict";
 function init(){
- const menu=document.getElementById("veMeasureMenu"),ruler=window.wxRulerGet;
- if(!menu||typeof ruler!=="function"){setTimeout(init,350);return;}
+ const measureWrap=document.getElementById("veAreaWrap"),ruler=window.wxRulerGet;
+ if(!measureWrap||typeof ruler!=="function"){setTimeout(init,350);return;}
  if(document.getElementById("vePolygonStatsButton"))return;
+ // A separate pill immediately BELOW the measurement tools, never in their menu.
+ const stack=document.createElement("div");stack.id="veMeasureStatsStack";
+ measureWrap.parentNode.insertBefore(stack,measureWrap);
+ stack.append(measureWrap);
  const trigger=document.createElement("button");trigger.id="vePolygonStatsButton";
- trigger.type="button";trigger.textContent="▦ Статистика на полигона";
- trigger.title="Пресичане с активните слоеве · CSV / Excel";
- menu.append(trigger);
+ trigger.type="button";trigger.className="pill";
+ trigger.textContent="▦ Статистика";
+ trigger.title="Статистика на пресичанията по начертания полигон · CSV / Excel";
+ trigger.setAttribute("aria-haspopup","dialog");
+ stack.append(trigger);
  const overlay=document.createElement("div");overlay.id="veStatsOverlay";overlay.hidden=true;
  overlay.innerHTML='<section id="veStatsDialog" role="dialog" aria-modal="true" aria-labelledby="veStatsHeading">'+
   '<header><strong id="veStatsHeading">Статистика по полигон</strong><button id="veStatsClose" type="button" aria-label="Затвори">✕</button></header>'+
@@ -85,7 +91,7 @@ function init(){
    const p=coords();
    if(!p){status.textContent="Избери „Площ“ и очертай поне 3 точки.";return;}
    report=null;results.replaceChildren();$("veStatsCSV").disabled=$("veStatsXLSX").disabled=true;
-   // The original geometry can come from the user's local file; never approximate via PMTiles.
+   // Only verified original geometry is used; never approximate via visual PMTiles.
    if($("vePhysicalEnabled")?.checked&&window.vePhysicalStatsReady)
      await window.vePhysicalStatsReady();
    candidates=discover();sources.replaceChildren();
@@ -117,7 +123,14 @@ function init(){
    status.textContent="Полигон: "+p.length+" върха. Избери слоевете и генерирай анализа.";
    overlay.hidden=false;
  }
- trigger.addEventListener("click",e=>{e.stopPropagation();$("veMeasureMenu").hidden=true;show();});
+ trigger.addEventListener("click",e=>{
+   e.stopPropagation();
+   const menu=document.getElementById("veMeasureMenu");
+   if(menu)menu.hidden=true;
+   const rulerButton=document.getElementById("rulerbtn");
+   if(rulerButton)rulerButton.setAttribute("aria-expanded","false");
+   show();
+ });
  function close(){if(!busy)overlay.hidden=true;}
  $("veStatsClose").onclick=close;
  overlay.addEventListener("click",e=>{if(e.target===overlay)close();});
