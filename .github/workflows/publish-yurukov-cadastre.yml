@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/publish-yurukov-cadastre.yml'
+      - 'scripts/build_yurukov_cadastre_shards.py'
   workflow_dispatch:
 permissions:
   contents: write
