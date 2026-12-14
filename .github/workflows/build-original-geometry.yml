@@ -100,7 +100,7 @@ jobs:
               # Follow redirects: check final HTTP response block.
               blocks=[b for b in headers.replace('\r','').split('\n\n') if b.strip()]
               final=blocks[-1] if blocks else ''
-              if ' 206 ' not in final.split('\n')[0] or 'content-range:' not in final:
+              if not __import__('re').search(r'\\b206\\b', final.split('\n')[0]) or 'content-range:' not in final:
                   raise SystemExit('Range request failed for '+file['name'])
               if 'access-control-allow-origin: *' not in final and 'access-control-allow-origin: https://via-eolica.github.io' not in final:
                   raise SystemExit('CORS configuration missing for '+file['name'])
