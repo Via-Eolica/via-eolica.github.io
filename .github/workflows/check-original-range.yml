@@ -1,0 +1,46 @@
+name: Probe GitHub original-geometry HTTP Range and CORS
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/check-original-range.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test release asset with browser-origin range request
+        run: |
+          set -euo pipefail
+          URL='https://github.com/Via-Eolica/via-eolica.github.io/releases/download/physical-blocks-2025-original-geometry/blocks_000_Physical_blocks_13032026_BG.fgb'
+          curl -sS -L --retry 2 --max-time 60 \
+            -H 'Origin: https://via-eolica.github.io' \
+            -H 'Range: bytes=0-63' \
+            -D /tmp/headers -o /tmp/payload "$URL"
+          python3 - <<'PY'
+          from pathlib import Path
+          hdr=Path('/tmp/headers').read_text(encoding='latin-1').lower().replace('\r','')
+          blocks=[part for part in hdr.split('\n\n') if part.strip()]
+          final=blocks[-1]
+          lines=final.splitlines()
+          status=lines[0].split()[1] if lines and len(lines[0].split())>1 else '?'
+          headers={}
+          for line in lines[1:]:
+              if ':' in line:
+                  name,val=line.split(':',1)
+                  headers[name.strip()]=val.strip()
+          length=Path('/tmp/payload').stat().st_size
+          print('HTTP STATUS:',status)
+          print('CONTENT-RANGE:',headers.get('content-range','missing'))
+          print('ACAO:',headers.get('access-control-allow-origin','missing'))
+          print('ACAH:',headers.get('access-control-allow-headers','missing'))
+          print('BYTES:',length)
+          cors=headers.get('access-control-allow-origin') in ('*','https://via-eolica.github.io')
+          ranged=status=='206' and headers.get('content-range','').startswith('bytes 0-63/') and length==64
+          if cors and ranged:
+              print('RESULT: RELEASE_CAN_BE_BROWSER_SPATIAL_SOURCE')
+          else:
+              print('RESULT: RELEASE_CANNOT_BE_BROWSER_SPATIAL_SOURCE')
+          PY
