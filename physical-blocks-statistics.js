@@ -24,6 +24,7 @@ function manifest(){
  }).catch(e=>{manifestError=e;throw e;});
  return manifestPromise;
 }
+window.vePhysicalStatsReady=()=>manifest().then(()=>true).catch(()=>false);
 manifest().catch(()=>{});
 function geojsonReader(){
  return new Promise((resolve,reject)=>{
