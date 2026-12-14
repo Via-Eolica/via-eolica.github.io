@@ -195,7 +195,7 @@ function start(){
 }
 function loadLib(){
  if(window.pmtiles){start();return;}
- const s=document.createElement("script");s.src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js";
+ const s=document.createElement("script");s.src="vendor/pmtiles.js";
  s.onload=start;s.onerror=()=>{const p=document.getElementById("panel");if(p)p.insertAdjacentText("beforeend","PMTiles библиотеката не се зарежда.");};
  document.head.append(s);
 }
