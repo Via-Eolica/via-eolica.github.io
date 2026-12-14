@@ -81,13 +81,35 @@ function start(){
  if(jica)jica.insertAdjacentElement("afterend",section);
  else panel.append(section);
 
- let protocol=null,loading=false,errorBound=false,clickBound=false,archive=null;
+ let protocol=null,loading=false,errorBound=false,clickBound=false,archive=null,failed=false, generation=0;
+ const notice=document.createElement("div");
+ notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");
+ notice.style.cssText="position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:9999;max-width:85vw;padding:9px 13px;border-radius:8px;background:#fff;color:#163d28;box-shadow:0 2px 12px #0004;font:13px system-ui;display:none";
+ const message=document.createElement("span"), retry=document.createElement("button");
+ retry.type="button";retry.textContent="Опитай отново";retry.style.cssText="margin-left:8px;display:none";
+ notice.append(message,retry);document.body.append(notice);
+ function showStatus(text,visible=false,error=false){
+   status.textContent=text;message.textContent=text;notice.style.display=visible?"block":"none";retry.style.display=error?"inline-block":"none";
+ }
+ function refreshStatus(){
+   if(!checkbox.checked){showStatus("");return;}
+   if(failed)return;
+   if(!chosenValues().length){showStatus("Няма избрани класове.");return;}
+   if(loading||!m.getSource(SID)){showStatus("◌ Зареждане на физическите блокове…",true);return;}
+   if(m.getZoom()<5){showStatus("Приближете картата за физическите блокове.",true);return;}
+   if(!m.isSourceLoaded(SID)){showStatus("◌ Зареждане на физическите блокове…",true);return;}
+   showStatus("Активен · "+chosenValues().length+" класа.");
+ }
+ function fail(e){failed=true;showStatus("Неуспешно зареждане на физическите блокове.",true,true);console.error(e);}
+ retry.addEventListener("click",()=>{if(loading)return;failed=false;archive=null;for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SID))m.removeSource(SID);toggle();});
+ m.on("sourcedata",e=>{if(e.sourceId===SID)refreshStatus();});
+ m.on("idle",refreshStatus);m.on("zoomend",refreshStatus);
  function chosenValues(){return [...classInputs].filter(([,input])=>input.checked).map(([v])=>v);}
  function updateCount(){
    const selected=chosenValues().length;
    count.textContent=selected+" / "+CATEGORIES.length;
    if(!checkbox.checked)return;
-   status.textContent=selected?("Активен · "+selected+" класа. Приближи за детайл."):"Няма избрани класове.";
+   refreshStatus();
  }
  function applyFilter(){
    updateCount();
@@ -132,7 +154,7 @@ function start(){
    if(!clickBound){m.on("click",FILL,onClick);clickBound=true;}
    if(!errorBound){m.on("error",event=>{
      if(checkbox.checked&&(event.sourceId===SID||String(event.error?.message||"").includes(ARCHIVE_URL)))
-       status.textContent="Грешка при четене на PMTiles: "+String(event.error?.message||"");
+       fail(event.error);
    });errorBound=true;}
    applyFilter();
    for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility",checkbox.checked?"visible":"none");
@@ -140,24 +162,23 @@ function start(){
  async function toggle(){
    if(!checkbox.checked){
      for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
-     status.textContent="Слоят е скрит.";return;
+     generation++;failed=false;showStatus("Слоят е скрит.");return;
    }
    if(loading)return;
-   loading=true;checkbox.disabled=true;status.textContent="Проверявам PMTiles архива…";
+   loading=true;failed=false;const token=++generation;showStatus("◌ Зареждане на физическите блокове…",true);
    try{
      if(!archive){
        archive=new window.pmtiles.PMTiles(ARCHIVE_URL);
        const header=await archive.getHeader();
        if(!header||header.tileType!==1)throw Error("Невалиден архив с векторни плочки.");
      }
-     if(!checkbox.checked)return;
+     if(!checkbox.checked||token!==generation)return;
      ensure();
-     status.textContent=chosenValues().length?"Активен · "+chosenValues().length+" класа. Приближи за детайл.":"Няма избрани класове.";
-   }catch(e){checkbox.checked=false;status.textContent="Неуспешно зареждане: "+e.message;console.error(e);}
-   finally{loading=false;checkbox.disabled=false;}
+   }catch(e){archive=null;if(checkbox.checked&&token===generation)fail(e);}
+   finally{loading=false;if(checkbox.checked&&token!==generation)toggle();else refreshStatus();}
  }
  checkbox.addEventListener("change",toggle);
- m.on("style.load",()=>{if(checkbox.checked&&archive)try{ensure();}catch(e){status.textContent=e.message;}});
+ m.on("style.load",()=>{if(checkbox.checked&&archive)try{ensure();}catch(e){fail(e);}});
  updateCount();
  // Always start hidden, including when a previously styled map reuses the layers.
  checkbox.checked=false;
@@ -167,7 +188,7 @@ function start(){
    checkbox.checked=false;
    for(const id of [FILL,LINE])
      if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
-   status.textContent="";
+   generation++;failed=false;showStatus("");
  };
 
 
