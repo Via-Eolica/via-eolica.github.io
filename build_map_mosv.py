@@ -12,6 +12,26 @@ with tempfile.TemporaryDirectory() as tmp:
     import re
     s=p.read_text(encoding="utf-8")
     s=re.sub(r"<title>.*?</title>","<title>Via Eolica – Interactive RES GIS and Environmental Map of Bulgaria</title>",s,count=1,flags=re.S)
+    # Replace inherited social preview metadata without altering license attribution.
+    def keep_preview_meta(match):
+        tag = match.group(0)
+        attrs = re.findall(r"""(?:name|property|itemprop)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", tag, flags=re.I)
+        keys = [next((v for v in group if v), "").lower() for group in attrs]
+        return "" if any(k.startswith(("og:", "twitter:", "article:")) or k in ("description", "author", "image", "thumbnailurl", "title", "application-name") for k in keys) else tag
+    head_end = s.index("</head>")
+    head = re.sub(r"<meta\b[^>]*>", keep_preview_meta, s[:head_end], flags=re.I)
+    preview = """
+    <meta name="description" content="Интерактивна ГИС платформа за възобновяема енергия и природозащита в България.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Via Eolica">
+    <meta property="og:site_name" content="Via Eolica">
+    <meta property="og:description" content="Интерактивна ГИС платформа за възобновяема енергия и природозащита в България.">
+    <meta property="og:url" content="https://via-eolica.github.io/">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Via Eolica">
+    <meta name="twitter:description" content="Интерактивна ГИС платформа за възобновяема енергия и природозащита в България.">
+    """
+    s = head + preview + s[head_end:]
     # Keep upstream DOM nodes for its event handlers, but hide aviation controls.
     title = "Via Eolica – Interactive RES GIS and Environmental Map of Bulgaria"
     s = re.sub(r"brand:'(?:Дрон зони в България|Bulgaria Drone Zones)'", "brand:'"+title+"'", s)
