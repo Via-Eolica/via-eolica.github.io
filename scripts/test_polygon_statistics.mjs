@@ -128,7 +128,8 @@ try {
   }, polygonCoordinates);
   if(!areaState.on||!areaState.areaMode||areaState.points<3)
     throw Error('Could not draw test polygon via measurement tool: '+JSON.stringify(areaState));
-  await page.locator('#rulerbtn').click();
+  // Standalone Statistics button is outside the measurement menu.
+  // Choosing Area already closed the menu; do not reopen it.
   await page.locator('#vePolygonStatsButton').click();
   await page.waitForFunction(()=>{
     const dialog=document.querySelector('#veStatsOverlay');
