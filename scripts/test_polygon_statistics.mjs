@@ -92,11 +92,57 @@ try {
       returnedIntersections:counts.intersections,
       returnedTotalArea:counts.area,
       returnedCategories:[...counts.categories],
+      polygonCoordinates:poly.geometry.coordinates[0].slice(0,-1),
       diagnostic:diagnostic.warning
     };
   });
   console.log('PASS: Real original feature intersected with Turf via production source');
-  console.log(JSON.stringify(result,null,2));
+  const {polygonCoordinates, ...summary}=result;
+  console.log(JSON.stringify(summary,null,2));
+
+  // Exercise the real UI controls using the same real control polygon.
+  await page.locator('#rulerbtn').click();
+  await page.locator('#veAreaChoice').click();
+  const areaState=await page.evaluate(coords=>{
+    if(typeof window.wxRulerSet!=='function')throw Error('Ruler API unavailable');
+    window.wxRulerSet(coords);
+    return {on:window.wxRulerOn,areaMode:window.wxAreaMode,
+      points:window.wxRulerGet()?.length};
+  }, polygonCoordinates);
+  if(!areaState.on||!areaState.areaMode||areaState.points<3)
+    throw Error('Could not draw test polygon via measurement tool: '+JSON.stringify(areaState));
+  await page.locator('#rulerbtn').click();
+  await page.locator('#vePolygonStatsButton').click();
+  await page.waitForFunction(()=>{
+    const dialog=document.querySelector('#veStatsOverlay');
+    return dialog&&!dialog.hidden;
+  },undefined,{timeout:15000});
+  const physicalSelected=await page.evaluate(()=>{
+    const box=[...document.querySelectorAll('#veStatsSources input[type="checkbox"]')]
+      .find(x=>x.value==='physical');
+    return !!box&&box.checked&&!box.disabled;
+  });
+  if(!physicalSelected)throw Error('Original geometry not selected in statistics modal');
+  await page.locator('#veStatsGenerate').click();
+  await page.waitForFunction(()=>{
+    const text=document.querySelector('#veStatsStatus')?.textContent||'';
+    return text.startsWith('Готово:')||text.startsWith('Анализът не успя:');
+  },undefined,{timeout:120000});
+  const ui=await page.evaluate(()=>({
+    status:document.querySelector('#veStatsStatus')?.textContent,
+    summaryRows:document.querySelectorAll('#veStatsResults tbody tr').length,
+    csvEnabled:!document.querySelector('#veStatsCSV')?.disabled,
+    xlsxEnabled:!document.querySelector('#veStatsXLSX')?.disabled
+  }));
+  if(!ui.status.startsWith('Готово:')||ui.summaryRows<1||!ui.csvEnabled||!ui.xlsxEnabled)
+    throw Error('Statistics modal failed: '+JSON.stringify(ui));
+  console.log('PASS: Draw polygon -> open statistics -> generate real intersections:',ui);
+  const csvDownload=page.waitForEvent('download',{timeout:15000});
+  await page.locator('#veStatsCSV').click();
+  const csv=await csvDownload;
+  if(!csv.suggestedFilename().endsWith('.csv'))
+    throw Error('CSV export filename invalid: '+csv.suggestedFilename());
+  console.log('PASS: CSV export:',csv.suggestedFilename());
   if (browserErrors.some(x=>/physical-blocks-statistics|polygon-statistics/.test(x))){
     throw Error('GIS client script error: '+browserErrors.join(' | '));
   }
