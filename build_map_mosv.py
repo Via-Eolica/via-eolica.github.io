@@ -317,6 +317,39 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ruler_total in s, "Upstream ruler label expression has changed"
     s = s.replace(ruler_total,
                   "if (!window.wxAreaMode && i === nseg-1 && nseg >= 2) html = fmt(seg[i])", 1)
+    # User-initiated geolocation; no background tracking or external transmission.
+    geolocation = """<script>
+(function(){
+ function init(){
+   if(typeof map==='undefined'||!window.maplibregl||!maplibregl.GeolocateControl)return;
+   if(document.querySelector('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-geolocate'))return;
+   const control=new maplibregl.GeolocateControl({
+     positionOptions:{enableHighAccuracy:true,timeout:15000,maximumAge:10000},
+     trackUserLocation:false,showUserLocation:true,showAccuracyCircle:true,
+     fitBoundsOptions:{maxZoom:16}
+   });
+   map.addControl(control,'bottom-right');
+   const button=document.querySelector('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-geolocate');
+   const compass=document.querySelector('.maplibregl-ctrl-bottom-right .maplibregl-ctrl-compass');
+   if(button){
+     button.title='Текущо местоположение';button.setAttribute('aria-label','Текущо местоположение');
+     if(compass&&compass.parentElement){
+       const wrapper=button.parentElement;
+       compass.insertAdjacentElement('afterend',button);
+       if(wrapper!==button.parentElement)wrapper.style.display='none';
+     }
+   }
+   control.on('error',function(e){
+     const notice=document.createElement('div');notice.setAttribute('role','status');
+     notice.style.cssText='position:fixed;bottom:80px;right:60px;z-index:9999;max-width:230px;padding:10px;background:white;color:#243746;border-radius:8px;box-shadow:0 2px 8px #0004';
+     notice.textContent=e.code===1?'Разрешете достъп до местоположението.':'Местоположението не е достъпно. Опитайте отново.';
+     document.body.append(notice);setTimeout(()=>notice.remove(),5000);
+   });
+ }
+ if(typeof map!=='undefined')init();
+})();
+</script>"""
+    s=s.replace("</body>",geolocation+"</body>",1)
     p.write_text(s,encoding="utf-8")
 
 
