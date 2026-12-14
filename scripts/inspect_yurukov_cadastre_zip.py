@@ -5,6 +5,7 @@ import io
 import json
 import re
 import sys
+import time
 import urllib.request
 import zipfile
 
@@ -37,11 +38,25 @@ class RangeFile(io.RawIOBase):
                 req=urllib.request.Request(URL,headers={
                     "Range":f"bytes={self.base}-{end}",
                     "User-Agent":"Via-Eolica-GIS-metadata-check/1.0"})
-                with urllib.request.urlopen(req,timeout=60) as response:
-                    if response.status!=206:raise RuntimeError("HTTP Range unavailable")
-                    self.cache=response.read()
-                    self.bytes_downloaded+=len(self.cache)
-                    print("Range",self.base,end,"response",len(self.cache),flush=True)
+                last_error=None
+                for attempt in range(6):
+                    try:
+                        with urllib.request.urlopen(req,timeout=90) as response:
+                            if response.status!=206:raise RuntimeError("HTTP Range unavailable")
+                            data=response.read()
+                        if len(data)!=end-self.base+1:
+                            raise RuntimeError("Truncated HTTP Range response")
+                        self.cache=data
+                        self.bytes_downloaded+=len(data)
+                        last_error=None
+                        break
+                    except Exception as error:
+                        last_error=error
+                        if attempt==5:break
+                        print("Transient Range error:",error,"retry",attempt+1,flush=True)
+                        time.sleep(min(2**attempt,20))
+                if last_error is not None:raise last_error
+                print("Range",self.base,end,"response",len(self.cache),flush=True)
             take=min(n-len(out),self.base+len(self.cache)-self.pos)
             if take<=0:raise RuntimeError("Empty HTTP Range response")
             off=self.pos-self.base
