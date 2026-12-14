@@ -71,7 +71,7 @@ function init(){
      const prefix="ve-jica-"+cfg.id;
      if(["-fill","-line","-circle"].some(s=>active(m,prefix+s)))
        add(prefix,cfg.name,cfg.fetchData,p=>String(p.type||p.KIND||p.CLASS||cfg.name),null,
-          "",["type","KIND","CLASS","NAME","CODE"]);
+          "",cfg.attributes?.length?cfg.attributes:["type","KIND","CLASS","NAME","CODE"]);
    }
    if($("vePhysicalEnabled")?.checked){
      const physical=window.vePhysicalStatsSource?.();
@@ -104,11 +104,13 @@ function init(){
      if(c.available&&c.attributes?.length){
        const attr=document.createElement("select");attr.className="ve-stats-attribute";
        attr.setAttribute("aria-label","Групиране по атрибут за "+c.name);
+       const automatic=document.createElement("option");automatic.value="";
+       automatic.textContent="Категория (авто)";attr.append(automatic);
        for(const key of c.attributes){
          const option=document.createElement("option");option.value=key;option.textContent=key;
          attr.append(option);
        }
-       if(c.attribute)attr.value=c.attribute;
+       attr.value=c.attribute||"";
        c.attribute=attr.value;
        attr.addEventListener("change",()=>{c.attribute=attr.value;});
        row.append(attr);
@@ -254,13 +256,13 @@ function init(){
        }
        for(let i=0;i<geo.features.length;i++){
          const f=geo.features[i],g=f?.geometry;
+         if(i%500===0)await tick();
          if(!g||src.filter&&!src.filter(f.properties||{}))continue;
          if(!overlaps(limits,bbox(g)))continue;
          let hit;
          try{hit=intersect(f,polygon,t);}catch(e){failures++;continue;}
          if(!hit)continue;
          accept(f.properties||{},hit,identify(f,i),featureName(f));
-         if(i%250===0)await tick();
        }
      }
      completedSources++;details.push(...localDetails);
