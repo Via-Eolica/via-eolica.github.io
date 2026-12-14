@@ -139,8 +139,8 @@ function init(){
    script.onload=()=>window[globalName]?resolve(window[globalName]):reject(Error(globalName+" не е наличен."));
    script.onerror=()=>reject(Error("Библиотеката за геоанализ/експорт не се зареди."));document.head.append(script);
  });
- const turfLib=()=>load("https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js","turf");
- const excelLib=()=>load("https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js","XLSX");
+ const turfLib=()=>load("vendor/turf.min.js","turf");
+ const excelLib=()=>load("vendor/xlsx.full.min.js","XLSX");
  const bbox=geometry=>{
    if(!geometry)return null;
    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
