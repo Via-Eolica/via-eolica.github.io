@@ -12,6 +12,13 @@ window.veSetPhysicalStatsFile=async function(file){
  if(localUrl){URL.revokeObjectURL(localUrl);localUrl=null;}
  localFile=null;
  if(!file)return false;
+ // Verified release built from the official 2025 MZH Shapefile.
+ // File length prevents accidental selection of a different/unvalidated dataset;
+ // it does not replace a full cryptographic checksum.
+ const EXPECTED_ORIGINAL_BYTES=1734038888;
+ if(file.size!==EXPECTED_ORIGINAL_BYTES)
+   throw Error("Неочакван размер на FlatGeobuf. Нужен е провереният файл на МЗХ 2025 ("+
+     EXPECTED_ORIGINAL_BYTES+" байта).");
  const bytes=new Uint8Array(await file.slice(0,8).arrayBuffer());
  const magic=[102,103,98,3,102,103,98,1];
  if(bytes.length!==8||magic.some((value,i)=>bytes[i]!==value))
