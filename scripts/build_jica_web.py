@@ -103,7 +103,7 @@ def build():
     shutil.copyfile(ROOT / "jica-water-layers.js", OUT / "jica-water-layers.js")
     index = OUT / "index.html"
     html = index.read_text(encoding="utf-8")
-    insert = '<script src="jica-water-layers.js" defer></script>'
+    insert = '<script src="jica-water-layers.js?v=stats1" defer></script>'
     if insert not in html:
         html = html.replace("</body>", insert + "\n</body>", 1)
     index.write_text(html, encoding="utf-8")
