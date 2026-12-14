@@ -1,0 +1,106 @@
+// Real browser smoke test for production Via Eolica (no mocks for GIS calculations).
+import { chromium } from 'playwright-core';
+
+const TARGET = process.env.VE_SITE || 'https://via-eolica.github.io/';
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+});
+const page = await browser.newPage({ viewport: { width: 1420, height: 900 } });
+const browserErrors = [];
+page.on('pageerror', error => browserErrors.push(error.message));
+page.on('console', message => {
+  if (message.type() === 'error') console.log('BROWSER ERROR:', message.text().slice(0, 300));
+});
+try {
+  console.log('Opening', TARGET);
+  await page.goto(TARGET, {waitUntil:'domcontentloaded', timeout:90000});
+  await page.waitForFunction(
+    () => !!document.querySelector('#vePhysicalEnabled') &&
+      typeof window.vePhysicalStatsReady === 'function' &&
+      typeof window.vePhysicalStatsSource === 'function' &&
+      !!document.querySelector('#vePolygonStatsButton'),
+    {timeout: 90000},
+  );
+  console.log('PASS: Layer controls, polygon statistics button and GIS source are present.');
+  const result = await page.evaluate(async () => {
+    const sourceToggle = document.querySelector('#vePhysicalEnabled');
+    sourceToggle.checked = true;
+    const inputs = [...document.querySelectorAll('#vePhysicalPanel input[data-usagebul]')];
+    for (const input of inputs) input.checked = true;
+    const ready = await window.vePhysicalStatsReady();
+    if (!ready) throw Error('Original geometry manifest is not ready: ' +
+      window.vePhysicalStatsSourceState()?.message);
+    const manifestResponse = await fetch('data/physical-original-manifest.json', {cache:'no-store'});
+    const manifest = await manifestResponse.json();
+    const response = await fetch(manifest.index_url, {cache:'no-store'});
+    if (!response.ok) throw Error('Cannot fetch published spatial index: '+response.status);
+    const index = await response.json();
+    const sum = index.files.reduce((n,f)=>n+f.count,0);
+    if(sum!==1511442) throw Error('Index source feature count mismatch '+sum);
+    // Find a small representative populated shard. This provides a real
+    // original-geometry feature to use as an independent control polygon.
+    const options = index.files.filter(f=>f.count>30 && f.count<15000 && f.bytes<6e6)
+       .sort((a,b)=>a.bytes-b.bytes);
+    const shard = options[Math.floor(options.length/2)] || index.files[0];
+    const shardResponse = await fetch(new URL(shard.name, manifest.index_url));
+    if(!shardResponse.ok) throw Error('Shard fetch failed '+shardResponse.status);
+    const bytes=await shardResponse.arrayBuffer();
+    if(bytes.byteLength!==shard.bytes)throw Error('Shard truncated');
+    const hash=await crypto.subtle.digest('SHA-256',bytes);
+    const hex=[...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+    if(hex!==shard.sha256)throw Error('Shard SHA-256 mismatch');
+    const data=await new Response(new Blob([bytes]).stream().pipeThrough(
+      new DecompressionStream('gzip'))).text();
+    const lines=data.trimEnd().split('\n');
+    if(lines.length!==shard.count) throw Error('Shard record count mismatch '+lines.length);
+    const feature=lines.map(JSON.parse).find(x=>
+      x.geometry?.type==='Polygon' || x.geometry?.type==='MultiPolygon');
+    if(!feature)throw Error('No polygon sample in shard');
+    if(!window.turf){
+      const script=document.createElement('script');
+      script.src='vendor/turf.min.js';
+      await new Promise((resolve,reject)=>{
+        script.onload=resolve;script.onerror=reject;document.head.append(script);
+      });
+    }
+    const t=window.turf;
+    const point=t.pointOnFeature(feature);
+    const poly=t.buffer(point,0.03,{units:'kilometers',steps:8});
+    const expected=t.intersect(poly,feature);
+    const expectedArea=expected?t.area(expected):0;
+    if(!(expectedArea>0))throw Error('Invalid original geometry sample');
+    const source=window.vePhysicalStatsSource();
+    if(!source || !source.available)throw Error('Physical source unavailable after ready manifest');
+    const counts={intersections:0,area:0,categories:new Set()};
+    const diagnostic=await source.processPolygon(poly,t,item=>{
+      counts.intersections++;
+      counts.area+=item.area;
+      counts.categories.add(item.props.USAGEBUL);
+    },()=>{});
+    if(!counts.intersections || !(counts.area>=expectedArea*0.999)){
+      throw Error('GIS intersection mismatch: expected at least '+expectedArea+
+       ' m2, got '+counts.area+' m2 for '+counts.intersections+' features');
+    }
+    return {
+      dataFiles:index.files.length,
+      originalFeatures:sum,
+      verifiedShard:shard.name,
+      selectedOriginalUSAGEBUL:feature.properties.USAGEBUL,
+      expectedFeatureArea:expectedArea,
+      returnedIntersections:counts.intersections,
+      returnedTotalArea:counts.area,
+      returnedCategories:[...counts.categories],
+      diagnostic:diagnostic.warning
+    };
+  }, undefined, {timeout:180000});
+  console.log('PASS: Real original feature intersected with Turf via production source');
+  console.log(JSON.stringify(result,null,2));
+  if (browserErrors.some(x=>/physical-blocks-statistics|polygon-statistics/.test(x))){
+    throw Error('GIS client script error: '+browserErrors.join(' | '));
+  }
+} finally {
+  await page.close();
+  await browser.close();
+}
