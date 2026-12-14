@@ -335,3 +335,12 @@
  border:1px solid var(--border,#888);border-radius:6px;padding:4px 6px;
  color:var(--fg,#222);background:var(--glass-bg,#fff);
  font:11px/1.3 system-ui,'Segoe UI',Roboto,sans-serif}
+
+/* Exact polygon statistics from a locally selected original FlatGeobuf file. */
+#veStatsPhysicalLocal[hidden]{display:none!important}
+#veStatsPhysicalLocal{border:1px solid var(--border,#999);border-radius:8px;
+ padding:10px;margin:9px 0;display:grid;gap:6px}
+#veStatsPhysicalLocal > label{font-weight:600}
+#veStatsPhysicalLocal > input{max-width:100%;font:12px system-ui,sans-serif}
+#veStatsPhysicalLocal small{display:block;color:var(--muted,#666);line-height:1.55}
+#veStatsPhysicalLocal a{color:var(--accent,#2563eb);text-decoration:underline}
