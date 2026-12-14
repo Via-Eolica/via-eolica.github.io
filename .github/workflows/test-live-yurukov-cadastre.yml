@@ -1,5 +1,10 @@
 name: Test live historical cadastre parcels and cadastral identifier search
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-live-yurukov-cadastre.yml'
+      - 'scripts/test_live_yurukov_cadastre.mjs'
   workflow_run:
     workflows: ['Publish Via Eolica GIS']
     types: [completed]
