@@ -23,6 +23,23 @@ try {
       !!document.querySelector('#vePolygonStatsButton'),
     undefined, {timeout: 90000},
   );
+  const placement=await page.evaluate(()=>{
+    const trigger=document.querySelector('#vePolygonStatsButton');
+    const stack=document.querySelector('#veMeasureStatsStack');
+    const measure=document.querySelector('#veAreaWrap');
+    const menu=document.querySelector('#veMeasureMenu');
+    const css=stack&&getComputedStyle(stack);
+    return {
+      separate:!!trigger&&!menu?.contains(trigger),
+      belowMeasure:!!stack&&stack.children[0]===measure&&stack.children[1]===trigger,
+      vertical:css?.flexDirection==='column',
+      pill:trigger?.classList.contains('pill'),
+      text:trigger?.textContent?.trim()
+    };
+  });
+  if(!placement.separate||!placement.belowMeasure||!placement.vertical||!placement.pill)
+    throw Error('Statistics must be a separate pill below measuring tools: '+JSON.stringify(placement));
+  console.log('PASS: Independent Statistics pill below measurement tools:',placement);
   console.log('PASS: Layer controls, polygon statistics button and GIS source are present.');
   const result = await page.evaluate(async () => {
     const sourceToggle = document.querySelector('#vePhysicalEnabled');
