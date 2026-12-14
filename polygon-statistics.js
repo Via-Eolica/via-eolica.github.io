@@ -102,8 +102,23 @@ function init(){
  });
  const turfLib=()=>load("https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js","turf");
  const excelLib=()=>load("https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js","XLSX");
- const bbox=geometry=>{const x=[],y=[];function visit(a){if(typeof a?.[0]==="number"){x.push(a[0]);y.push(a[1]);}else if(Array.isArray(a))a.forEach(visit);}
-   visit(geometry.coordinates);return x.length?[Math.min(...x),Math.min(...y),Math.max(...x),Math.max(...y)]:null;};
+ const bbox=geometry=>{
+   if(!geometry)return null;
+   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+   function visit(a){
+     if(!a)return;
+     if(typeof a[0]==="number"){
+       minX=Math.min(minX,a[0]);maxX=Math.max(maxX,a[0]);
+       minY=Math.min(minY,a[1]);maxY=Math.max(maxY,a[1]);
+     }else if(Array.isArray(a))a.forEach(visit);
+   }
+   if(geometry.type==="GeometryCollection")
+     (geometry.geometries||[]).forEach(g=>{const bounds=bbox(g);if(bounds){
+       minX=Math.min(minX,bounds[0]);minY=Math.min(minY,bounds[1]);
+       maxX=Math.max(maxX,bounds[2]);maxY=Math.max(maxY,bounds[3]);}});
+   else visit(geometry.coordinates);
+   return Number.isFinite(minX)?[minX,minY,maxX,maxY]:null;
+ };
  const overlaps=(a,b)=>a&&b&&a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
  function measureLine(g,poly,t){
    let total=0;
