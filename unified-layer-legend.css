@@ -359,3 +359,44 @@
 }
 #vePolygonStatsButton:hover{background:var(--hover)}
 #vePolygonStatsButton:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Historical cadastral parcels — separate from the official WMS cadastral panel. */
+#panel #veYurukovCadastrePanel{
+  position:static!important;display:block!important;box-sizing:border-box!important;
+  width:100%!important;max-width:100%!important;margin:0!important;
+  padding:10px 0!important;border:0!important;
+  border-top:1px solid var(--border)!important;background:transparent!important;
+  color:var(--fg)!important;font:12px/1.4 system-ui,'Segoe UI',sans-serif!important;
+  box-shadow:none!important;
+}
+#veYurukovCadastrePanel .ve-yurukov-title{
+  display:block;margin:2px 0 7px;font-size:11px;font-weight:700;
+  letter-spacing:.04em;line-height:1.55;color:var(--fg);
+}
+#veYurukovCadastrePanel .ve-yurukov-enabled{
+  display:flex;gap:7px;align-items:flex-start;cursor:pointer;margin:6px 0;
+}
+#veYurukovCadastrePanel input[type=checkbox]{
+  margin:2px 0 0;accent-color:var(--accent);width:15px;height:15px;
+}
+#veYurukovCadastrePanel .ve-yurukov-note,
+#veYurukovCadastrePanel > small{
+  display:block;margin:7px 0;color:var(--muted);font:11px/1.5 system-ui,sans-serif;
+}
+#veYurukovCadastrePanel .ve-yurukov-search{
+  display:flex;align-items:center;gap:5px;margin:9px 0 5px;
+}
+#veYurukovCadastrePanel .ve-yurukov-search input{
+  flex:1;min-width:0;width:100%;padding:6px;
+  color:var(--fg);background:var(--glass-bg);border:1px solid var(--border);
+  border-radius:6px;font:12px system-ui,sans-serif;
+}
+#veYurukovCadastrePanel .ve-yurukov-search button{
+  flex:none;padding:6px 8px;cursor:pointer;border:1px solid var(--border);
+  border-radius:6px;color:var(--fg);background:var(--glass-bg);
+  font:12px system-ui,sans-serif;
+}
+#veYurukovCadastrePanel #veYurukovStatus{
+  margin:8px 0 3px;color:var(--muted);font:11px/1.5 system-ui,sans-serif;
+  overflow-wrap:anywhere;
+}
