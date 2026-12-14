@@ -1,0 +1,153 @@
+name: Publish original MZH physical blocks as spatial GitHub Raw shards
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-physical-shards.yml'
+      - 'scripts/partition_physical_blocks.py'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: physical-shards-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GDAL and geometry validation tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+      - name: Download verified, original full-resolution 2025 FlatGeobuf
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/input build/partitioned
+          gh release download physical-blocks-2025-original-geometry \
+            --repo "${{ github.repository }}" \
+            --pattern 'blocks_000_Physical_blocks_13032026_BG.fgb' \
+            --dir build/input --clobber
+          test "$(stat -c %s build/input/blocks_000_Physical_blocks_13032026_BG.fgb)" -eq 1734038888
+      - name: Build full-geometry territorial shards without dropping or simplifying features
+        run: |
+          set -euo pipefail
+          python3 scripts/partition_physical_blocks.py \
+            build/input/blocks_000_Physical_blocks_13032026_BG.fgb \
+            build/partitioned
+          python3 - <<'PY'
+          import json,glob
+          from pathlib import Path
+          m=json.loads(Path('build/partitioned/manifest.json').read_text())
+          assert m['total_features']==1511442
+          assert sum(x['count'] for x in m['files'])==1511442
+          assert m['simplified'] is False
+          print("PASS:",len(m['files']),"shards; original count and no simplification")
+          PY
+      - name: Publish sharded files in separate Git branch for CORS-enabled GitHub Raw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Never put the 1.7 GB dataset into the 1 GB GitHub Pages site.
+          # The dedicated data branch is served via raw.githubusercontent.com.
+          mkdir -p build/partitioned-public
+          mv build/partitioned/*.geojsonl.gz build/partitioned-public/
+          cp build/partitioned/manifest.json build/partitioned-public/manifest.json
+          cd build/partitioned-public
+          git init -b dataset-physical-2025
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config core.compression 0
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          gh auth setup-git
+          python3 - <<'PY' > /tmp/physical-shards-batches.txt
+          import json
+          from pathlib import Path
+          m=json.loads(Path('manifest.json').read_text())
+          total=0
+          batch=[]
+          for item in m['files']:
+              size=item['bytes']
+              if batch and total+size>55*1024*1024:
+                  print(' '.join(batch))
+                  batch=[];total=0
+              batch.append(item['name'])
+              total+=size
+          if batch:print(' '.join(batch))
+          PY
+          while IFS= read -r batch; do
+            git add -- $batch
+            git commit -m 'Add checksum-indexed complete-geometry MZH shard batch'
+            git push -u origin dataset-physical-2025
+          done < /tmp/physical-shards-batches.txt
+          # Publish the manifest LAST, after every data blob was uploaded.
+          git add manifest.json
+          git commit -m 'Publish complete MZH 2025 spatial manifest'
+          git push origin dataset-physical-2025
+      - name: Verify published original-geometry shard browser compatibility
+        run: |
+          set -euo pipefail
+          BASE="https://raw.githubusercontent.com/${{ github.repository }}/dataset-physical-2025"
+          curl --retry 6 --retry-all-errors --retry-delay 5 --fail -L -sS \
+            "$BASE/manifest.json" -o /tmp/ve-published-manifest.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path('/tmp/ve-published-manifest.json').read_text())
+          local=json.loads(Path('build/partitioned/manifest.json').read_text())
+          if data != local:raise SystemExit('Published manifest differs from validated shards')
+          print('Published shards:',len(data['files']), 'original features:',data['total_features'])
+          first=data['files'][0]['name']
+          last=data['files'][-1]['name']
+          Path('/tmp/ve-test-names.txt').write_text(first+'\n'+last+'\n')
+          PY
+          while IFS= read -r FILE; do
+            URL="$BASE/$FILE"
+            curl --retry 6 --retry-all-errors --retry-delay 5 --fail -LsS \
+              -H 'Origin: https://via-eolica.github.io' -H 'Range: bytes=0-63' \
+              -D /tmp/ve-headers -o /tmp/ve-range "$URL"
+            python3 - <<'PY'
+          from pathlib import Path
+          headers=Path('/tmp/ve-headers').read_text('latin-1').lower().replace('\r','')
+          final=[x for x in headers.split('\n\n') if x.strip()][-1]
+          lines=final.splitlines()
+          if ' 206 ' not in ' '+lines[0]+' ':raise SystemExit('GitHub Raw lacks HTTP Range')
+          if 'access-control-allow-origin: *' not in final:raise SystemExit('GitHub Raw lacks CORS')
+          if 'content-range: bytes 0-63/' not in final:raise SystemExit('Incorrect Range response')
+          if Path('/tmp/ve-range').stat().st_size != 64:raise SystemExit('Incorrect Range bytes')
+          print('Validated browser Range/CORS for shard')
+          PY
+          done < /tmp/ve-test-names.txt
+      - name: Activate automatic original polygon intersection statistics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source=json.loads(Path('build/partitioned/manifest.json').read_text())
+          ready={
+            "schema":"via-eolica-original-geometry-v1",
+            "ready":True,
+            "source":source["source"],
+            "attribute":"USAGEBUL",
+            "crs":"EPSG:4326",
+            "simplified":False,
+            "method":"partitioned-geojsonl-gzip",
+            "total_features":source["total_features"],
+            "index_url":"https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/dataset-physical-2025/manifest.json",
+            "source_original_flatgeobuf_sha256":source["source_original_flatgeobuf_sha256"]
+          }
+          Path('/tmp/ve-ready-manifest.json').write_text(json.dumps(ready,ensure_ascii=False,indent=2)+'\n')
+          PY
+          CURRENT="$(gh api "repos/${{ github.repository }}/contents/data/physical-original-manifest.json" --jq .sha)"
+          CONTENT="$(base64 -w0 /tmp/ve-ready-manifest.json)"
+          gh api --method PUT "repos/${{ github.repository }}/contents/data/physical-original-manifest.json" \
+            -f message="Enable automatic original-geometry MZH polygon statistics from validated GitHub Raw shards" \
+            -f content="$CONTENT" -f sha="$CURRENT" >/dev/null
