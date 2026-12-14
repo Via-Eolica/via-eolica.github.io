@@ -344,3 +344,18 @@
 #veStatsPhysicalLocal > input{max-width:100%;font:12px system-ui,sans-serif}
 #veStatsPhysicalLocal small{display:block;color:var(--muted,#666);line-height:1.55}
 #veStatsPhysicalLocal a{color:var(--accent,#2563eb);text-decoration:underline}
+
+/* Standalone Statistics control, immediately below the ruler/area tools. */
+#veMeasureStatsStack{
+  position:relative;display:flex;flex-direction:column;
+  align-items:stretch;gap:4px;flex-shrink:0;
+}
+#veMeasureStatsStack > #veAreaWrap{display:flex;justify-content:center}
+#vePolygonStatsButton{
+  display:block;box-sizing:border-box;min-height:34px;
+  padding:5px 11px;text-align:center;white-space:nowrap;
+  font:600 12px/1.35 system-ui,'Segoe UI',Roboto,sans-serif;
+  cursor:pointer;
+}
+#vePolygonStatsButton:hover{background:var(--hover)}
+#vePolygonStatsButton:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
