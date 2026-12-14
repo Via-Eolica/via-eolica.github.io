@@ -204,10 +204,10 @@ function init(){
  const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
  async function analyze(selected,polygon,t){
    const pts=polygon.geometry.coordinates[0],limits=bbox(polygon.geometry),totalArea=t.area(polygon);
-   const summary=[],details=[],warnings=[];
+   const summary=[],details=[],warnings=[];let completedSources=0;
    for(let pos=0;pos<selected.length;pos++){
      const src=selected[pos];status.textContent="Зареждане и пресичане: "+src.name+" ("+(pos+1)+"/"+selected.length+")…";
-     const aggregates=new Map();let failures=0;
+     const aggregates=new Map(),localDetails=[];let failures=0;
      const accept=(p,hit,featureId,featureLabel)=>{
        const category=src.attribute&&p[src.attribute]!=null&&String(p[src.attribute]).trim()?
          String(p[src.attribute]):String(src.group?.(p)||"Неуточнена");
@@ -216,7 +216,7 @@ function init(){
            category,count:0,area_m2:0,length_m:0,points:0,method:src.approximate?"PMTiles - приблизително":"GeoJSON"});
        const row=aggregates.get(category);
        row.count++;row.area_m2+=hit.area;row.length_m+=hit.length;row.points+=hit.points;
-       details.push({layer:src.name,attribute:src.attribute||"Категория",category,
+       localDetails.push({layer:src.name,attribute:src.attribute||"Категория",category,
          feature_id:featureId,feature_name:featureLabel||"",
          intersection_m2:hit.area,intersection_dka:hit.area/1000,intersection_ha:hit.area/10000,
          intersection_length_m:hit.length,points_inside:hit.points,
@@ -247,12 +247,14 @@ function init(){
          if(i%250===0)await tick();
        }
      }
+     completedSources++;details.push(...localDetails);
      summary.push(...aggregates.values());
      if(failures)warnings.push(src.name+": "+failures+" геометрии не можаха да се обработят.");
      if(!aggregates.size)summary.push({layer:src.name,attribute:src.attribute||"Категория",
        category:"Няма пресичане",count:0,area_m2:0,length_m:0,points:0,
        method:src.approximate?"PMTiles - приблизително":"GeoJSON"});
    }
+   if(!completedSources)throw Error("Няма успешно обработен слой: "+warnings.join(" | "));
    return {summary,details,warnings,polygon_m2:totalArea,vertices:pts.length-1,generated:new Date().toISOString()};
  }
  const fmt=x=>Number(x).toLocaleString("bg-BG",{maximumFractionDigits:2});
