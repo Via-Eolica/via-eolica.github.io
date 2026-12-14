@@ -64,7 +64,8 @@ def update_bbox(a,b):
 
 
 def process_member(archive,info,out_dir,manifest,limits):
-    match=re.search(r"-(\d{5})-Имоти\.geojson$",info.filename)
+    # City of Sofia adds a district name after the EKATTE code.
+    match=re.search(r"-(\d{5})-",info.filename)
     if not match:
         raise ValueError(f"Unrecognized parcel source file: {info.filename}")
     ekatte=match.group(1)
