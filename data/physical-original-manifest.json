@@ -1,0 +1,10 @@
+{
+  "schema": "via-eolica-original-geometry-v1",
+  "ready": false,
+  "source": "Министерство на земеделието и храните · Физически блокове, кампания 2025",
+  "attribute": "USAGEBUL",
+  "crs": "EPSG:4326",
+  "simplified": false,
+  "files": [],
+  "reason": "Оригиналните геометрии са подготвени за изграждане; все още няма проверен публичен FlatGeobuf източник с HTTP Range и CORS."
+}
