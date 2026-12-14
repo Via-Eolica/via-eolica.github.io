@@ -21,7 +21,7 @@ function init(){
   '<button id="veStatsXLSX" type="button" disabled>Експорт Excel</button></div>'+
   '<div id="veStatsStatus" role="status" aria-live="polite"></div>'+
   '<div id="veStatsResults"></div>'+
-  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Площите от различни слоеве не трябва да се сумират. За векторни плочки и растери пълен пространствен анализ тук не се извършва.</p></section>';
+  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За векторни плочки и растери пълен пространствен анализ тук не се извършва.</p></section>';
  document.body.append(overlay);
  const $=id=>document.getElementById(id);
  const status=$("veStatsStatus"),sources=$("veStatsSources"),results=$("veStatsResults");
@@ -201,7 +201,8 @@ function init(){
        const row=aggregates.get(name);row.count++;row.area_m2+=hit.area;row.length_m+=hit.length;row.points+=hit.points;
        details.push({layer:src.name,category:name,feature_id:identify(f,i),feature_name:featureName(f),
          intersection_m2:hit.area,intersection_dka:hit.area/1000,intersection_ha:hit.area/10000,
-         intersection_length_m:hit.length,points_inside:hit.points});
+         intersection_length_m:hit.length,points_inside:hit.points,
+         percent_of_polygon_area:hit.area/totalArea*100});
        if(i%250===0)await tick();
      }
      summary.push(...aggregates.values());
@@ -216,13 +217,13 @@ function init(){
    const heading=document.createElement("p");heading.textContent="Площ на полигона: "+fmt(r.polygon_m2)+" m² · "+r.summary.length+" реда обобщение · "+r.details.length+" пресечени обекта.";
    results.append(heading);
    const table=document.createElement("table"),thead=document.createElement("thead"),tr=document.createElement("tr");
-   for(const label of ["Слой","Категория","Обекти","Площ (дка)","Дължина (м)","Точки"]){
+   for(const label of ["Слой","Категория","Обекти","Площ (дка)","Дял (%)","Дължина (м)","Точки"]){
      const th=document.createElement("th");th.textContent=label;tr.append(th);
    }thead.append(tr);table.append(thead);
    const body=document.createElement("tbody");
    for(const row of r.summary.slice(0,200)){
      const tr=document.createElement("tr");
-     for(const value of [row.layer,row.category,row.count,fmt(row.area_m2/1000),fmt(row.length_m),row.points]){
+     for(const value of [row.layer,row.category,row.count,fmt(row.area_m2/1000),fmt(row.area_m2/r.polygon_m2*100),fmt(row.length_m),row.points]){
        const td=document.createElement("td");td.textContent=String(value);tr.append(td);
      }body.append(tr);
    }table.append(body);results.append(table);
@@ -261,6 +262,7 @@ function init(){
  function summaryRows(r){return r.summary.map(x=>({
    layer:x.layer,category:x.category,intersected_features:x.count,
    area_m2:x.area_m2,area_dka:x.area_m2/1000,area_ha:x.area_m2/10000,
+   percent_of_polygon_area:x.area_m2/r.polygon_m2*100,
    length_m:x.length_m,points_inside:x.points,
    polygon_m2:r.polygon_m2,generated_utc:r.generated
  }));}
@@ -280,9 +282,9 @@ function init(){
      X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
        ["Поле","Стойност"],["Площ на полигона (m²)",report.polygon_m2],
        ["Върхове",report.vertices],["Дата UTC",report.generated],
-       ["Метод","Пресичане на пълни GeoJSON геометрии; сферични площи и геодезични дължини"],
+       ["Метод","Пресичане на наличните GeoJSON геометрии; сферични площи и геодезични дължини"],
        ["Ограничения",report.warnings.join(" | ")],
-       ["Забележка","Не сумирайте площи от различни припокриващи се слоеве; PMTiles и WMS не се изчисляват."]
+       ["Забележка","Границите на Natura 2000 и защитените територии може да са опростени. Сумираните припокривания могат да надвишат 100%. PMTiles и WMS не се изчисляват."]
      ]),"Методика");
      X.writeFile(book,"Via_Eolica_polygon_statistics_"+new Date().toISOString().slice(0,10)+".xlsx");
    }catch(e){status.textContent="Експортът към Excel не успя: "+e.message;}
