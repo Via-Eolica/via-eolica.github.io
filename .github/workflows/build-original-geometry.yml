@@ -121,6 +121,21 @@ jobs:
           export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
           export AWS_DEFAULT_REGION=auto
           ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          # R2 supports PutBucketCors over its S3-compatible API. Ensure
+          # byte-range reads from the public Via Eolica map are permitted.
+          cat > /tmp/ve-r2-cors.json <<'JSON'
+          {
+            "CORSRules": [{
+              "AllowedOrigins": ["https://via-eolica.github.io"],
+              "AllowedMethods": ["GET", "HEAD"],
+              "AllowedHeaders": ["Range"],
+              "ExposeHeaders": ["Accept-Ranges", "Content-Length", "Content-Range", "ETag"],
+              "MaxAgeSeconds": 86400
+            }]
+          }
+          JSON
+          aws --endpoint-url "$ENDPOINT" s3api put-bucket-cors \
+            --bucket "$R2_BUCKET" --cors-configuration file:///tmp/ve-r2-cors.json
           PREFIX="physical-blocks-2025-original"
           for file in build/original-indexed/*.fgb; do
             name="$(basename "$file")"
