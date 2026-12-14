@@ -1,0 +1,140 @@
+name: Publish Yurukov cadastral parcels as spatial GitHub Raw shards
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-yurukov-cadastre.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: yurukov-cadastre-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install ijson==3.4.0
+      - name: Extract original public parcel GeoJSON and build spatial index
+        run: |
+          set -euo pipefail
+          mkdir -p build/yurukov
+          python3 scripts/build_yurukov_cadastre_shards.py --out build/yurukov
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          p=Path('build/yurukov')
+          m=json.loads((p/'manifest.json').read_text())
+          assert m['ready'] and m['parcel_locality_files']==5123
+          assert m['parcel_features']==sum(x['count'] for x in m['files'])
+          assert m['shard_count']==len(m['files'])>5123
+          assert len(m['provinces'])==28
+          for x in m['files']:
+              target=p/x['name']
+              assert target.exists() and target.stat().st_size==x['bytes']
+              assert x['bytes']<80*1024*1024
+              with target.open('rb') as f:
+                  assert hashlib.file_digest(f,'sha256').hexdigest()==x['sha256']
+          print('PUBLISH DATA VERIFIED:',m['parcel_features'],'parcel objects,',
+                m['parcel_locality_files'],'localities,',len(m['files']),'parts')
+          PY
+      - name: Publish files to independent Git branch in 48 MiB batches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd build/yurukov
+          git init -b dataset-cadastre-yurukov-2025
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config core.compression 0
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          gh auth setup-git
+          python3 - <<'PY' > /tmp/kais-batches.txt
+          import json
+          from pathlib import Path
+          m=json.loads(Path('manifest.json').read_text())
+          cap=48*1024*1024
+          batch=[];size=0
+          for x in m['files']:
+              if batch and size+x['bytes']>cap:
+                  print(' '.join(batch))
+                  batch=[];size=0
+              batch.append(x['name']);size+=x['bytes']
+          if batch:print(' '.join(batch))
+          PY
+          while IFS= read -r batch; do
+            git add -- $batch
+            git commit -m 'Add spatially indexed historical KAIS parcel geometry shards'
+            git push -u origin dataset-cadastre-yurukov-2025
+          done < /tmp/kais-batches.txt
+          # Never publish a ready index until all parts are successfully online.
+          git add manifest.json
+          git commit -m 'Publish complete source-verified historical KAIS parcels index'
+          git push origin dataset-cadastre-yurukov-2025
+      - name: Verify the publicly hosted index and sampled shard CORS/Range
+        run: |
+          set -euo pipefail
+          BASE="https://raw.githubusercontent.com/${{ github.repository }}/dataset-cadastre-yurukov-2025"
+          curl --retry 8 --retry-all-errors --retry-delay 4 --fail -L -sS \
+            "$BASE/manifest.json" -o /tmp/cadastre-hosted-manifest.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          published=json.loads(Path('/tmp/cadastre-hosted-manifest.json').read_text())
+          original=json.loads(Path('build/yurukov/manifest.json').read_text())
+          if published!=original:raise SystemExit('Published index does not match verified source')
+          assert published['ready'] and published['parcel_locality_files']==5123
+          assert sum(x['count'] for x in published['files'])==published['parcel_features']
+          samples=[published['files'][0],published['files'][len(published['files'])//2],published['files'][-1]]
+          Path('/tmp/cadastre-samples').write_text('\n'.join(x['name'] for x in samples)+'\n')
+          print('PUBLIC PARCEL CATALOG PASS',published['parcel_features'],'features in',
+                published['shard_count'],'shards')
+          PY
+          while IFS= read -r FILE; do
+            curl --retry 8 --retry-all-errors --retry-delay 4 --fail -LsS \
+              -H 'Origin: https://via-eolica.github.io' -H 'Range: bytes=0-63' \
+              -D /tmp/cadastre-headers -o /tmp/cadastre-payload "$BASE/$FILE"
+            python3 - <<'PY'
+          from pathlib import Path
+          headers=Path('/tmp/cadastre-headers').read_text('latin-1').lower().replace('\r','')
+          last=[x for x in headers.split('\n\n') if x.strip()][-1]
+          assert ' 206 ' in ' '+last.splitlines()[0]+' ', 'No partial response'
+          assert 'access-control-allow-origin: *' in last, 'CORS absent'
+          assert 'content-range: bytes 0-63/' in last, 'Incorrect byte-range'
+          assert Path('/tmp/cadastre-payload').stat().st_size==64
+          print('Verified CORS and Range on published shard')
+          PY
+          done < /tmp/cadastre-samples
+      - name: Activate historical cadastre layer after verified full national upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source=json.loads(Path('build/yurukov/manifest.json').read_text())
+          ready={
+            "schema":"via-eolica-yurukov-cadastre-activation-v1",
+            "ready":True,
+            "source":source["source"],
+            "precision":"approximate: coordinates already reduced in upstream GeoJSON",
+            "parcel_features":source["parcel_features"],
+            "parcel_locality_files":source["parcel_locality_files"],
+            "shard_count":source["shard_count"],
+            "index_url":"https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/dataset-cadastre-yurukov-2025/manifest.json"
+          }
+          Path('/tmp/cadastre-ready.json').write_text(
+             json.dumps(ready,ensure_ascii=False,indent=2)+'\n')
+          PY
+          CURRENT="$(gh api "repos/${{ github.repository }}/contents/data/cadastre/yurukov-manifest.json" --jq .sha)"
+          CONTENT="$(base64 -w0 /tmp/cadastre-ready.json)"
+          gh api --method PUT "repos/${{ github.repository }}/contents/data/cadastre/yurukov-manifest.json" \
+            -f message="Activate source-verified nationwide approximate cadastral parcel visualization" \
+            -f content="$CONTENT" -f sha="$CURRENT" >/dev/null
+          # GITHUB_TOKEN commits do not trigger another on.push workflow.
+          gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
