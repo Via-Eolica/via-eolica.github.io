@@ -26,6 +26,15 @@ const GROUPS = [
  ["I_Irrigation_System","Напоителни системи",288,"fill","#da993e"]]}
 ];
 const all = GROUPS.flatMap(g=>g.items);
+window.veJicaStatsSources=function(){
+ return all.filter(cfg=>{
+   const cb=document.querySelector('input[data-jica="'+cfg[0]+'"]');
+   return cb&&cb.checked;
+ }).map(cfg=>({
+   id:cfg[0],name:"JICA · "+cfg[1],type:cfg[3],
+   fetchData:()=>fetchLayer(cfg[0])
+ }));
+};
 const cache = new Map(), pending = new Map();
 let busy = 0;
 const icon = (color) => '<span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:3px;background:'+color+';margin-right:6px;vertical-align:middle"></span>';
