@@ -1,0 +1,35 @@
+name: Probe GitHub raw and Pages CORS for native geodata
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe-github-dataset-hosting.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify CORS and byte ranges of GitHub hosting paths
+        run: |
+          set -euo pipefail
+          for URL in \
+            'https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/main/data/physical-original-manifest.json' \
+            'https://via-eolica.github.io/data/physical-original-manifest.json' \
+            'https://media.githubusercontent.com/media/Via-Eolica/via-eolica.github.io/main/data/physical-original-manifest.json'; do
+            echo "URL=$URL"
+            curl --fail --silent --show-error --location \
+              -H 'Origin: https://via-eolica.github.io' -H 'Range: bytes=0-63' \
+              --dump-header /tmp/ve_headers -o /tmp/ve_payload "$URL"
+            python3 - <<'PY'
+          from pathlib import Path
+          hdr=Path('/tmp/ve_headers').read_text(encoding='latin-1').lower().replace('\r','')
+          final=[x for x in hdr.split('\n\n') if x.strip()][-1]
+          lines=final.splitlines()
+          print("STATUS:",lines[0] if lines else '?')
+          for line in lines[1:]:
+              if line.startswith(('access-control-allow-origin:','content-range:','accept-ranges:','content-length:','cache-control:')):
+                  print(line)
+          print("BODY BYTES:",Path('/tmp/ve_payload').stat().st_size)
+          PY
+          done
