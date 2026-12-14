@@ -7,6 +7,25 @@
 const MANIFEST="data/physical-original-manifest.json";
 const version="via-eolica-original-geometry-v1";
 let manifestPromise=null,loaded=null,manifestError=null;
+let localFile=null,localUrl=null;
+window.veSetPhysicalStatsFile=async function(file){
+ if(localUrl){URL.revokeObjectURL(localUrl);localUrl=null;}
+ localFile=null;
+ if(!file)return false;
+ const bytes=new Uint8Array(await file.slice(0,8).arrayBuffer());
+ const magic=[102,103,98,3,102,103,98,1];
+ if(bytes.length!==8||magic.some((value,i)=>bytes[i]!==value))
+   throw Error("Избраният файл не е FlatGeobuf (.fgb). Използвай оригиналния индексиран файл.");
+ localFile=file;
+ localUrl=URL.createObjectURL(file);
+ return true;
+};
+window.vePhysicalStatsSourceState=()=>({
+ local:!!localFile,ready:!!localFile||!!loaded,
+ message:localFile?"Оригинален файл: "+localFile.name:
+   loaded?"Публичен източник с оригинални геометрии":
+   manifestError?.message||"Оригиналният публичен източник не е достъпен."
+});
 function manifest(){
  if(!manifestPromise)manifestPromise=fetch(MANIFEST,{cache:"no-store"}).then(async response=>{
    if(!response.ok)throw Error("Манифестът за оригиналните геометрии не е достъпен (HTTP "+response.status+").");
@@ -24,7 +43,7 @@ function manifest(){
  }).catch(e=>{manifestError=e;throw e;});
  return manifestPromise;
 }
-window.vePhysicalStatsReady=()=>manifest().then(()=>true).catch(()=>false);
+window.vePhysicalStatsReady=()=>localFile?Promise.resolve(true):manifest().then(()=>true).catch(()=>false);
 manifest().catch(()=>{});
 function geojsonReader(){
  return new Promise((resolve,reject)=>{
@@ -47,11 +66,12 @@ window.vePhysicalStatsSource=function(){
  const inputs=[...document.querySelectorAll('#vePhysicalPanel input[data-usagebul]:checked')];
  const selected=new Set(inputs.map(el=>el.dataset.usagebul));
  async function processPolygon(polygon,t,consume,progress){
-   const m=await manifest();
+   const m=localFile?null:await manifest();
    const deserialize=await geojsonReader();
    const bounds=t.bbox(polygon);
    const bbox={minX:bounds[0],minY:bounds[1],maxX:bounds[2],maxY:bounds[3]};
-   const files=m.files.filter(f=>overlaps(bounds,f.bbox));
+   const files=localFile?[{name:localFile.name,source:localFile.name,url:localUrl}]:
+       m.files.filter(f=>overlaps(bounds,f.bbox));
    let analyzed=0,intersected=0;
    if(!selected.size)return {warning:"Не са избрани класове USAGEBUL."};
    for(let j=0;j<files.length;j++){
@@ -79,13 +99,13 @@ window.vePhysicalStatsSource=function(){
        if(analyzed%300===0)await new Promise(r=>setTimeout(r,0));
      }
    }
-   return {warning:"МЗХ 2025: пълни негeнерализирани геометрии (FlatGeobuf). Проверени "+
+   return {warning:"МЗХ 2025: пълни негeнерализирани геометрии (FlatGeobuf, "+(localFile?"локален файл":"публичен файл")+"). Проверени "+
      analyzed+" обекта, пресечени "+intersected+
      ". Площите са изчислени по географски координати чрез Turf; не заменят официални кадастрални площи."};
  }
  return {id:"physical",name:"МЗХ · Физически блокове (оригинална геометрия)",
-   available:!!loaded,
-   reason:manifestError?.message||"Проверява се достъпът до пълните оригинални геометрии.",
+   available:!!loaded||!!localFile,
+   reason:manifestError?.message||"За точния анализ избери локален FlatGeobuf файл или осигури публичен източник.",
    attribute:"USAGEBUL",attributes:["USAGEBUL"],
    method:"FlatGeobuf · оригинална геометрия",
    group:p=>String(p.USAGEBUL??"Неуточнено"),processPolygon,approximate:false};
