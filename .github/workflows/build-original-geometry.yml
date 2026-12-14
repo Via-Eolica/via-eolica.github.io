@@ -6,6 +6,9 @@ on:
     paths:
       - scripts/build_original_physical_fgb.py
       - .github/workflows/build-original-geometry.yml
+concurrency:
+  group: original-geometry
+  cancel-in-progress: true
 permissions:
   contents: write
   actions: write
