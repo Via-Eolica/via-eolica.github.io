@@ -65,6 +65,41 @@ def main():
         for keyword in ["parcel","позем","имоти","buildings","сгради","ownership","собствен"]:
             matches=[x.filename for x in entries if keyword.casefold() in x.filename.casefold()]
             print("MATCH",keyword,len(matches),json.dumps(matches[:5],ensure_ascii=False))
+        import statistics
+        for kind in ["Имоти.geojson", "Сгради.geojson", "Самостоятелни обекти.geojson"]:
+            small=sorted(
+                (x for x in entries if x.filename.endswith(kind)
+                 and 1000<x.file_size<500000 and x.compress_size<60000),
+                key=lambda x:x.file_size,
+            )
+            if not small:
+                print("NO SMALL SAMPLE",kind)
+                continue
+            sample=small[min(10,len(small)-1)]
+            with archive.open(sample) as stream:
+                doc=json.load(stream)
+            objects=doc.get("features",[]) if isinstance(doc,dict) else []
+            geom_types=collections.Counter(
+                (x.get("geometry") or {}).get("type","null") for x in objects)
+            attributes=collections.Counter()
+            for item in objects:
+                attributes.update((item.get("properties") or {}).keys())
+            first=(objects[0].get("geometry") or {}).get("coordinates") if objects else None
+            coord_samples=[]
+            stack=[first]
+            while stack and len(coord_samples)<5:
+                part=stack.pop()
+                if isinstance(part,(list,tuple)) and part and isinstance(part[0],(int,float)):
+                    coord_samples.append([round(float(x),8) for x in part[:2]])
+                elif isinstance(part,(list,tuple)):stack.extend(part)
+            print("SAMPLE",json.dumps({
+              "kind":kind,"filename":sample.filename,
+              "uncompressed_bytes":sample.file_size,"compressed_bytes":sample.compress_size,
+              "top_type":doc.get("type"),"features":len(objects),
+              "geom_types":dict(geom_types),
+              "properties":attributes.most_common(45),
+              "coordinate_samples":coord_samples
+            },ensure_ascii=False))
         print("RANGE BYTES DOWNLOADED",source.bytes_downloaded)
 
 if __name__=="__main__":main()
