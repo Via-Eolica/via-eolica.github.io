@@ -1,0 +1,32 @@
+name: Check readiness for original cadastral migration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-cadastre-import-prerequisites.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    env:
+      DRIVE_AUTH: ${{ secrets.OWNER_DRIVE_SERVICE_ACCOUNT_JSON }}
+      DRIVE_FOLDER: ${{ secrets.OWNER_DRIVE_FOLDER_ID }}
+      DATA_TOKEN: ${{ secrets.CADASTRE_DATA_GH_TOKEN }}
+      TARGET: Via-Eolica/via-eolica-cadastre-data
+    steps:
+      - name: Check prerequisites without revealing any secret
+        run: |
+          set -euo pipefail
+          MISSING=0
+          if [ -z "$DRIVE_AUTH" ]; then echo "::warning::Missing read-only Drive service account secret"; MISSING=1; else echo "Drive reader secret: present"; fi
+          if [ -z "$DRIVE_FOLDER" ]; then echo "::warning::Missing private Drive folder ID secret"; MISSING=1; else echo "Drive folder secret: present"; fi
+          if [ -z "$DATA_TOKEN" ]; then echo "::warning::Missing dedicated GitHub data-repository token"; MISSING=1; else echo "Data repo token: present"; fi
+          if [ "$MISSING" -ne 0 ]; then
+            echo "BLOCKED: No data import performed. No Drive file exposed."
+            exit 0
+          fi
+          GH_TOKEN="$DATA_TOKEN" gh repo view "$TARGET" --json nameWithOwner,isPrivate \
+             --jq 'if .isPrivate then error("Private repository cannot serve public map") else .nameWithOwner end' \
+             || echo "::notice::Data repo absent or inaccessible; importer will attempt creating it when run."
+          echo "Credentials present; migration can be launched manually from import-owner-cadastre-once.yml."
