@@ -1,4 +1,4 @@
-name: Verify browser access to original cadastral Release files
+name: Verify browser access to original cadastral GitHub Raw geometry
 on:
   push:
     branches: [main]
@@ -24,7 +24,7 @@ jobs:
           try{
             await page.goto('https://via-eolica.github.io/',{waitUntil:'domcontentloaded',timeout:60000});
             const data=await page.evaluate(async()=>{
-              const base='https://github.com/Via-Eolica/via-eolica.github.io/releases/download/cadastre-orig-cadastre-batch-0001/';
+              const base='https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/dataset-cadastre-original/parts/';
               const url=base+'k_87453_0001.geojsonl.gz';
               const response=await fetch(url,{mode:'cors'});
               if(!response.ok)throw Error('HTTP '+response.status);
