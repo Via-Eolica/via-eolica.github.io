@@ -1,53 +1,74 @@
-name: One-time transfer owner's private cadastral originals to GitHub
+name: Import private original cadastral ZIPs into separate GitHub data repo
 on:
   workflow_dispatch:
 permissions:
-  contents: write
-  actions: write
+  contents: read
 concurrency:
   group: original-owner-cadastre-transfer
   cancel-in-progress: false
 jobs:
-  transfer:
+  transfer-and-publish:
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    env:
+      CADASTRE_DATA_REPOSITORY: Via-Eolica/via-eolica-cadastre-data
     steps:
       - uses: actions/checkout@v4
-      - name: Check temporary private import credentials
+      - name: Confirm independent target and temporary import credentials
         env:
+          GH_TOKEN: ${{ secrets.CADASTRE_DATA_GH_TOKEN }}
           OWNER_DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.OWNER_DRIVE_SERVICE_ACCOUNT_JSON }}
           OWNER_DRIVE_FOLDER_ID: ${{ secrets.OWNER_DRIVE_FOLDER_ID }}
         run: |
-          test -n "$OWNER_DRIVE_SERVICE_ACCOUNT_JSON" || {
-            echo "Missing temporary service account secret. No Drive file exposed." >&2; exit 1;
-          }
-          test -n "$OWNER_DRIVE_FOLDER_ID" || {
-            echo "Missing private folder ID secret. No Drive file exposed." >&2; exit 1;
-          }
-      - name: Install authenticated Google Drive reader
-        run: python3 -m pip install 'google-auth>=2.30,<3' 'requests>=2.31,<3'
-      - name: Clone existing standalone GitHub staging branch
-        env:
-          GH_TOKEN: ${{ github.token }}
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "Missing CADASTRE_DATA_GH_TOKEN"; exit 1; }
+          test -n "$OWNER_DRIVE_SERVICE_ACCOUNT_JSON" || { echo "Missing OWNER_DRIVE_SERVICE_ACCOUNT_JSON"; exit 1; }
+          test -n "$OWNER_DRIVE_FOLDER_ID" || { echo "Missing OWNER_DRIVE_FOLDER_ID"; exit 1; }
+          gh repo view "$CADASTRE_DATA_REPOSITORY" --json nameWithOwner,isPrivate --jq '.nameWithOwner'
+          echo "Source ZIPs will remain on runner only; target is a separate repository."
+      - name: Install GDAL and authenticated read-only Google Drive client
         run: |
           set -euo pipefail
-          gh auth setup-git
-          git clone --single-branch --branch source-cadastre-original --depth 1 \
-            "https://github.com/${{ github.repository }}.git" /tmp/original-kais
-      - name: Copy/validate every original KAIS ZIP to GitHub in resumable batches
-        working-directory: /tmp/original-kais
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+          python3 -m pip install 'google-auth>=2.30,<3' 'requests>=2.31,<3'
+      - name: Download all 5103 original archives to temporary runner disk only
         env:
           OWNER_DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.OWNER_DRIVE_SERVICE_ACCOUNT_JSON }}
           OWNER_DRIVE_FOLDER_ID: ${{ secrets.OWNER_DRIVE_FOLDER_ID }}
           CADASTRE_REPORT: ${{ github.workspace }}/data/cadastre/national_report.csv
-          ARCHIVES_DIR: /tmp/original-kais/archives
+          ARCHIVES_DIR: /tmp/kais-original/archives
         run: |
           set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/import_owner_cadastre_from_drive_once.py"
-      - name: Confirm transfer independent of Drive and start national conversion
+          python3 scripts/import_owner_cadastre_from_drive_once.py
+      - name: Build full unsimplified geographic shards from owner's original Shapefiles
+        run: |
+          set -euo pipefail
+          python3 scripts/build_owner_cadastre_shards.py \
+            --archives /tmp/kais-original/archives \
+            --report data/cadastre/national_report.csv \
+            --out /tmp/kais-published
+      - name: Publish only transformed cadastral data to independent GitHub repo
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CADASTRE_DATA_GH_TOKEN }}
         run: |
           set -euo pipefail
-          gh workflow run publish-owner-cadastre.yml --repo "${{ github.repository }}" --ref main
-          echo "Owner's archives now reside in GitHub; national conversion runs from GitHub only."
+          python3 scripts/publish_cadastre_data_repo.py \
+            --data /tmp/kais-published \
+            --repository "$CADASTRE_DATA_REPOSITORY"
+      - name: Verify published index without Drive
+        run: |
+          set -euo pipefail
+          curl --retry 8 --retry-all-errors --retry-delay 4 --fail -L -sS \
+            "https://raw.githubusercontent.com/$CADASTRE_DATA_REPOSITORY/cadastre-original/manifest.json" \
+            -o /tmp/cadastre-index-online.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          local=json.loads(Path('/tmp/kais-published/manifest.json').read_text())
+          online=json.loads(Path('/tmp/cadastre-index-online.json').read_text())
+          assert online==local and online['ready']
+          assert online['archive_count']==5103
+          assert sum(x['count'] for x in online['files'])==online['parcel_features']
+          print('PUBLISHED COMPLETE ORIGINAL CADASTRE; NO GOOGLE DRIVE RUNTIME ACCESS')
+          PY
