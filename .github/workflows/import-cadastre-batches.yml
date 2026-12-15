@@ -1,0 +1,103 @@
+name: Convert owner KAIS ZIP batch to GitHub Release assets
+on:
+  push:
+    branches:
+      - 'cadastre-batch-*'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: original-kais-release-import
+  cancel-in-progress: false
+jobs:
+  convert:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate batch branch and original ZIPs
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF_NAME}" =~ ^cadastre-batch-[0-9]{4}$ ]] || exit 1
+          test -d archives
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          archives=list(Path('archives').glob('*.zip'))
+          assert 1<=len(archives)<=30, "Batch must contain 1..30 archives"
+          total=0
+          for p in archives:
+              assert len(p.stem)==5 and p.stem.isdigit()
+              assert p.stat().st_size<90*1024*1024, "Source archive exceeds Git blob guard"
+              with zipfile.ZipFile(p) as z:
+                  assert z.testzip() is None, "Damaged source archive"
+              total+=p.stat().st_size
+          assert total<90*1024*1024, "Batch staging must be below 90 MiB"
+          print('VERIFIED ZIP BATCH',len(archives),'sources',total,'bytes')
+          PY
+      - name: Install GDAL for original Shapefile transformation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+      - name: Build original unsimplified geographic shards from these ZIPs
+        run: |
+          set -euo pipefail
+          python3 scripts/build_owner_cadastre_shards.py \
+             --archives archives --report data/cadastre/national_report.csv \
+             --out /tmp/kais-batch --pilot
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          root=Path('/tmp/kais-batch')
+          m=json.loads((root/'manifest.json').read_text())
+          assert not m['ready'] and m['archive_count']>=1
+          assert sum(x['count'] for x in m['files'])==m['parcel_features']
+          assert m['shard_count']==len(m['files'])
+          assert len(m['files'])<1000
+          for item in m['files']:
+              fp=root/item['name']
+              assert fp.stat().st_size==item['bytes']<90*1024*1024
+              with fp.open('rb') as inp:
+                  assert hashlib.file_digest(inp,'sha256').hexdigest()==item['sha256']
+          print('VERIFIED ORIGINAL POLYGONS',m['parcel_features'],
+                'features in',m['shard_count'],'shards')
+          PY
+      - name: Publish geometry ZIP-free under immutable GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="cadastre-orig-${GITHUB_REF_NAME}"
+          cd /tmp/kais-batch
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release already exists; refusing to overwrite batch." >&2
+              exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target main \
+             --title "Original cadastral parcels / ${GITHUB_REF_NAME}" \
+             --notes "Original owner KAIS parcels reprojected to EPSG:4326; full geometries. This is only ONE batch, NOT national coverage."
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+             ./*.geojsonl.gz ./manifest.json
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          tag='cadastre-orig-'+os.environ['GITHUB_REF_NAME']
+          repo=os.environ['GITHUB_REPOSITORY']
+          response=subprocess.run(['gh','release','view',tag,'--repo',repo,'--json','assets'],
+                                  capture_output=True,text=True,check=True)
+          assets=json.loads(response.stdout)['assets']
+          names={x['name'] for x in assets}
+          m=json.loads(Path('manifest.json').read_text())
+          missing={x['name'] for x in m['files']}-names
+          assert not missing and 'manifest.json' in names, f'Missing release assets: {missing}'
+          print('PUBLICATION VERIFIED',len(m['files']),'geometry archives;',
+                m['parcel_features'],'original cadastral parcels')
+          PY
+      - name: Remove original source ZIP staging branch after verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${GITHUB_REF_NAME}"
+          echo "Deleted temporary source ZIP staging branch ${GITHUB_REF_NAME}."
