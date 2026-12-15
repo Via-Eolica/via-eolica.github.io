@@ -52,7 +52,7 @@ jobs:
               assert all('oldident' in feature['properties'] for feature in features)
               count+=len(features)
           assert count==m['parcel_features']
-          print('PILOT PASSED:',m['archive_count'],'original source archives and',str(count),'KAIS parcels,
+          print('PILOT PASSED:',m['archive_count'],'original source archives and',str(count),'KAIS parcels,',
                 m['shard_count'],'geo-indexed compressed geometry shards')
           PY
       - name: Publish independently hosted test shards (not a national layer)
