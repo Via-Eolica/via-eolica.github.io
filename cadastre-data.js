@@ -7,7 +7,7 @@ const overlap=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
 const sha=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s);
 const bounds=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&b[0]<=b[2]&&b[1]<=b[3];
 async function load(){
- const response=await fetch(BASE+"manifest.json",{cache:"no-store"});
+ const response=await fetch(BASE+"manifest.json?v="+Date.now(),{cache:"no-store"});
  if(!response.ok)throw Error("Кадастралните данни не се зареждат (HTTP "+response.status+").");
  const m=await response.json();
  if(m.ready!==true)throw Error("Кадастърът се подготвя: "+Number(m.archive_count||0)+" от 5103 архива.");

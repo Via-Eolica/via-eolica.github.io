@@ -12,7 +12,7 @@ const rows=gunzipSync(bytes).toString('utf8').trimEnd().split('\n');
 assert.equal(rows.length,entry.count);
 let damaged=false;
 const context={console,Blob,Response,DecompressionStream,crypto:webcrypto,URL,setTimeout,
- fetch:async url=>url.endsWith('manifest.json')?new Response(JSON.stringify(index)):
+ fetch:async url=>String(url).split('?')[0].endsWith('manifest.json')?new Response(JSON.stringify(index)):
    new Response(damaged?Buffer.concat([bytes.subarray(0,bytes.length-1),Buffer.from([bytes.at(-1)^1])]):bytes)};
 context.window=context;vm.createContext(context);
 vm.runInContext(fs.readFileSync(turfPath,'utf8'),context);
