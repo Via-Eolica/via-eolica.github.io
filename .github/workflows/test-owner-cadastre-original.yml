@@ -17,12 +17,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gdal-bin
-      - name: Fetch user-owned archive from GitHub staging only (no Drive)
+      - name: Fetch all staged originals only from GitHub, never Drive
         run: |
+          git clone --depth 1 --single-branch --branch source-cadastre-original \
+            "https://github.com/${{ github.repository }}.git" /tmp/kais-source
           mkdir -p /tmp/kais-original
-          curl --retry 5 --retry-all-errors --fail -L -sS \
-            https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/source-cadastre-original/archives/99088.zip \
-            -o /tmp/kais-original/99088.zip
+          cp /tmp/kais-source/archives/*.zip /tmp/kais-original/
+          test "$(find /tmp/kais-original -name '*.zip' | wc -l)" -ge 10
           unzip -t /tmp/kais-original/99088.zip | tail -2
       - name: Convert original shapes to checked spatial parts
         run: |
@@ -37,9 +38,9 @@ jobs:
           root=Path('/tmp/kais-converted')
           m=json.loads((root/'manifest.json').read_text())
           assert m['ready'] is False
-          assert m['archive_count']==1
-          assert m['parcel_features']==3890
-          assert m['shard_count']==2
+          assert m['archive_count']>=10
+          assert m['parcel_features']>=3890
+          assert m['shard_count']>=10
           count=0
           for part in m['files']:
               with (root/part['name']).open('rb') as f:
@@ -51,7 +52,7 @@ jobs:
               assert all('oldident' in feature['properties'] for feature in features)
               count+=len(features)
           assert count==m['parcel_features']
-          print('PILOT PASSED: '+str(count)+' owner original KAIS parcels,',
+          print('PILOT PASSED:',m['archive_count'],'original source archives and',str(count),'KAIS parcels,
                 m['shard_count'],'geo-indexed compressed geometry shards')
           PY
       - name: Publish independently hosted test shards (not a national layer)
