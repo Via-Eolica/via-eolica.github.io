@@ -24,7 +24,13 @@ jobs:
           test -n "$GH_TOKEN" || { echo "Missing CADASTRE_DATA_GH_TOKEN"; exit 1; }
           test -n "$OWNER_DRIVE_SERVICE_ACCOUNT_JSON" || { echo "Missing OWNER_DRIVE_SERVICE_ACCOUNT_JSON"; exit 1; }
           test -n "$OWNER_DRIVE_FOLDER_ID" || { echo "Missing OWNER_DRIVE_FOLDER_ID"; exit 1; }
-          gh repo view "$CADASTRE_DATA_REPOSITORY" --json nameWithOwner,isPrivate --jq '.nameWithOwner'
+          if ! gh repo view "$CADASTRE_DATA_REPOSITORY" --json nameWithOwner >/dev/null 2>&1; then
+            echo "Creating the independent PUBLIC geodata repository using the dedicated token."
+            gh repo create "$CADASTRE_DATA_REPOSITORY" --public \
+              --description "Via Eolica independent original cadastral polygons (no Google Drive runtime dependency)"
+          fi
+          gh repo view "$CADASTRE_DATA_REPOSITORY" --json nameWithOwner,isPrivate \
+            --jq 'if .isPrivate then error("Data repository must be public") else .nameWithOwner end'
           echo "Source ZIPs will remain on runner only; target is a separate repository."
       - name: Install GDAL and authenticated read-only Google Drive client
         run: |
