@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-time READ-ONLY import of owner's ORIGINAL KAIS ZIPs to GitHub.
+"""One-time READ-ONLY download of owner\'s original KAIS ZIPs for local processing.
 
 Requires temporary Google service-account reader permission to the private
 Drive folder and two temporary Actions secrets, never public Drive sharing.
@@ -68,17 +68,7 @@ def main():
         raise RuntimeError(f"Drive folder inventory differs from official report: "+
                            f"{len(expected-codes)} missing / {len(codes-expected)} extra")
     print("Validated inventory:",len(found),"original source ZIPs",flush=True)
-    git("config","user.name","github-actions[bot]")
-    git("config","user.email","41898282+github-actions[bot]@users.noreply.github.com")
-    pending=[];size=0;downloaded=0
-    def push_pending():
-        nonlocal pending,size
-        if not pending:return
-        git("add","--",*[str(Path("archives")/x) for x in pending])
-        git("commit","-m",f"Transfer {len(pending)} original cadastral ZIPs from owner private archive")
-        git("push","origin","source-cadastre-original")
-        print("Committed",len(pending),"ZIPs to GitHub staging",flush=True)
-        pending=[];size=0
+    downloaded=0
     for i,name in enumerate(sorted(found),1):
         info=found[name]
         dest=root/name
@@ -113,13 +103,10 @@ def main():
                 if attempt<4:time.sleep(min(2**attempt,12))
         if last_error:raise last_error
         downloaded+=1
-        pending.append(name);size+=expected_size
-        if size>=MAX_BATCH:push_pending()
         if i%100==0:print("Checked",i,"/",len(found),"source files",flush=True)
-    push_pending()
     files={p.stem for p in root.glob("*.zip") if re.fullmatch(r"\d{5}",p.stem)}
     if files!=expected:raise RuntimeError("Not all original ZIPs are in Git staging")
-    print("TRANSFER COMPLETE:",len(files),"original ZIP archives on GitHub;",
+    print("DOWNLOAD COMPLETE:",len(files),"original ZIP archives only on runner disk;",
           downloaded,"newly downloaded, no public Drive sharing",flush=True)
 
 if __name__=="__main__":main()
