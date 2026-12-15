@@ -1,0 +1,23 @@
+name: Test cadastral PMTiles and full geometry in Chromium
+on:
+  push:
+    branches: [feature/cadastre-national-integration]
+    paths: ['scripts/test_cadastre_browser.mjs', '.github/workflows/test-cadastre-browser.yml']
+  workflow_run:
+    workflows: ['Publish Via Eolica GIS']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  browser-test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright-core@1.58.2
+      - name: Verify real browser ranges and original cadastral polygons
+        env:
+          VE_REQUIRE_COMPLETE: ${{ github.event_name == 'workflow_run' && '1' || '0' }}
+        run: node scripts/test_cadastre_browser.mjs

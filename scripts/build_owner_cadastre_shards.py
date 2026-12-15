@@ -65,18 +65,21 @@ def process_zip(source,out,index):
              "-t_srs","EPSG:4326","-lco","RS=NO",
              "-lco","COORDINATE_PRECISION=15"]
         subprocess.run(cmd,check=True)
-        writer=None;path=None;count=0;total=0;part=0;extent=None
+        writer=None;path=None;count=0;total=0;part=0;extent=None;invalid_text=0
         def close_part():
-            nonlocal writer,count,extent
+            nonlocal writer,count,extent,invalid_text
             if writer is None:return
             writer.close()
             size=path.stat().st_size
             if size>MAX_BYTES:raise ValueError("Shard too large: "+str(path))
             with path.open("rb") as f:sha=hashlib.file_digest(f,"sha256").hexdigest()
             index.append({"name":path.name,"ekatte":ekatte,"bbox":extent,
-                          "count":count,"bytes":size,"sha256":sha})
-            writer=None;count=0;extent=None
-        with geo.open(encoding="utf-8") as fin:
+                          "count":count,"bytes":size,"sha256":sha,
+                          "source_invalid_utf8_attributes":invalid_text})
+            writer=None;count=0;extent=None;invalid_text=0
+        # Some source DBF values end in a truncated UTF-8 byte sequence.
+        # Preserve their exact bytes explicitly; never guess missing letters.
+        with geo.open(encoding="utf-8",errors="surrogateescape") as fin:
             for lineno,line in enumerate(fin,1):
                 line=line.strip()
                 if not line:continue
@@ -88,18 +91,33 @@ def process_zip(source,out,index):
                 ident=props.get("cadnum")
                 if ident is None or not str(ident).strip():
                     raise ValueError(f"{source.name} feature line {lineno}: missing cadnum")
+                str(ident).encode("utf-8",errors="strict")
                 current=bbox(geom)
                 if writer is None:
                     part+=1
                     path=out/f"k_{ekatte}_{part:04d}.geojsonl.gz"
                     writer=gzip.open(path,"wt",encoding="utf-8",compresslevel=5)
                 kept={k:props[k] for k in FIELDS if k in props}
+                invalid={}
+                for key,value in kept.items():
+                    if isinstance(value,str) and any(0xDC80<=ord(c)<=0xDCFF for c in value):
+                        invalid[key]=value.encode("utf-8","surrogateescape").hex()
+                        kept[key]=None
+                        invalid_text+=1
+                if invalid:kept["source_invalid_utf8_hex"]=invalid
                 clean={"type":"Feature","properties":kept,"geometry":geom}
                 writer.write(json.dumps(clean,ensure_ascii=False,separators=(",",":"),allow_nan=False)+"\n")
                 count+=1;total+=1;extent=merged(extent,current)
                 if count>=MAX_FEATURES:close_part()
         close_part()
-        if total==0:raise ValueError(f"Empty parcel source: {source}")
+        # A genuinely empty source is still an inspected original archive.
+        # Refuse a conversion that loses active DBF records.
+        dbf=shp.with_suffix(".dbf").read_bytes()
+        expected=int.from_bytes(dbf[4:8],"little")
+        header=int.from_bytes(dbf[8:10],"little")
+        width=int.from_bytes(dbf[10:12],"little")
+        active=sum(dbf[header+i*width:header+i*width+1]!=b"*" for i in range(expected))
+        if total!=active:raise ValueError(f"{source.name}: transformed {total} of {active} source records")
         return total
 
 def main():

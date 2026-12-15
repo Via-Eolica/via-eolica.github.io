@@ -32,7 +32,9 @@ async function load(){
       !Number.isInteger(f.input_parcel_count)||f.input_parcel_count<1)throw Error("Невалиден кадастрален архив за картата.");
    names.add(f.file);tiled+=f.input_parcel_count;f.url=BASE+f.file+"?v="+f.sha256;
  }
- if(count!==m.parcel_features||tiled!==count||new Set(m.files.map(f=>f.ekatte)).size!==5103)
+ const nonempty=m.archives.filter(a=>a.parcel_features!==0);
+ const present=new Set(m.files.map(f=>f.ekatte));
+ if(count!==m.parcel_features||tiled!==count||present.size!==nonempty.length||nonempty.some(a=>!present.has(a.ekatte)))
    throw Error("Броят на имотите не съвпада с проверения национален индекс.");
  loaded=m;return m;
 }
