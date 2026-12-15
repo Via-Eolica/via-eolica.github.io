@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
@@ -151,10 +152,11 @@ def main():
     assert len(expected)==CONFIG['source_count']==5103
     run(['git','config','user.name','Via Eolica cadastral importer'])
     run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'])
+    run(['git','config','gc.auto','0'])
     run(['git','fetch','--depth=1','origin',CONFIG['data_branch']],stdout=subprocess.DEVNULL)
     run(['git','worktree','add','--detach',DATA,'FETCH_HEAD'],stdout=subprocess.DEVNULL)
     manifest=json.loads((DATA/'manifest.json').read_text())
-    seen={entry['ekatte'] for entry in manifest['files']}
+    seen={entry['ekatte'] for entry in manifest.get('archives',manifest['files'])}
     assert len(seen)==manifest['archive_count'] and seen<=expected
     validate_files(manifest)
     manifest.update({'type':'via-eolica-cadastre-v2','crs':'EPSG:4326',
@@ -187,7 +189,9 @@ def main():
                 aad=(SESSION+':'+label).encode()
                 assert envelope['session']==SESSION and envelope['batch']==label
                 key=private.decrypt(base64.b64decode(envelope['key']),padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
-                payload=json.loads(AESGCM(key).decrypt(base64.b64decode(envelope['nonce']),base64.b64decode(envelope['ciphertext']),aad))
+                clear=AESGCM(key).decrypt(base64.b64decode(envelope['nonce']),base64.b64decode(envelope['ciphertext']),aad)
+                if envelope.get('compression')=='zlib':clear=zlib.decompress(clear)
+                payload=json.loads(clear)
                 items=payload['items'];codes={item['name'][:-4] for item in items}
                 assert 1<=len(items)<=30 and len(items)==len(codes)
                 assert codes<=expected and not codes&seen, 'Duplicate or unexpected source archive'
