@@ -1,0 +1,143 @@
+name: Mirror verified cadastral Release files to browser-readable GitHub Raw
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mirror-cadastre-release-to-git-raw.yml']
+  workflow_run:
+    workflows: ['Convert owner KAIS ZIP batch to GitHub Release assets']
+    types: [completed]
+    branches: ['cadastre-batch-*']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: original-kais-raw-index-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch verified released geographic parts (never original source ZIPs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+              SOURCE_BRANCH="${{ github.event.workflow_run.head_branch }}"
+          else
+              SOURCE_BRANCH="cadastre-batch-0001"
+          fi
+          [[ "$SOURCE_BRANCH" =~ ^cadastre-batch-[0-9]{4}$ ]] || exit 1
+          TAG="cadastre-orig-$SOURCE_BRANCH"
+          echo "KAIS_TAG=$TAG" >> "$GITHUB_ENV"
+          mkdir -p /tmp/kais-released
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+             --pattern '*.geojsonl.gz' --pattern 'manifest.json' \
+             --dir /tmp/kais-released
+      - name: Validate data integrity and build public cumulative index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" \
+               dataset-cadastre-original >/dev/null; then
+              git clone --depth 1 --single-branch --branch dataset-cadastre-original \
+                 "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/kais-raw
+          else
+              mkdir -p /tmp/kais-raw
+              git -C /tmp/kais-raw init -b dataset-cadastre-original
+              git -C /tmp/kais-raw remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          fi
+          mkdir -p /tmp/kais-raw/parts
+          python3 - <<'PY'
+          from pathlib import Path
+          import csv,hashlib,json,os,shutil
+          released=Path('/tmp/kais-released')
+          out=Path('/tmp/kais-raw')
+          incoming=json.loads((released/'manifest.json').read_text())
+          if incoming.get('schema')!='via-eolica-owner-cadastre-v1' or incoming.get('ready') is not False:
+              raise SystemExit('Not a verified partial original-source batch')
+          if incoming.get('shard_count')!=len(incoming.get('files',[])):
+              raise SystemExit('Invalid source batch manifest')
+          batch_codes={x['ekatte'] for x in incoming['files']}
+          if len(batch_codes)!=incoming['archive_count']:
+              raise SystemExit('Mismatched or missing source archive territory')
+          for item in incoming['files']:
+              f=released/item['name']
+              if not f.is_file() or f.stat().st_size!=item['bytes']:
+                  raise SystemExit('Missing or truncated geographic shard '+item['name'])
+              with f.open('rb') as inp:
+                  if hashlib.file_digest(inp,'sha256').hexdigest()!=item['sha256']:
+                      raise SystemExit('SHA mismatch for geographic shard '+item['name'])
+          catalog=Path('data/cadastre/national_report.csv')
+          with catalog.open(encoding='utf-8-sig',newline='') as inp:
+              expected={line['ekatte'] for line in csv.DictReader(inp)}
+          if len(expected)!=5103 or not batch_codes.issubset(expected):
+              raise SystemExit('Unexpected cadastral source code')
+          dest=out/'manifest.json'
+          m=json.loads(dest.read_text()) if dest.exists() else {
+              'schema':'via-eolica-owner-cadastre-parts-v1',
+              'ready':False,'source':'Owner original KAIS Shapefile polygons, unsimplified',
+              'archive_count':0,'expected_archives':5103,
+              'parcel_features':0,'shard_count':0,'batches':[],'files':[]}
+          if m['schema']!='via-eolica-owner-cadastre-parts-v1':
+              raise SystemExit('Unrecognized national data index')
+          tag=os.environ['KAIS_TAG']
+          existing_codes={f['ekatte'] for f in m['files']}
+          if tag in m['batches']:
+              raise SystemExit('This released batch has already been indexed: '+tag)
+          if batch_codes & existing_codes:
+              raise SystemExit('Overlapping territory code in existing national index')
+          for item in incoming['files']:
+              name=item['name']
+              target=out/'parts'/name
+              if target.exists():raise SystemExit('Duplicate geographic shard '+name)
+              shutil.copyfile(released/name,target)
+              m['files'].append(dict(item,path='parts/'+name,release_tag=tag))
+          m['batches'].append(tag)
+          observed={x['ekatte'] for x in m['files']}
+          m['archive_count']=len(observed)
+          m['shard_count']=len(m['files'])
+          m['parcel_features']=sum(x['count'] for x in m['files'])
+          m['ready']=(observed==expected)
+          assert m['archive_count']<=5103
+          assert m['shard_count']==len(m['files'])
+          dest.write_text(json.dumps(m,ensure_ascii=False,separators=(',',':'))+'\n')
+          print('VERIFIED INDEX',m['archive_count'],'of 5103 localities;',
+                m['parcel_features'],'original source parcels;',
+                m['shard_count'],'spatial files; complete:',m['ready'])
+          PY
+      - name: Publish only browser-readable gzip original geometry and index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd /tmp/kais-raw
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config core.compression 0
+          git add -- parts/ manifest.json
+          git commit -m "Index verified original cadastral polygons: $KAIS_TAG"
+          git push -u origin dataset-cadastre-original
+      - name: Verify published original cadastral source index CORS from GitHub Raw
+        run: |
+          set -euo pipefail
+          BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/dataset-cadastre-original"
+          curl --retry 8 --retry-all-errors --retry-delay 4 --fail -L -sS \
+             -H 'Origin: https://via-eolica.github.io' -D /tmp/kais-headers \
+             "$BASE/manifest.json" -o /tmp/kais-online.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected=json.loads(Path('/tmp/kais-raw/manifest.json').read_text())
+          online=json.loads(Path('/tmp/kais-online.json').read_text())
+          assert expected==online and online['archive_count']>=1
+          headers=Path('/tmp/kais-headers').read_text('latin1').lower()
+          assert 'access-control-allow-origin: *' in headers
+          print('PASS: Google-Drive-free cumulative original cadastral index served with CORS')
+          PY
