@@ -1,0 +1,129 @@
+name: Publish original owner KAIS cadastral shards (Drive-independent)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: original-owner-cadastre-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Acquire complete source archives exclusively from GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone --depth 1 --single-branch --branch source-cadastre-original \
+            "https://github.com/${{ github.repository }}.git" /tmp/original-kais
+          test -d /tmp/original-kais/archives
+          python3 - <<'PY'
+          import csv,re
+          from pathlib import Path
+          with Path('data/cadastre/national_report.csv').open(encoding='utf-8-sig',newline='') as f:
+              rows=list(csv.DictReader(f))
+          names={r['ekatte'] for r in rows}
+          found={p.stem for p in Path('/tmp/original-kais/archives').glob('*.zip')
+                 if re.fullmatch(r'\d{5}',p.stem)}
+          assert len(names)==len(rows)==5103
+          assert found==names, f'NOT COMPLETE: {len(names-found)} ZIPs missing, {len(found-names)} unexpected'
+          print('COMPLETE owner originals:',len(found),'source ZIPs in GitHub; no Google Drive used')
+          PY
+      - name: Install GDAL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+      - name: Build full-geometry spatial shards from the original source
+        run: |
+          set -euo pipefail
+          python3 scripts/build_owner_cadastre_shards.py \
+            --archives /tmp/original-kais/archives \
+            --report data/cadastre/national_report.csv \
+            --out /tmp/kais-published
+          python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          p=Path('/tmp/kais-published')
+          m=json.loads((p/'manifest.json').read_text())
+          assert m['schema']=='via-eolica-owner-cadastre-v1' and m['ready']
+          assert m['archive_count']==m['expected_archives']==5103
+          assert m['shard_count']==len(m['files'])>0
+          assert m['parcel_features']==sum(x['count'] for x in m['files'])
+          for x in m['files']:
+              f=p/x['name']
+              assert f.stat().st_size==x['bytes']<80*1024*1024
+              with f.open('rb') as inp:
+                  assert hashlib.file_digest(inp,'sha256').hexdigest()==x['sha256']
+          print('FULL NATIONAL DATA VERIFIED:',m['parcel_features'],
+                'parcels in',m['shard_count'],'shards')
+          PY
+      - name: Publish independent GitHub Raw cadastral shards in small commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd /tmp/kais-published
+          git init -b dataset-cadastre-original
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config core.compression 0
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          gh auth setup-git
+          python3 - <<'PY' > /tmp/kais-publishing-batches.txt
+          import json
+          from pathlib import Path
+          m=json.loads(Path('manifest.json').read_text())
+          maxsize=48*1024*1024
+          names=[];size=0
+          for x in m['files']:
+              if names and size+x['bytes']>maxsize:
+                  print(' '.join(names)); names=[];size=0
+              names.append(x['name']);size+=x['bytes']
+          if names:print(' '.join(names))
+          PY
+          while IFS= read -r batch; do
+            git add -- $batch
+            git commit -m "Add owner-original parcel geometry shards"
+            git push -u origin dataset-cadastre-original
+          done < /tmp/kais-publishing-batches.txt
+          # Ready=true is published LAST, after every data file is pushed.
+          git add manifest.json
+          git commit -m "Publish validated, complete 5103 locality owner-original cadastral index"
+          git push origin dataset-cadastre-original
+      - name: Verify that full standalone index can be downloaded without Drive
+        run: |
+          set -euo pipefail
+          BASE="https://raw.githubusercontent.com/${{ github.repository }}/dataset-cadastre-original"
+          curl --retry 8 --retry-all-errors --retry-delay 4 --fail -L -sS \
+            "$BASE/manifest.json" -o /tmp/owner-cadastre-manifest-hosted.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          local=json.loads(Path('/tmp/kais-published/manifest.json').read_text())
+          hosted=json.loads(Path('/tmp/owner-cadastre-manifest-hosted.json').read_text())
+          assert hosted==local
+          assert hosted['ready'] and hosted['archive_count']==5103
+          files=hosted['files']; sample=[files[0],files[len(files)//2],files[-1]]
+          Path('/tmp/owner-cadastre-checks.txt').write_text(
+              '\n'.join(x['name'] for x in sample)+'\n')
+          print('FULL INDEPENDENT SOURCE INDEX PASSED')
+          PY
+          while IFS= read -r FILE; do
+            curl --retry 5 --retry-all-errors --fail -LsS \
+              -H 'Origin: https://via-eolica.github.io' -H 'Range: bytes=0-63' \
+              -D /tmp/owner-cadastre-headers \
+              -o /tmp/owner-cadastre-range "$BASE/$FILE"
+            python3 - <<'PY'
+          from pathlib import Path
+          h=Path('/tmp/owner-cadastre-headers').read_text('latin1').lower().replace('\r','')
+          assert 'access-control-allow-origin: *' in h
+          assert 'content-range: bytes 0-63/' in h
+          assert Path('/tmp/owner-cadastre-range').stat().st_size==64
+          print('PASS: independent cadastral shard supports CORS and range')
+          PY
+          done < /tmp/owner-cadastre-checks.txt
