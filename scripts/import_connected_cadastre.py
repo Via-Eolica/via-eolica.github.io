@@ -82,6 +82,7 @@ def publish(message):
     run(['git','-C',DATA,'push','origin','HEAD:'+CONFIG['data_branch']],stdout=subprocess.DEVNULL)
 
 def tile_files(files,label):
+    if not files:return []
     target=DATA/'tiles'/f'{label}.pmtiles'
     target.parent.mkdir(exist_ok=True)
     extent=None;count=0
@@ -91,8 +92,10 @@ def tile_files(files,label):
             for entry in files:
                 extent=merged(extent,entry['bbox']);count+=entry['count']
                 with gzip.open(DATA/entry['path'],'rb') as inp:shutil.copyfileobj(inp,out)
-        command=['tippecanoe','-q','-P','-f','-Z','8','-z','14',
+        command=['tippecanoe','-q','-P','-f','-Z','11','-z','14',
                  '--drop-densest-as-needed','--extend-zooms-if-still-dropping',
+                 '-y','cadnum','-y','oldident','-y','ekatte','-y','AREA',
+                 '-y','purptype','-y','usetype','-y','purpcode','-y','usecode',
                  '-l','cadastral_parcels','-o',target,source]
         run(command)
     if target.stat().st_size>=LIMIT:
@@ -168,43 +171,55 @@ def main():
     if not manifest['tiles']:
         manifest['tiles']=tile_files(manifest['files'],'cadastre-batches-0001-0002')
         save_manifest(manifest);publish('Retain first 20 original archives and add visual PMTiles')
-    completed=set(manifest.get('batches',[]))
+    completed=set(manifest.get('batches',[]));failed={}
     start=time.monotonic()
     while time.monotonic()-start<5*3600:
         tree=api('/git/trees/'+urllib.parse.quote(BRANCH,safe='')+'?recursive=1')['tree']
-        pending=sorted(x['path'] for x in tree if re.fullmatch(r'transfer-queue/cadastre-batch-\d{4}\.json',x['path']))
+        queue={x['path']:x['sha'] for x in tree if re.fullmatch(r'transfer-queue/cadastre-batch-\d{4}\.json',x['path'])}
+        pending=sorted(queue)
         handled=False
         for path in pending:
             label=Path(path).stem;tag='cadastre-orig-'+label
             if tag in completed:continue
-            envelope=read_public(path)
-            aad=(SESSION+':'+label).encode()
-            assert envelope['session']==SESSION and envelope['batch']==label
-            key=private.decrypt(base64.b64decode(envelope['key']),padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
-            payload=json.loads(AESGCM(key).decrypt(base64.b64decode(envelope['nonce']),base64.b64decode(envelope['ciphertext']),aad))
-            items=payload['items'];codes={item['name'][:-4] for item in items}
-            assert 1<=len(items)<=30 and len(items)==len(codes)
-            assert codes<=expected and not codes&seen, 'Duplicate or unexpected source archive'
-            assert sum(item['bytes'] for item in items)<90*1024*1024
-            entries=[];archive_entries=[];parcels=0
-            with tempfile.TemporaryDirectory(prefix='kais-sources-') as tmp:
-                directory=Path(tmp)
-                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                    downloaded=list(pool.map(lambda item:fetch_source(item,directory),items))
-                for source in sorted(downloaded):
-                    source_hash=digest(source)
-                    number=process_zip(source,DATA/'parts',entries)
-                    archive_entries.append({'ekatte':source.stem,'source_bytes':source.stat().st_size,
-                       'source_sha256':source_hash,'parcel_features':number,'batch':label,'status':'verified'})
-                    parcels+=number;source.unlink()
-            for entry in entries:
-                entry['path']='parts/'+entry['name'];entry['batch']=label
-            tiles=tile_files(entries,label)
+            if failed.get(path)==queue[path]:continue
+            try:
+                envelope=read_public(path)
+                aad=(SESSION+':'+label).encode()
+                assert envelope['session']==SESSION and envelope['batch']==label
+                key=private.decrypt(base64.b64decode(envelope['key']),padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+                payload=json.loads(AESGCM(key).decrypt(base64.b64decode(envelope['nonce']),base64.b64decode(envelope['ciphertext']),aad))
+                items=payload['items'];codes={item['name'][:-4] for item in items}
+                assert 1<=len(items)<=30 and len(items)==len(codes)
+                assert codes<=expected and not codes&seen, 'Duplicate or unexpected source archive'
+                assert sum(item['bytes'] for item in items)<90*1024*1024
+                entries=[];archive_entries=[];parcels=0
+                with tempfile.TemporaryDirectory(prefix='kais-sources-') as tmp:
+                    directory=Path(tmp)
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                        downloaded=list(pool.map(lambda item:fetch_source(item,directory),items))
+                    for source in sorted(downloaded):
+                        source_hash=digest(source)
+                        number=process_zip(source,DATA/'parts',entries)
+                        archive_entries.append({'ekatte':source.stem,'source_bytes':source.stat().st_size,
+                           'source_sha256':source_hash,'parcel_features':number,'batch':label,'status':'verified'})
+                        parcels+=number;source.unlink()
+                for entry in entries:
+                    entry['path']='parts/'+entry['name'];entry['batch']=label
+                tiles=tile_files(entries,label)
+            except Exception as error:
+                failed[path]=queue[path]
+                run(["git","-C",DATA,"clean","-fd"],stdout=subprocess.DEVNULL)
+                message=type(error).__name__+": "+str(error).split("\n")[0][:160]
+                write_status("transfer-status.json",{"session":SESSION,"status":"retry-needed","batch":label,"error":message,"archives":len(seen),"retry_batches":[Path(p).stem for p in failed]})
+                print("RETRY NEEDED",label,message,flush=True)
+                continue
+            failed.pop(path,None)
             manifest['files'].extend(entries);manifest['tiles'].extend(tiles)
             manifest['archives'].extend(archive_entries);seen.update(codes)
             manifest['archive_count']=len(seen)
             manifest['parcel_features']+=parcels
             manifest['shard_count']=len(manifest['files'])
+            manifest['source_invalid_utf8_attributes']=sum(x.get('source_invalid_utf8_attributes',0) for x in manifest['files'])
             completed.add(tag);manifest['batches']=sorted(completed)
             total=sum(x['bytes'] for x in manifest['files'])+sum(x['bytes'] for x in manifest['tiles'])
             if total>=8*1024**3:raise ValueError('Derived dataset exceeds the reviewed 8 GiB guard')
@@ -213,7 +228,7 @@ def main():
             publish(f'{label}: verify {len(codes)} original archives, {parcels} parcels; total {len(seen)}/5103')
             write_status('transfer-status.json',{'session':SESSION,'status':'receiving',
               'last_batch':label,'archives':len(seen),'parcels':manifest['parcel_features'],
-              'shards':len(manifest['files']),'pmtiles':len(manifest['tiles']),'bytes':total})
+              'shards':len(manifest['files']),'pmtiles':len(manifest['tiles']),'bytes':total,'retry_batches':[Path(p).stem for p in failed]})
             print(label,len(codes),'archives;',parcels,'parcels; total',len(seen),'/5103',flush=True)
             handled=True
         if seen==expected:

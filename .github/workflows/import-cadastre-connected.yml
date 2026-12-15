@@ -1,16 +1,18 @@
 name: Import connected private Drive cadastre
 on:
   push:
-    branches: [cadastre-transfer-20261215]
+    branches: [cadastre-transfer-20261215-2]
     paths: [cadastre-session.json]
-  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: cadastre-connected-import
   cancel-in-progress: false
 jobs:
   import:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/cadastre-transfer-20261215-2' && github.repository == 'Via-Eolica/via-eolica.github.io'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
