@@ -1,0 +1,35 @@
+name: Remove obsolete same-repository cadastral ZIP staging
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-old-cadastre-staging.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm independent-data workflow has replaced old importer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/contents/.github/workflows/import-owner-cadastre-once.yml" \
+            --jq .content | base64 -d > /tmp/kais-new-flow.yml
+          grep -q 'CADASTRE_DATA_REPOSITORY: Via-Eolica/via-eolica-cadastre-data' /tmp/kais-new-flow.yml
+          ! grep -q 'git clone --single-branch --branch source-cadastre-original' /tmp/kais-new-flow.yml
+          echo "Verified: old archive-staging branch is no longer used by import workflow."
+      - name: Remove old temporary source and pilot branches from website repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for BRANCH in source-cadastre-original dataset-cadastre-owner-pilot; do
+            if gh api "repos/${{ github.repository }}/git/ref/heads/$BRANCH" --jq .ref >/dev/null 2>&1; then
+              gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH"
+              echo "Deleted obsolete web-repository branch: $BRANCH"
+            else
+              echo "Already absent: $BRANCH"
+            fi
+          done
