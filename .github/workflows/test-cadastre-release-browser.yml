@@ -1,0 +1,41 @@
+name: Verify browser access to original cadastral Release files
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/test-cadastre-release-browser.yml']
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  verify-cors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright-core@1.58.2
+      - name: Fetch original spatial shard from the actual Via Eolica site
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright-core';
+          const browser=await chromium.launch({
+            executablePath:'/usr/bin/google-chrome',
+            args:['--no-sandbox','--disable-dev-shm-usage'],headless:true});
+          const page=await browser.newPage();
+          try{
+            await page.goto('https://via-eolica.github.io/',{waitUntil:'domcontentloaded',timeout:60000});
+            const data=await page.evaluate(async()=>{
+              const base='https://github.com/Via-Eolica/via-eolica.github.io/releases/download/cadastre-orig-cadastre-batch-0001/';
+              const url=base+'k_87453_0001.geojsonl.gz';
+              const response=await fetch(url,{mode:'cors'});
+              if(!response.ok)throw Error('HTTP '+response.status);
+              const bytes=await response.arrayBuffer();
+              const text=await new Response(new Blob([bytes]).stream().pipeThrough(
+                  new DecompressionStream('gzip'))).text();
+              const line=text.trimEnd().split('\n')[0];
+              const item=JSON.parse(line);
+              if(item.type!=='Feature'||!item.properties.cadnum)throw Error('Invalid cadastral geometry');
+              return {bytes:bytes.byteLength,id:item.properties.cadnum,type:item.geometry.type};
+            });
+            console.log('PASS BROWSER CORS ORIGINAL CADASTRE',JSON.stringify(data));
+          }finally{await browser.close();}
+          JS
