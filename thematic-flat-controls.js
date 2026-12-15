@@ -76,7 +76,7 @@ function construct(root){
    if(primaryLabel&&details.contains(primaryLabel))primaryLabel.classList.add("ve-flat-duplicate");
  }
  function refresh(){
-   if(primary)cb.checked=primary.checked;
+   if(primary){cb.checked=primary.checked;cb.disabled=primary.disabled;}
    else if(choice)cb.checked=Boolean(choice.value);
    else {
      const items=getItems();cb.checked=items.length>0&&items.every(x=>x.checked);

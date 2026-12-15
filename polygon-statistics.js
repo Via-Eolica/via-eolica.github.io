@@ -81,6 +81,11 @@ function init(){
      if(physical)out.push(physical);
      else unsupported("МЗХ · Физически блокове","Оригиналните геометрии все още не са достъпни за статистика.");
    }
+   if($("veCadastreEnabled")?.checked){
+     const cadastre=window.veCadastreStatsSource?.();
+     if(cadastre)out.push(cadastre);
+     else unsupported("АГКК · Кадастър","Пълните кадастрални геометрии още не са достъпни.");
+   }
    if($("veGridPanelToggle")?.checked)
      unsupported("ЕП и ЕР мрежа","Данните се зареждат по текущ изглед; пълната геометрия не е достъпна за този анализ.");
    const topo=[...document.querySelectorAll('input[data-topo]:checked')];
@@ -94,6 +99,8 @@ function init(){
    // Only verified original geometry is used; never approximate via visual PMTiles.
    if($("vePhysicalEnabled")?.checked&&window.vePhysicalStatsReady)
      await window.vePhysicalStatsReady();
+   if($("veCadastreEnabled")?.checked&&window.veCadastreStatsReady)
+     await window.veCadastreStatsReady();
    candidates=discover();sources.replaceChildren();
    if(!candidates.length){sources.textContent="Няма включени тематични слоеве за анализ.";}
    candidates.forEach(c=>{

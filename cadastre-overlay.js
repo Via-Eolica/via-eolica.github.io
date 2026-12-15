@@ -1,98 +1,90 @@
-/* Via Eolica cadastral parcels overlay: activates only after the national
-   PMTiles manifest has been published alongside all 28 provincial archives.
-   Not currently injected into main map; incomplete data must never be shown
-   as a complete national cadastral layer. */
-(function () {
+/* Original AGKK parcels; visual tiles are loaded only for the current view. */
+(function(){
 "use strict";
-const SOURCE_PREFIX="ve-kais-", LINE_PREFIX="ve-kais-line-",
-      FILL_PREFIX="ve-kais-fill-";
-function mapInstance(){
-  try {if(typeof map!=="undefined"&&map&&map.addSource)return map;}catch(_){}
-  return window.map&&window.map.addSource?window.map:null;
-}
-async function initialize(){
- const m=mapInstance();
- if(!m){setTimeout(initialize,300);return;}
- const base=(window.VIA_EOLICA_CADASTRE_BASE_URL||"data/cadastre/").replace(/\/?$/,"/");
- let manifest;
- try {
-   const response=await fetch(new URL("manifest.json",new URL(base,document.baseURI)).href);
-   if(!response.ok)return;
-   manifest=await response.json();
- }catch(_){return;}
- if(manifest.type!=="via-eolica-cadastre"||
-    manifest.catalog_count!==5103||
-    manifest.provinces?.length!==28 ||
-    manifest.provinces.some(p=>!p.file||!p.sha256||!p.input_parcel_count)) {
-   console.error("Incomplete cadastral dataset. Refusing to load.");
-   return;
+function mapRef(){try{return typeof map!=="undefined"?map:window.map;}catch(_){return window.map;}}
+function init(){
+ const m=mapRef(),panel=document.getElementById("panel"),data=window.veCadastreData;
+ if(!m||!panel||!data){setTimeout(init,300);return;}
+ if(document.getElementById("veCadastreEnabled"))return;
+ const old=document.getElementById("cadPanel");if(old)old.remove();
+ const root=document.createElement("section");root.id="cadPanel";root.className="psec";
+ root.innerHTML='<details open><summary>КАДАСТЪР · АГКК</summary><label><input type="checkbox" id="veCadastreEnabled" disabled> Поземлени имоти</label>'+
+  '<div class="flnote">Граници и кадастрални идентификатори. Приближи картата, за да видиш имотите.</div>'+
+  '<label>Непрозрачност <input id="veCadastreOpacity" type="range" min="10" max="100" value="90"></label>'+
+  '<div id="veCadastreStatus" role="status" aria-live="polite">Проверка на кадастралните данни…</div>'+
+  '<button type="button" id="veCadastreRetry" hidden>Провери отново</button>'+
+  '<a href="https://kais.cadastre.bg/bg/OpenData" target="_blank" rel="noopener">Източник: АГКК · Отворени данни</a></details>';
+ panel.append(root);
+ const cb=document.getElementById("veCadastreEnabled"),status=document.getElementById("veCadastreStatus"),
+       opacity=document.getElementById("veCadastreOpacity"),retry=document.getElementById("veCadastreRetry");
+ let manifest=null,protocol=null,active=new Set(),loadFailure=false;
+ function note(){
+   if(!cb.checked){status.textContent="Кадастралните данни са готови.";return;}
+   if(loadFailure)return;
+   if(m.getZoom()<11){status.textContent="Приближи картата за границите на имотите.";return;}
+   const waiting=[...active].some(i=>m.getSource("ve-kais-"+i)&&!m.isSourceLoaded("ve-kais-"+i));
+   status.textContent=waiting?"Зареждане на кадастралните имоти…":active.size?"Кадастралните имоти са заредени.":"В този изглед няма кадастрални имоти.";
  }
- if(document.getElementById("veCadastrePanel"))return;
- const control=document.createElement("section");control.id="veCadastrePanel";
- control.style.cssText="font:13px system-ui,sans-serif;position:fixed;right:12px;top:270px;z-index:9998;background:#fffc;border:1px solid #b6a8a2;padding:10px;border-radius:8px;max-width:320px;box-shadow:0 2px 9px #0002";
- const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:7px;cursor:pointer";
- const checkbox=document.createElement("input");checkbox.type="checkbox";
- const title=document.createElement("strong");title.textContent="Кадастър · поземлени имоти";
- label.append(checkbox,title);
- const caption=document.createElement("div");caption.style.cssText="font-size:11px;color:#666;margin:5px 0";
- caption.textContent="28 областни PMTiles архива · показва границите при приближаване.";
- const status=document.createElement("div");status.setAttribute("role","status");status.style.cssText="font-size:11px;color:#444;margin-top:5px";
- control.append(label,caption,status);document.body.append(control);
- let protocol,configured=false;
- const popupFields=["cadnum","oldident","ekatte","AREA","purptype","usetype"];
- function showPopup(e){
-   if(!e.features?.length)return;
-   const f=e.features[0],div=document.createElement("div");
-   const h=document.createElement("strong");h.textContent="Поземлен имот";div.append(h);
-   for(const key of popupFields){
-     const value=f.properties?.[key];if(value===undefined||value===null||value==="")continue;
-     const item=document.createElement("div");item.textContent=key+": "+String(value);div.append(item);
+ function popup(e){
+   const feature=e.features?.[0];if(!feature)return;
+   const div=document.createElement("div"),heading=document.createElement("strong");
+   heading.textContent="Поземлен имот";div.append(heading);
+   for(const [key,title] of [["cadnum","Идентификатор"],["oldident","Стар идентификатор"],["ekatte","ЕКАТТЕ"],["AREA","Площ по източника (m²)"],["purptype","Предназначение"],["usetype","Начин на ползване"]]){
+     const value=feature.properties?.[key];if(value===undefined||value===null||value==="")continue;
+     const row=document.createElement("div");row.textContent=title+": "+String(value);div.append(row);
    }
-   new maplibregl.Popup({maxWidth:"330px"}).setLngLat(e.lngLat).setDOMContent(div).addTo(m);
+   new maplibregl.Popup({maxWidth:"340px"}).setLngLat(e.lngLat).setDOMContent(div).addTo(m);
  }
- function attach(){
-   if(!window.pmtiles)throw Error("Липсва PMTiles библиотеката.");
-   if(!protocol){protocol=new window.pmtiles.Protocol();
-      maplibregl.addProtocol("kais",protocol.tile);}
-   for(let i=0;i<manifest.provinces.length;i++){
-     const p=manifest.provinces[i], id=SOURCE_PREFIX+i,
-       line=LINE_PREFIX+i,fill=FILL_PREFIX+i;
-     const url=new URL(p.file,new URL(base,document.baseURI)).href;
-     if(!m.getSource(id)){
-       protocol.add(new window.pmtiles.PMTiles(url));
-       m.addSource(id,{type:"vector",url:"kais://"+url,
-         attribution:"Кадастрални данни от предоставения архив"});
-     }
-     if(!m.getLayer(fill)){
-       m.addLayer({id:fill,type:"fill",source:id,"source-layer":"cadastral_parcels",
-         minzoom:11,paint:{"fill-color":"#E3A06B","fill-opacity":0.035}});
-       m.on("click",fill,showPopup);
-     }
-     if(!m.getLayer(line)){
-       m.addLayer({id:line,type:"line",source:id,"source-layer":"cadastral_parcels",
-         minzoom:11,paint:{"line-color":"#944E32","line-width":["interpolate",["linear"],["zoom"],11,0.2,15,0.9],"line-opacity":0.85}});
-     }
-     m.setLayoutProperty(line,"visibility","visible");
-     m.setLayoutProperty(fill,"visibility","visible");
-   }
-   configured=true;
+ function remove(i){
+   m.off("click","ve-kais-"+i+"-fill",popup);
+   for(const suffix of ["-line","-fill"]){const id="ve-kais-"+i+suffix;if(m.getLayer(id))m.removeLayer(id);}
+   if(m.getSource("ve-kais-"+i))m.removeSource("ve-kais-"+i);
+   active.delete(i);
  }
- checkbox.addEventListener("change",()=>{
-   if(!checkbox.checked){
-     for(let i=0;i<28;i++)for(const id of [LINE_PREFIX+i,FILL_PREFIX+i])
-       if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
-     status.textContent="Слоят е скрит.";return;
-   }
-   try{attach();status.textContent="Активен. Приближи до 11+ за кадастралните имоти.";}
-   catch(e){checkbox.checked=false;status.textContent="Грешка: "+e.message;console.error(e);}
- });
- m.on("style.load",()=>{if(configured&&checkbox.checked)try{attach();}catch(e){status.textContent=e.message;}});
+ function sync(){
+   if(!manifest||!m.getStyle()?.layers)return;
+   const b=m.getBounds(),box=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
+   const wanted=new Set();
+   if(cb.checked&&m.getZoom()>=11)manifest.tiles.forEach((f,i)=>{if(data.overlap(box,f.bbox))wanted.add(i);});
+   for(const i of [...active])if(!wanted.has(i))remove(i);
+   try{
+     if(wanted.size&&!protocol){
+       if(!window.pmtiles)throw Error("Картата още зарежда. Опитай отново.");
+       protocol=window.veSharedPMTilesProtocol||(window.veSharedPMTilesProtocol=new pmtiles.Protocol());
+       maplibregl.addProtocol("pmtiles",protocol.tile);
+     }
+     for(const i of wanted){
+       const id="ve-kais-"+i,f=manifest.tiles[i];
+       if(!m.getSource(id)){
+         protocol.add(new pmtiles.PMTiles(f.url));
+         m.addSource(id,{type:"vector",url:"pmtiles://"+f.url,attribution:"АГКК / КАИС — Отворени данни · Via Eolica"});
+         m.addLayer({id:id+"-fill",type:"fill",source:id,"source-layer":"cadastral_parcels",minzoom:11,
+           paint:{"fill-color":"#d68b53","fill-opacity":0.05*Number(opacity.value)/100}});
+         m.addLayer({id:id+"-line",type:"line",source:id,"source-layer":"cadastral_parcels",minzoom:11,
+           paint:{"line-color":"#9a4e26","line-opacity":Number(opacity.value)/100,
+             "line-width":["interpolate",["linear"],["zoom"],11,0.3,15,1.1]}});
+         m.on("click",id+"-fill",popup);
+       }
+       active.add(i);
+     }
+     note();
+   }catch(e){status.textContent="Кадастърът не се зареди: "+e.message;retry.hidden=false;}
+ }
+ async function prepare(){
+   status.textContent="Проверка на кадастралните данни…";retry.hidden=true;loadFailure=false;
+   try{manifest=await data.manifest();cb.disabled=false;cb.dispatchEvent(new Event("change",{bubbles:true}));note();if(cb.checked)sync();}
+   catch(e){status.textContent=e.message;retry.hidden=false;}
+ }
+ cb.addEventListener("change",()=>{loadFailure=false;status.textContent="Зареждане на кадастралните имоти…";sync();});
+ opacity.oninput=()=>{for(const i of active){
+   if(m.getLayer("ve-kais-"+i+"-line"))m.setPaintProperty("ve-kais-"+i+"-line","line-opacity",Number(opacity.value)/100);
+   if(m.getLayer("ve-kais-"+i+"-fill"))m.setPaintProperty("ve-kais-"+i+"-fill","fill-opacity",0.05*Number(opacity.value)/100);
+ }};
+ retry.onclick=()=>{for(const i of [...active])remove(i);prepare();};
+ m.on("moveend",sync);m.on("idle",()=>{if(manifest){sync();note();}});
+ m.on("style.load",()=>{for(const i of active)m.off("click","ve-kais-"+i+"-fill",popup);active.clear();sync();});
+ m.on("error",e=>{if(cb.checked&&e.sourceId?.startsWith("ve-kais-")){loadFailure=true;status.textContent="Имотите не се заредиха. Провери връзката и опитай отново.";retry.hidden=false;}});
+ prepare();
 }
-function main(){
- if(window.pmtiles){initialize();return;}
- const script=document.createElement("script");script.src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js";
- script.onload=initialize;script.onerror=()=>console.error("PMTiles library unavailable");
- document.head.append(script);
-}
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",main);else main();
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
