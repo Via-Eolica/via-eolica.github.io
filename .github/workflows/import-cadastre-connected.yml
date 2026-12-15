@@ -1,0 +1,31 @@
+name: Import connected private Drive cadastre
+on:
+  push:
+    branches: [cadastre-transfer-20261215]
+    paths: [cadastre-session.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: cadastre-connected-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install original geometry and encrypted transport dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin libsqlite3-dev zlib1g-dev
+          python3 -m pip install cryptography
+          git clone https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          git -C /tmp/tippecanoe checkout a888304b19cf1ed144341a8218a9421f47248d4e
+          make -C /tmp/tippecanoe -j2
+          sudo make -C /tmp/tippecanoe install
+      - name: Receive sealed source batches, preserve original geometry, build PMTiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u scripts/import_connected_cadastre.py
+
