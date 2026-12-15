@@ -102,7 +102,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=14">'
+          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=15">'
           if tag not in s:
               assert "</head>" in s
               s=s.replace("</head>",tag+"\n</head>",1)
@@ -196,23 +196,6 @@ jobs:
             test "$(stat -c %s "$file")" -gt 10000
             node --check "$file"
           done
-      - name: Wire historical cadastral parcel viewport overlay and search
-        run: |
-          set -euo pipefail
-          node --check yurukov-cadastre-overlay.js
-          mkdir -p _site/data/cadastre
-          cp yurukov-cadastre-overlay.js _site/yurukov-cadastre-overlay.js
-          cp data/cadastre/yurukov-manifest.json _site/data/cadastre/yurukov-manifest.json
-          python3 -m json.tool _site/data/cadastre/yurukov-manifest.json >/dev/null
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8")
-          tag='<script src="yurukov-cadastre-overlay.js?v=1" defer></script>'
-          if tag not in s:
-              s=s.replace("</body>",tag+"\\n</body>",1)
-          p.write_text(s,encoding="utf-8")
-          PY
       - name: Enable polygon intersection statistics and export
         run: |
           set -euo pipefail
