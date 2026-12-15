@@ -1,0 +1,56 @@
+name: Test independent owner cadastral Shapefile conversion
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-owner-cadastre-original.yml'
+      - 'scripts/build_owner_cadastre_shards.py'
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GDAL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+      - name: Fetch user-owned archive from GitHub staging only (no Drive)
+        run: |
+          mkdir -p /tmp/kais-original
+          curl --retry 5 --retry-all-errors --fail -L -sS \
+            https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/source-cadastre-original/archives/99088.zip \
+            -o /tmp/kais-original/99088.zip
+          unzip -t /tmp/kais-original/99088.zip | tail -2
+      - name: Convert original shapes to checked spatial parts
+        run: |
+          set -euo pipefail
+          python3 scripts/build_owner_cadastre_shards.py \
+            --archives /tmp/kais-original \
+            --report data/cadastre/national_report.csv \
+            --out /tmp/kais-converted --pilot
+          python3 - <<'PY'
+          import json,hashlib,gzip
+          from pathlib import Path
+          root=Path('/tmp/kais-converted')
+          m=json.loads((root/'manifest.json').read_text())
+          assert m['ready'] is False
+          assert m['archive_count']==1
+          assert m['parcel_features']==3890
+          assert m['shard_count']==2
+          count=0
+          for part in m['files']:
+              with (root/part['name']).open('rb') as f:
+                  assert hashlib.file_digest(f,'sha256').hexdigest()==part['sha256']
+              with gzip.open(root/part['name'],'rt') as f:
+                  features=[json.loads(line) for line in f]
+              assert len(features)==part['count']
+              assert all('cadnum' in feature['properties'] for feature in features)
+              assert all('oldident' in feature['properties'] for feature in features)
+              count+=len(features)
+          assert count==m['parcel_features']
+          print('PILOT PASSED: '+str(count)+' owner original KAIS parcels,',
+                m['shard_count'],'geo-indexed compressed geometry shards')
+          PY
