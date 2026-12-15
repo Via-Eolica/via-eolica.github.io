@@ -62,8 +62,9 @@ python3 scripts/build_cadastre_pmtiles.py --archives /data/kais \
 кадастрални архиви или геометрии в основния `main`.
 
 **Отделен целеви repository:** `Via-Eolica/via-eolica-cadastre-data`
-(трябва да бъде създаден като public repository от собственика; към
-15.12.2026 не съществува). Данните ще се публикуват в неговия
+(създава се автоматично при пускане на workflow, ако временният
+`CADASTRE_DATA_GH_TOKEN` има разрешение да създава публични repository-та
+в организацията; към момента все още не съществува). Данните ще се публикуват в неговия
 `cadastre-original` клон.
 
 При еднократното прехвърляне `import-owner-cadastre-once.yml`:
@@ -97,11 +98,10 @@ python3 scripts/build_cadastre_pmtiles.py --archives /data/kais \
 `dataset-cadastre-owner-pilot` в стария repository; това **не е**
 национален кадастър.
 
-Оригиналните 10 ZIP файла са все още в предишен временен клон
-`source-cadastre-original` на стария repository. Новият import
-**не го използва**. Клоновете трябва да бъдат премахнати след
-изчистване на временните артефакти, за да се освободи историята
-от ненужните копия.
+Временните клонове `source-cadastre-original` и
+`dataset-cadastre-owner-pilot` са премахнати чрез успешен workflow
+`cleanup-old-cadastre-staging.yml` на 15.12.2026.
+Новият импорт няма зависимост от тях.
 
-**Статус:** отделното хранилище не е създадено от инструментите;
+**Статус:** отделното хранилище още не съществува;
 националните данни не са прехвърлени и кадастралният слой не е активен.
