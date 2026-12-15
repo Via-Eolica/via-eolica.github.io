@@ -1,0 +1,40 @@
+name: Validate standalone original cadastre publisher safeguards
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/publish_cadastre_data_repo.py'
+      - 'scripts/import_owner_cadastre_from_drive_once.py'
+      - 'scripts/build_owner_cadastre_shards.py'
+      - '.github/workflows/import-owner-cadastre-once.yml'
+      - '.github/workflows/test-cadastre-data-publisher.yml'
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and check no source ZIPs will enter website Git history
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/import_owner_cadastre_from_drive_once.py \
+            scripts/build_owner_cadastre_shards.py \
+            scripts/publish_cadastre_data_repo.py
+          python3 - <<'PY'
+          from pathlib import Path
+          w=Path('.github/workflows/import-owner-cadastre-once.yml').read_text()
+          s=Path('scripts/import_owner_cadastre_from_drive_once.py').read_text()
+          p=Path('scripts/publish_cadastre_data_repo.py').read_text()
+          assert 'CADASTRE_DATA_REPOSITORY: Via-Eolica/via-eolica-cadastre-data' in w
+          assert '--repository "$CADASTRE_DATA_REPOSITORY"' in w
+          assert 'gh repo view "$CADASTRE_DATA_REPOSITORY"' in w
+          assert 'git("push"' not in s
+          assert 'git("commit"' not in s
+          assert 'REFUSED: repository for geographic data must be separate' in p
+          assert 'FILE_LIMIT=90*MIB' in p and 'BATCH_LIMIT=48*MIB' in p
+          assert 'TOTAL_LIMIT=8*1024**3' in p
+          assert 'PUSH_INTERVAL_SECONDS=12' in p
+          assert 'if m.get("archive_count")!=5103' in p
+          print('PASS: independent data repository, no raw source ZIP commits, safety limits checked')
+          PY
