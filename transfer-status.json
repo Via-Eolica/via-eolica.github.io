@@ -1,1 +1,1 @@
-{"session": "via-eolica-20261215-connected-v3", "status": "receiving", "archives": 2000, "parcels": 4401994}
+{"session": "via-eolica-20261215-connected-v3", "status": "receiving", "last_batch": "cadastre-batch-0069", "archives": 2030, "parcels": 4440349, "shards": 3058, "pmtiles": 68, "bytes": 2035474913, "retry_batches": []}
