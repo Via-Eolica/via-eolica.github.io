@@ -1,0 +1,53 @@
+name: One-time transfer owner's private cadastral originals to GitHub
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: original-owner-cadastre-transfer
+  cancel-in-progress: false
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check temporary private import credentials
+        env:
+          OWNER_DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.OWNER_DRIVE_SERVICE_ACCOUNT_JSON }}
+          OWNER_DRIVE_FOLDER_ID: ${{ secrets.OWNER_DRIVE_FOLDER_ID }}
+        run: |
+          test -n "$OWNER_DRIVE_SERVICE_ACCOUNT_JSON" || {
+            echo "Missing temporary service account secret. No Drive file exposed." >&2; exit 1;
+          }
+          test -n "$OWNER_DRIVE_FOLDER_ID" || {
+            echo "Missing private folder ID secret. No Drive file exposed." >&2; exit 1;
+          }
+      - name: Install authenticated Google Drive reader
+        run: python3 -m pip install 'google-auth>=2.30,<3' 'requests>=2.31,<3'
+      - name: Clone existing standalone GitHub staging branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone --single-branch --branch source-cadastre-original --depth 1 \
+            "https://github.com/${{ github.repository }}.git" /tmp/original-kais
+      - name: Copy/validate every original KAIS ZIP to GitHub in resumable batches
+        working-directory: /tmp/original-kais
+        env:
+          OWNER_DRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.OWNER_DRIVE_SERVICE_ACCOUNT_JSON }}
+          OWNER_DRIVE_FOLDER_ID: ${{ secrets.OWNER_DRIVE_FOLDER_ID }}
+          CADASTRE_REPORT: ${{ github.workspace }}/data/cadastre/national_report.csv
+          ARCHIVES_DIR: /tmp/original-kais/archives
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/import_owner_cadastre_from_drive_once.py"
+      - name: Confirm transfer independent of Drive and start national conversion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run publish-owner-cadastre.yml --repo "${{ github.repository }}" --ref main
+          echo "Owner's archives now reside in GitHub; national conversion runs from GitHub only."
