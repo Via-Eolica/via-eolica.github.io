@@ -74,7 +74,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="physical-blocks-overlay.js?v=statslocal1" defer></script>'
+          tag='<script src="physical-blocks-overlay.js?v=cadastre-statslocal1" defer></script>'
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
@@ -169,7 +169,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="thematic-flat-controls.js?v=3" defer></script>'
+          tag='<script src="thematic-flat-controls.js?v=4" defer></script>'
           if tag not in s:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
@@ -202,13 +202,17 @@ jobs:
           node --check polygon-statistics.js
           node --check jica-water-layers.js
           node --check physical-blocks-statistics.js
+          node --check cadastre-data.js
+          node --check cadastre-overlay.js
+          node --check cadastre-statistics.js
+          cp cadastre-data.js cadastre-overlay.js cadastre-statistics.js _site/
           cp physical-blocks-statistics.js _site/physical-blocks-statistics.js
           cp polygon-statistics.js _site/polygon-statistics.js
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="physical-blocks-statistics.js?v=8" defer></script>\n<script src="polygon-statistics.js?v=10" defer></script>'
+          tag='<script src="physical-blocks-statistics.js?v=8" defer></script>\n<script src="cadastre-data.js?v=1" defer></script>\n<script src="cadastre-overlay.js?v=2" defer></script>\n<script src="cadastre-statistics.js?v=1" defer></script>\n<script src="polygon-statistics.js?v=11" defer></script>'
           if tag not in s:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")

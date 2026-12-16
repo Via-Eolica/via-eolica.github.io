@@ -140,7 +140,7 @@ function start(){
  function ensure(){
    if(!window.pmtiles)throw Error("Библиотеката PMTiles не е заредена");
    if(!protocol){
-     protocol=new window.pmtiles.Protocol();
+     protocol=window.veSharedPMTilesProtocol||(window.veSharedPMTilesProtocol=new window.pmtiles.Protocol());
      maplibregl.addProtocol("pmtiles",protocol.tile);
      protocol.add(archive||new window.pmtiles.PMTiles(ARCHIVE_URL));
    }
