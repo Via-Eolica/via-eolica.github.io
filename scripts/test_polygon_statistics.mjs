@@ -164,41 +164,51 @@ try {
 
   await page.locator('#veStatsClose').click();
   await page.evaluate(()=>{
-    for (const selector of ['#veNatBirdsToggle','#veNatHabitatsToggle',
+    for (const selector of ['#veNatBirdsToggle','#veNatHabitatsToggle','#vePhysicalEnabled',
         '#mosvPanel input[type=checkbox]','#veProtectedPanelToggle','#soilPanel input[type=checkbox]']) {
       const box=document.querySelector(selector);
       if(box?.checked)box.click();
     }
-    // This polygon intersects Natura 2000 types B and C and a priority zone near Pleven.
-    window.wxRulerSet([[24.48,43.235],[24.81,43.235],[24.81,43.42],[24.48,43.42]]);
+    window.wxRulerSet([]);
   });
   await page.locator('#vePolygonStatsButton').click();
-  for(const id of ['natura','mosv','protected','soil']){
+  if(await page.locator('#veStatsBoundary').inputValue()!=='natura')
+    throw Error('Expected Natura 2000 boundary when no polygon is drawn');
+  if(await page.locator('#veStatsGenerate').isEnabled())
+    throw Error('Analysis should wait for a Natura 2000 site selection');
+  for(const id of ['mosv','protected','soil','physical']){
     const box=page.locator('#veStatsSources input[value="'+id+'"]');
     if(!await box.isEnabled()||await box.isChecked())
       throw Error('Hidden layer should be available and unchecked: '+id);
   }
-  await page.locator('#veStatsSources input[value="physical"]').uncheck();
-  await page.locator('#veStatsSources input[value="natura"]').check();
   await page.locator('#veStatsSources input[value="mosv"]').check();
-  const scope=page.locator('#veStatsNaturaScope');
-  const zoneRows=async type=>{
-    await scope.selectOption(type);
-    await page.locator('#veStatsGenerate').click();
-    await page.waitForFunction(()=>/^(Готово:|Анализът не успя:)/.test(
-      document.querySelector('#veStatsStatus')?.textContent||''));
-    return page.locator('#veStatsResults tbody tr').evaluateAll(rows=>
-      rows.map(row=>[...row.cells].map(cell=>cell.textContent)));
-  };
-  const matches=(rows,layer,zone)=>rows.filter(([name,,value])=>name===layer&&value.includes(zone)).length;
-  const birds=await zoneRows('birds');
-  if(matches(birds,'Натура 2000','BG0000240')!==1||matches(birds,'Натура 2000','BG0000181')||
-     matches(birds,'Приоритетни зони за вятърна енергия','Зона 9-0MW')!==1)
-    throw Error('Unexpected bird and wind priority zone intersections: '+JSON.stringify(birds));
-  const habitats=await zoneRows('habitats');
-  if(matches(habitats,'Натура 2000','BG0000240')!==1||matches(habitats,'Натура 2000','BG0000181')!==1)
-    throw Error('Unexpected habitat zone intersections: '+JSON.stringify(habitats));
-  console.log('PASS: Hidden Natura 2000 and wind priority layers with real intersections and Natura type filters.');
+  await page.locator('#veStatsSources input[value="protected"]').check();
+  await page.locator('#veStatsSources .ve-stats-source-row:has(input[value="protected"]) select').selectOption('n');
+  const search=page.locator('#veStatsZoneSearch'),sites=page.locator('#veStatsNaturaZone');
+  await search.fill('витоша');
+  if(!await sites.locator('option[value="BG0000113"]').count())
+    throw Error('Searching by Natura 2000 name did not find Vitosha');
+  await search.fill('BG0000113');
+  if(await sites.locator('option').count()!==2)
+    throw Error('Searching by Natura 2000 code should return the matching site');
+  await sites.selectOption('BG0000113');
+  const expectedArea=await page.evaluate(async ()=>{
+    const data=await fetch(window.wxNatUrl||'natura.json').then(response=>response.json());
+    const site=data.features.find(feature=>feature.properties.c==='BG0000113');
+    if(site?.geometry.type!=='MultiPolygon')throw Error('Missing Natura 2000 multipart reference site');
+    return window.turf.area(site).toLocaleString('bg-BG',{maximumFractionDigits:2});
+  });
+  await page.locator('#veStatsGenerate').click();
+  await page.waitForFunction(()=>/^(Готово:|Анализът не успя:)/.test(
+    document.querySelector('#veStatsStatus')?.textContent||''));
+  const resultHeading=await page.locator('#veStatsResults > p').first().textContent();
+  if(!resultHeading.includes('Витоша (BG0000113)')||!resultHeading.includes(expectedArea))
+    throw Error('Wrong geographic boundary for the selected Natura 2000 site: '+resultHeading);
+  const zoneRows=await page.locator('#veStatsResults tbody tr').evaluateAll(rows=>rows.map(row=>row.textContent));
+  if(!zoneRows.some(row=>row.includes('Приоритетни зони за вятърна енергия')&&row.includes('Зона 18-90MW'))||
+     !zoneRows.some(row=>row.includes('Защитени територии')&&row.includes('Бистришко бранище')))
+    throw Error('Missing real priority or protected-area intersections for Vitosha: '+JSON.stringify(zoneRows));
+  console.log('PASS: Select a real multipart Natura 2000 site and intersect its full boundary with other layers without drawing.');
 
   if (browserErrors.some(x=>/physical-blocks-statistics|polygon-statistics/.test(x))){
     throw Error('GIS client script error: '+browserErrors.join(' | '));
