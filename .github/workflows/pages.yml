@@ -1,12 +1,15 @@
-name: Suspend public Via Eolica
-# Automatic publication is suspended. This manual workflow serves only HTTP 404.
-# Repository visibility must be changed separately in GitHub Settings.
-# Restore the former map publication workflow from commit
-# 337113fd6dd0b921f9dd04dc73e421967764d5be only after explicit approval to republish.
+name: Publish Via Eolica GIS
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: ['Build Bulgaria physical-blocks vector tiles']
+    types: [completed]
+    branches: [main]
 permissions:
-  contents: read
+  contents: write
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -14,27 +17,201 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Prepare an empty public site with no map or datasets
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install rasterio numpy pillow
+      - run: python3 build_map_mosv.py
+      - name: Install GDAL for JICA water overlays
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdal-bin
+      - name: Build full-resolution JICA historical water GeoJSON overlays
+        run: python3 scripts/build_jica_web.py
+      - name: Fetch and permanently retain verified physical blocks PMTiles
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p _site
+          mkdir -p _site/data
+          FILE=physical_blocks_2025.pmtiles
+          EXPECTED_OLD=3eb3b5e36249d175250be520dfb16b7dbf1ca8da91386c01f7baabe13e6a505d
+          if gh release view physical-blocks-2025-complete >/dev/null 2>&1; then
+            echo "Using newly rebuilt, complete-feature PMTiles from versioned release"
+            mkdir -p /tmp/physical-complete
+            gh release download physical-blocks-2025-complete \
+              --pattern physical_blocks_2025_complete.pmtiles \
+              --pattern PMTILES_SHA256SUM.txt \
+              --dir /tmp/physical-complete --clobber
+            (cd /tmp/physical-complete && sha256sum --check PMTILES_SHA256SUM.txt)
+            mv /tmp/physical-complete/physical_blocks_2025_complete.pmtiles "_site/data/$FILE"
+            echo "Full-feature archive verified."
+          else
+            echo "Complete-feature version not yet built; keeping original archive."
+            if gh release view physical-blocks-2025 >/dev/null 2>&1; then
+              gh release download physical-blocks-2025 --pattern "$FILE" --dir _site/data --clobber
+            else
+              curl --fail --location --retry 4 --retry-delay 4 \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/16673846012/zip" \
+                -o /tmp/physical-blocks-2025-artifact.zip
+              unzip -p /tmp/physical-blocks-2025-artifact.zip "$FILE" > "_site/data/$FILE"
+              gh release create physical-blocks-2025 "_site/data/$FILE" \
+                --title "Physical blocks of Bulgaria — 2025 (PMTiles)" \
+                --notes "Historical MZH 2025 physical blocks. Previous version."
+            fi
+            echo "$EXPECTED_OLD  _site/data/$FILE" | sha256sum --check
+            test "$(stat -c %s _site/data/$FILE)" -eq 637656916
+          fi
+          echo "Verified hosted PMTiles: $(du -h _site/data/$FILE)"
+      - name: Connect physical blocks layer to the main map
+        run: |
+          set -euo pipefail
+          cp physical-blocks-overlay.js _site/physical-blocks-overlay.js
           python3 - <<'PY'
           from pathlib import Path
-          site = Path("_site")
-          (site / "404.html").write_text(
-              '<!doctype html><html lang="bg"><meta charset="utf-8">'
-              '<meta name="robots" content="noindex,nofollow,noarchive">'
-              '<meta name="viewport" content="width=device-width,initial-scale=1">'
-              '<title>Страницата не е достъпна</title>'
-              '<h1>Страницата не е достъпна</h1></html>',
-              encoding="utf-8",
-          )
-          (site / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
-          assert {p.name for p in site.iterdir()} == {"404.html", "robots.txt"}
-          assert not (site / "index.html").exists()
-          print("Verified: public artifact contains only 404.html and robots.txt.")
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="physical-blocks-overlay.js?v=statslocal1" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Add independent topographic WMS overlays above orthophoto
+        run: |
+          set -euo pipefail
+          cp topographic-overlays.js _site/topographic-overlays.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="topographic-overlays.js" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Apply unified left-menu legend styling
+        run: |
+          set -euo pipefail
+          cp unified-layer-legend.css _site/unified-layer-legend.css
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<link rel="stylesheet" href="unified-layer-legend.css?v=15">'
+          if tag not in s:
+              assert "</head>" in s
+              s=s.replace("</head>",tag+"\n</head>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Apply thematic menu and map layer order
+        run: |
+          set -euo pipefail
+          cp thematic-layer-order.js _site/thematic-layer-order.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="thematic-layer-order.js?v=3" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Expose existing network and protected-area layers as checkboxes
+        run: |
+          set -euo pipefail
+          cp native-layer-controls.js _site/native-layer-controls.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="native-layer-controls.js?v=1" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Expose top-right Tools menu and polygon measurement
+        run: |
+          set -euo pipefail
+          cp top-right-tools.js area-measure.js _site/
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          s=s.replace("</body>",'<script src="top-right-tools.js?v=5" defer></script>\n<script src="area-measure.js?v=3" defer></script>\n</body>',1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Put information and sources link inside bottom-right info
+        run: |
+          set -euo pipefail
+          cp attribution-info-link.js _site/attribution-info-link.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="attribution-info-link.js?v=1" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Show flat thematic layer controls
+        run: |
+          set -euo pipefail
+          cp thematic-flat-controls.js _site/thematic-flat-controls.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="thematic-flat-controls.js?v=3" defer></script>'
+          if tag not in s:
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Install checked original-geometry availability manifest
+        run: |
+          set -euo pipefail
+          mkdir -p _site/data
+          cp data/physical-original-manifest.json _site/data/physical-original-manifest.json
+          python3 -m json.tool _site/data/physical-original-manifest.json >/dev/null
+      - name: Vendor pinned GIS libraries for runtime independence
+        run: |
+          set -euo pipefail
+          mkdir -p _site/vendor
+          curl --fail --location --retry 4 --retry-delay 3 \
+            'https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js' -o _site/vendor/turf.min.js
+          curl --fail --location --retry 4 --retry-delay 3 \
+            'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js' -o _site/vendor/xlsx.full.min.js
+          curl --fail --location --retry 4 --retry-delay 3 \
+            'https://unpkg.com/flatgeobuf@4.3.3/dist/flatgeobuf-geojson.min.js' -o _site/vendor/flatgeobuf-geojson.min.js
+          curl --fail --location --retry 4 --retry-delay 3 \
+            'https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js' -o _site/vendor/pmtiles.js
+          for file in _site/vendor/*.js; do
+            test "$(stat -c %s "$file")" -gt 10000
+            node --check "$file"
+          done
+      - name: Enable polygon intersection statistics and export
+        run: |
+          set -euo pipefail
+          node --check polygon-statistics.js
+          node --check jica-water-layers.js
+          node --check physical-blocks-statistics.js
+          cp physical-blocks-statistics.js _site/physical-blocks-statistics.js
+          cp polygon-statistics.js _site/polygon-statistics.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="physical-blocks-statistics.js?v=8" defer></script>\n<script src="polygon-statistics.js?v=10" defer></script>'
+          if tag not in s:
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
           PY
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -42,40 +219,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
-    outputs:
-      page_url: ${{ steps.deployment.outputs.page_url }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
-  verify:
-    needs: deploy
-    if: always() && needs.deploy.result == 'success'
-    runs-on: ubuntu-latest
-    env:
-      SITE_URL: ${{ needs.deploy.outputs.page_url }}
-    steps:
-      - name: Verify the public map and its former assets return HTTP 404
-        run: |
-          set -euo pipefail
-          SITE_BASE=$(python3 -c 'import os; print(os.environ["SITE_URL"].rstrip("/"))')
-          test -n "$SITE_BASE"
-          for attempt in $(seq 1 12); do
-            ROOT_STATUS=$(curl --silent --show-error --location --max-time 25 \
-              --output /dev/null --write-out '%{http_code}' \
-              "$SITE_BASE/?privacy=$GITHUB_SHA") || ROOT_STATUS=network-error
-            if [ "$ROOT_STATUS" = 404 ]; then break; fi
-            echo "Waiting for empty-site deployment: HTTP $ROOT_STATUS"
-            sleep 10
-          done
-          test "$ROOT_STATUS" = 404
-          for relative in "" "index.html" "polygon-statistics.js" "data/physical_blocks_2025.pmtiles"; do
-            STATUS=$(curl --silent --show-error --location --max-time 25 \
-              --output /dev/null --write-out '%{http_code}' \
-              "$SITE_BASE/$relative?privacy=$GITHUB_SHA")
-            echo "Public path /$relative : HTTP $STATUS"
-            test "$STATUS" = 404
-          done
-          echo "Verified: public map and checked data paths are unavailable." >> "$GITHUB_STEP_SUMMARY"
