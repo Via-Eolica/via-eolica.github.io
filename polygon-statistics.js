@@ -3,6 +3,11 @@
    Physical blocks use indexed original FlatGeobuf; WMS remains unsupported. */
 (function(){
 "use strict";
+const NATURA_SCOPES={
+ all:{label:"Всички типове зони",types:["A","B","C"]},
+ birds:{label:"Зони за птиците",types:["A","C"]},
+ habitats:{label:"Зони за местообитанията",types:["B","C"]}
+};
 function init(){
  const measureWrap=document.getElementById("veAreaWrap"),ruler=window.wxRulerGet;
  if(!measureWrap||typeof ruler!=="function"){setTimeout(init,350);return;}
@@ -20,7 +25,7 @@ function init(){
  const overlay=document.createElement("div");overlay.id="veStatsOverlay";overlay.hidden=true;
  overlay.innerHTML='<section id="veStatsDialog" role="dialog" aria-modal="true" aria-labelledby="veStatsHeading">'+
   '<header><strong id="veStatsHeading">Статистика по полигон</strong><button id="veStatsClose" type="button" aria-label="Затвори">✕</button></header>'+
-  '<p>Анализ на пресичанията между начертания полигон и избраните активни слоеве.</p>'+
+  '<p>Избери слоевете, които искаш да пресечеш с очертания полигон.</p>'+
   '<div id="veStatsSources"></div>'+
   '<div class="ve-stats-actions"><button id="veStatsGenerate" type="button">Генерирай статистика</button>'+
   '<button id="veStatsCSV" type="button" disabled>Експорт CSV</button>'+
@@ -48,33 +53,48 @@ function init(){
  }
  function discover(){
    const m=mapRef(),out=[];
-   const add=(id,name,fetchData,group,filter,attribute,attributes)=>out.push({
-     id,name,fetchData,group,filter,attribute,attributes:attributes||[],available:true
-   });
+   const add=source=>out.push({available:true,...source});
    const unsupported=(name,reason)=>out.push({id:"unsupported-"+out.length,name,available:false,reason});
-   if(window.wxNatOn&&active(m,"wxnat-fill")){
-     const birds=$("veNatBirdsToggle")?.checked??true,habitats=$("veNatHabitatsToggle")?.checked??true;
-     if(birds||habitats)add("natura","Натура 2000",fromJson(window.wxNatUrl||"natura.json"),
-       p=>({A:"Птици (SPA)",B:"Местообитания (SCI/SAC)",C:"Птици и местообитания"}[p.t]||"Други"),
-       p=>(p.t==="A"&&birds)||(p.t==="B"&&habitats)||(p.t==="C"&&(birds||habitats)),
-       "t",["t","c","b","n"]);
-   }
-   if(window.wxZztOn&&active(m,"wxnat-t-fill"))
-     add("protected","Защитени територии",fromJson(window.wxZztUrl||"protected.json"),
-       p=>String(p.t||p.cat||p.type||"Защитена територия"),null,
-       "t",["t","cat","type","n","i"]);
-   if(active(m,"mosv-priority-fill")&&$("mosvPanel")?.querySelector('input[type="checkbox"]')?.checked)
-     add("mosv","Приоритетни зони за ВЕИ",fromJson("mosv-priority.geojson"),
-       p=>String(p.Text||p.name||"Приоритетна зона"),null,"Text",["Text","name"]);
-   if(active(m,"soil-bg-fill")&&$("soilPanel")?.querySelector('input[type="checkbox"]')?.checked)
-     add("soil","Почвена карта",fromJson("soil.geojson"),
-       p=>String(p.FAOSMU||p.soilGroup||p.BG_LEGENDE||"Без код"),null,
-       "FAOSMU",["FAOSMU","soilGroup","BG_LEGENDE","TEXTURE"]);
+   const birds=$("veNatBirdsToggle")?.checked??Boolean(window.wxNatOn);
+   const habitats=$("veNatHabitatsToggle")?.checked??Boolean(window.wxNatOn);
+   add({
+     id:"natura",name:"Натура 2000",fetchData:fromJson(window.wxNatUrl||"natura.json"),
+     selected:birds||habitats,naturaScope:birds===habitats?"all":birds?"birds":"habitats",
+     approximate:true,method:"GeoJSON · опростени граници",
+     defaultAttribute:"Зона",attributes:["c","b","t","n"],
+     attributeLabels:{c:"Код на зона",b:"Име на зона",t:"Тип (A/B/C)",n:"Име на латиница"},
+     group:p=>{
+       const name=p.b||p.n;
+       return name&&p.c?name+" ("+p.c+")":name||p.c||"Неуточнена зона";
+     }
+   });
+   add({
+     id:"mosv",name:"Приоритетни зони за вятърна енергия",fetchData:fromJson("mosv-priority.geojson"),
+     selected:Boolean($("mosvPanel")?.querySelector('input[type="checkbox"]')?.checked),
+     group:p=>String(p.Text||p.name||"Приоритетна зона"),attribute:"Text",attributes:["Text","name"],
+     attributeLabels:{Text:"Име на зона"}
+   });
+   add({
+     id:"protected",name:"Защитени територии",fetchData:fromJson(window.wxZztUrl||"protected.json"),
+     selected:Boolean(window.wxZztOn),approximate:true,method:"GeoJSON · опростени граници",
+     group:p=>String(p.t||p.cat||p.type||"Защитена територия"),
+     attribute:"t",attributes:["t","cat","type","n","i"]
+   });
+   add({
+     id:"soil",name:"Почвена карта",fetchData:fromJson("soil.geojson"),
+     selected:Boolean($("soilPanel")?.querySelector('input[type="checkbox"]')?.checked),
+     group:p=>String(p.FAOSMU||p.soilGroup||p.BG_LEGENDE||"Без код"),
+     attribute:"FAOSMU",attributes:["FAOSMU","soilGroup","BG_LEGENDE","TEXTURE"]
+   });
    for(const cfg of (window.veJicaStatsSources?.()||[])){
      const prefix="ve-jica-"+cfg.id;
-     if(["-fill","-line","-circle"].some(s=>active(m,prefix+s)))
-       add(prefix,cfg.name,cfg.fetchData,p=>String(p.type||p.KIND||p.CLASS||cfg.name),null,
-          "",cfg.attributes?.length?cfg.attributes:["type","KIND","CLASS","NAME","CODE"]);
+     if(["-fill","-line","-circle"].some(s=>active(m,prefix+s))){
+       add({
+         id:prefix,name:cfg.name,fetchData:cfg.fetchData,
+         group:p=>String(p.type||p.KIND||p.CLASS||cfg.name),
+         attributes:cfg.attributes?.length?cfg.attributes:["type","KIND","CLASS","NAME","CODE"]
+       });
+     }
    }
    if($("vePhysicalEnabled")?.checked){
      const physical=window.vePhysicalStatsSource?.();
@@ -95,22 +115,30 @@ function init(){
    if($("vePhysicalEnabled")?.checked&&window.vePhysicalStatsReady)
      await window.vePhysicalStatsReady();
    candidates=discover();sources.replaceChildren();
-   if(!candidates.length){sources.textContent="Няма включени тематични слоеве за анализ.";}
    candidates.forEach(c=>{
      const label=document.createElement("label");label.className="ve-stats-source";
      const checkbox=document.createElement("input");checkbox.type="checkbox";
-     checkbox.value=c.id;checkbox.checked=!!c.available;checkbox.disabled=!c.available;
+     checkbox.value=c.id;checkbox.checked=c.available&&c.selected!==false;checkbox.disabled=!c.available;
      const span=document.createElement("span");span.textContent=c.name+(c.approximate?" — приблизително":c.available?"":" — няма достъпен източник");
      label.append(checkbox,span);
      const row=document.createElement("div");row.className="ve-stats-source-row";row.append(label);
+     if(c.naturaScope){
+       row.classList.add("ve-stats-source-row-natura");
+       const scope=document.createElement("select");scope.className="ve-stats-attribute";
+       scope.id="veStatsNaturaScope";scope.setAttribute("aria-label","Типове зони от Натура 2000");
+       for(const [key,option] of Object.entries(NATURA_SCOPES))
+         scope.add(new Option(option.label,key));
+       scope.value=c.naturaScope;
+       scope.addEventListener("change",()=>{c.naturaScope=scope.value;});
+       row.append(scope);
+     }
      if(c.available&&c.attributes?.length){
        const attr=document.createElement("select");attr.className="ve-stats-attribute";
        attr.setAttribute("aria-label","Групиране по атрибут за "+c.name);
        const automatic=document.createElement("option");automatic.value="";
-       automatic.textContent="Категория (авто)";attr.append(automatic);
+       automatic.textContent=c.defaultAttribute?"Зона (име и код)":"Категория (авто)";attr.append(automatic);
        for(const key of c.attributes){
-         const option=document.createElement("option");option.value=key;option.textContent=key;
-         attr.append(option);
+         attr.add(new Option(c.attributeLabels?.[key]||key,key));
        }
        attr.value=c.attribute||"";
        c.attribute=attr.value;
@@ -226,20 +254,23 @@ function init(){
    for(let pos=0;pos<selected.length;pos++){
      const src=selected[pos];status.textContent="Зареждане и пресичане: "+src.name+" ("+(pos+1)+"/"+selected.length+")…";
      const aggregates=new Map(),localDetails=[];let failures=0;
+     const attribute=src.attribute||src.defaultAttribute||"Категория";
+     const method=src.method||(src.approximate?"Приблизително":"GeoJSON");
+     const naturaTypes=NATURA_SCOPES[src.naturaScope]?.types;
      const accept=(p,hit,featureId,featureLabel)=>{
        const category=src.attribute&&p[src.attribute]!=null&&String(p[src.attribute]).trim()?
          String(p[src.attribute]):String(src.group?.(p)||"Неуточнена");
        if(!aggregates.has(category))
-         aggregates.set(category,{layer:src.name,attribute:src.attribute||"Категория",
-           category,count:0,area_m2:0,length_m:0,points:0,method:src.method||(src.approximate?"Приблизително":"GeoJSON")});
+         aggregates.set(category,{layer:src.name,attribute,
+           category,count:0,area_m2:0,length_m:0,points:0,method});
        const row=aggregates.get(category);
        row.count++;row.area_m2+=hit.area;row.length_m+=hit.length;row.points+=hit.points;
-       localDetails.push({layer:src.name,attribute:src.attribute||"Категория",category,
+       localDetails.push({layer:src.name,attribute,category,
          feature_id:featureId,feature_name:featureLabel||"",
          intersection_m2:hit.area,intersection_dka:hit.area/1000,intersection_ha:hit.area/10000,
          intersection_length_m:hit.length,points_inside:hit.points,
          percent_of_polygon_area:hit.area/totalArea*100,
-         method:src.method||(src.approximate?"Приблизително":"GeoJSON")});
+         method});
      };
      if(src.processPolygon){
        try{
@@ -257,7 +288,7 @@ function init(){
        for(let i=0;i<geo.features.length;i++){
          const f=geo.features[i],g=f?.geometry;
          if(i%500===0)await tick();
-         if(!g||src.filter&&!src.filter(f.properties||{}))continue;
+         if(!g||(naturaTypes&&!naturaTypes.includes(f.properties?.t)))continue;
          if(!overlaps(limits,bbox(g)))continue;
          let hit;
          try{hit=intersect(f,polygon,t);}catch(e){failures++;continue;}
@@ -268,9 +299,8 @@ function init(){
      completedSources++;details.push(...localDetails);
      summary.push(...aggregates.values());
      if(failures)warnings.push(src.name+": "+failures+" геометрии не можаха да се обработят.");
-     if(!aggregates.size)summary.push({layer:src.name,attribute:src.attribute||"Категория",
-       category:"Няма пресичане",count:0,area_m2:0,length_m:0,points:0,
-       method:src.method||(src.approximate?"Приблизително":"GeoJSON")});
+     if(!aggregates.size)summary.push({layer:src.name,attribute,
+       category:"Няма пресичане",count:0,area_m2:0,length_m:0,points:0,method});
    }
    if(!completedSources)throw Error("Няма успешно обработен слой: "+warnings.join(" | "));
    return {summary,details,warnings,polygon_m2:totalArea,vertices:pts.length-1,generated:new Date().toISOString()};
@@ -298,8 +328,8 @@ function init(){
    if(busy)return;
    const p=coords();if(!p){status.textContent="Нужен е полигон с поне 3 точки в режим „Площ“.";return;}
    const checked=new Set([...sources.querySelectorAll('input:checked')].map(x=>x.value));
-   const chosen=candidates.filter(c=>c.available&&checked.has(c.id));
-   if(!chosen.length){status.textContent="Избери поне един поддържан активен слой.";return;}
+   const chosen=candidates.filter(c=>c.available&&checked.has(c.id)).map(c=>({...c}));
+   if(!chosen.length){status.textContent="Избери поне един слой за анализ.";return;}
    busy=true;report=null;$("veStatsGenerate").disabled=true;
    $("veStatsCSV").disabled=$("veStatsXLSX").disabled=true;results.replaceChildren();
    try{

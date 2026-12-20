@@ -161,6 +161,45 @@ try {
   if(!csv.suggestedFilename().endsWith('.csv'))
     throw Error('CSV export filename invalid: '+csv.suggestedFilename());
   console.log('PASS: CSV export:',csv.suggestedFilename());
+
+  await page.locator('#veStatsClose').click();
+  await page.evaluate(()=>{
+    for (const selector of ['#veNatBirdsToggle','#veNatHabitatsToggle',
+        '#mosvPanel input[type=checkbox]','#veProtectedPanelToggle','#soilPanel input[type=checkbox]']) {
+      const box=document.querySelector(selector);
+      if(box?.checked)box.click();
+    }
+    // This polygon intersects Natura 2000 types B and C and a priority zone near Pleven.
+    window.wxRulerSet([[24.48,43.235],[24.81,43.235],[24.81,43.42],[24.48,43.42]]);
+  });
+  await page.locator('#vePolygonStatsButton').click();
+  for(const id of ['natura','mosv','protected','soil']){
+    const box=page.locator('#veStatsSources input[value="'+id+'"]');
+    if(!await box.isEnabled()||await box.isChecked())
+      throw Error('Hidden layer should be available and unchecked: '+id);
+  }
+  await page.locator('#veStatsSources input[value="physical"]').uncheck();
+  await page.locator('#veStatsSources input[value="natura"]').check();
+  await page.locator('#veStatsSources input[value="mosv"]').check();
+  const scope=page.locator('#veStatsNaturaScope');
+  const zoneRows=async type=>{
+    await scope.selectOption(type);
+    await page.locator('#veStatsGenerate').click();
+    await page.waitForFunction(()=>/^(Готово:|Анализът не успя:)/.test(
+      document.querySelector('#veStatsStatus')?.textContent||''));
+    return page.locator('#veStatsResults tbody tr').evaluateAll(rows=>
+      rows.map(row=>[...row.cells].map(cell=>cell.textContent)));
+  };
+  const matches=(rows,layer,zone)=>rows.filter(([name,,value])=>name===layer&&value.includes(zone)).length;
+  const birds=await zoneRows('birds');
+  if(matches(birds,'Натура 2000','BG0000240')!==1||matches(birds,'Натура 2000','BG0000181')||
+     matches(birds,'Приоритетни зони за вятърна енергия','Зона 9-0MW')!==1)
+    throw Error('Unexpected bird and wind priority zone intersections: '+JSON.stringify(birds));
+  const habitats=await zoneRows('habitats');
+  if(matches(habitats,'Натура 2000','BG0000240')!==1||matches(habitats,'Натура 2000','BG0000181')!==1)
+    throw Error('Unexpected habitat zone intersections: '+JSON.stringify(habitats));
+  console.log('PASS: Hidden Natura 2000 and wind priority layers with real intersections and Natura type filters.');
+
   if (browserErrors.some(x=>/physical-blocks-statistics|polygon-statistics/.test(x))){
     throw Error('GIS client script error: '+browserErrors.join(' | '));
   }
