@@ -47,10 +47,11 @@ async function loadManifest(){
  }
  if(sum!==index.total_features)throw Error("Непълен брой оригинални обекти.");
  loaded=index;
+ lastError=null;
  return index;
 }
 function manifest(){
- if(!promise)promise=loadManifest().catch(e=>{lastError=e;throw e;});
+ if(!promise)promise=loadManifest().catch(e=>{lastError=e;promise=null;throw e;});
  return promise;
 }
 window.vePhysicalStatsReady=()=>manifest().then(()=>true).catch(()=>false);
@@ -81,31 +82,39 @@ async function fetchFeatures(file){
     " ("+lines.length+" вместо "+file.count+" обекта).");
  return lines;
 }
-window.vePhysicalStatsSource=function(){
- if(!document.getElementById("vePhysicalEnabled")?.checked)return null;
- const inputs=[...document.querySelectorAll('#vePhysicalPanel input[data-usagebul]:checked')];
- const selected=new Set(inputs.map(el=>el.dataset.usagebul));
- async function processPolygon(polygon,t,consume,progress){
+window.vePhysicalStatsSource=function({includeHidden=false}={}){
+ const enabled=document.getElementById("vePhysicalEnabled");
+ if(!enabled?.checked&&!includeHidden)return null;
+ const inputs=[...document.querySelectorAll('#vePhysicalPanel input[data-usagebul]')];
+ const selected=new Set(inputs.filter(el=>el.checked).map(el=>el.dataset.usagebul));
+ const filterByUsage=inputs.length>0;
+ async function processPolygon(polygon,t,consume,progress,{fullZone=false}={}){
    const index=await manifest();
    const bbox=t.bbox(polygon);
    const shards=index.files.filter(f=>boxesOverlap(bbox,f.bbox));
-   let analyzed=0,intersected=0;
-   if(!selected.size)return {warning:"Не са избрани класове USAGEBUL."};
+   let fetched=0,analyzed=0,intersected=0;
+   if(filterByUsage&&!selected.size)return {warning:"Не са избрани класове USAGEBUL."};
    for(let j=0;j<shards.length;j++){
      const shard=shards[j];
+     // Every original feature in a shard lies entirely inside its indexed bounds.
+     const region=fullZone?t.intersect(polygon,t.bboxPolygon(shard.bbox)):polygon;
+     if(!region)continue;
+     const regionBox=fullZone?t.bbox(region):bbox;
      progress?.("МЗХ · оригинални геометрии: "+(j+1)+"/"+shards.length+
         " територии; проверени "+analyzed+" обекта.");
      const lines=await fetchFeatures(shard);
+     fetched++;
      for(let i=0;i<lines.length;i++){
        analyzed++;
-       if(analyzed>60000)throw Error("Над 60 000 кандидат-обекта. Намали обхвата на полигона.");
+       if(!fullZone&&analyzed>60000)throw Error("Над 60 000 кандидат-обекта. Намали обхвата на полигона.");
+       if(analyzed%300===0)await new Promise(r=>setTimeout(r,0));
        const feature=JSON.parse(lines[i]);
        const props=feature.properties||{};
-       if(!selected.has(String(props.USAGEBUL??"")))continue;
+       if(filterByUsage&&!selected.has(String(props.USAGEBUL??"")))continue;
        if(!feature.geometry||!["Polygon","MultiPolygon"].includes(feature.geometry.type))continue;
-       if(!boxesOverlap(bbox,t.bbox(feature)))continue;
+       if(!boxesOverlap(regionBox,t.bbox(feature)))continue;
        let cut;
-       try{cut=t.intersect(polygon,feature);}
+       try{cut=t.intersect(region,feature);}
        catch(e){throw Error("Проблем с оригинална геометрия в "+shard.name+": "+e.message);}
        if(!cut)continue;
        const area=t.area(cut);
@@ -114,15 +123,14 @@ window.vePhysicalStatsSource=function(){
        consume({area,length:0,points:0,props,
          featureId:shard.name+":"+(feature.id??i),
          featureName:String(props.USAGEBUL??""),category:String(props.USAGEBUL??"")});
-       if(analyzed%300===0)await new Promise(r=>setTimeout(r,0));
      }
    }
-   return {warning:"МЗХ 2025: пълни геометрии от "+shards.length+
+   return {warning:"МЗХ 2025: пълни геометрии от "+fetched+
      " териториални файла; проверени "+analyzed+" обекта, пресечени "+intersected+
      ". Не са използвани визуалните PMTiles. Площите са изчислени чрез Turf и не заменят официални кадастрални измервания."};
  }
  return {id:"physical",name:"МЗХ · Физически блокове (оригинална геометрия)",
-   available:!!loaded,
+   available:!!loaded||includeHidden,selected:Boolean(enabled?.checked),
    reason:lastError?.message||"Зареждане на проверените оригинални геометрии.",
    attribute:"USAGEBUL",attributes:["USAGEBUL"],
    method:"GeoJSONSeq gzip · оригинална геометрия",

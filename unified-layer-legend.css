@@ -307,6 +307,12 @@
 #veStatsDialog header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #veStatsDialog header strong{font-size:16px}
 #veStatsDialog header button{border:0;background:transparent;color:inherit;font-size:19px;cursor:pointer}
+#veStatsDialog .ve-stats-boundary{display:grid;gap:6px;margin:9px 0}
+#veStatsZoneControls:not([hidden]){display:grid;gap:6px;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+#veStatsDialog .ve-stats-boundary :is(input,select){min-width:0;width:100%;box-sizing:border-box;
+ border:1px solid var(--border,#888);border-radius:6px;padding:7px 8px;
+ color:var(--fg,#222);background:var(--glass-bg,#fff);font:inherit}
 #veStatsSources{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));
  gap:6px 12px;max-height:180px;overflow:auto;padding:8px;
  border:1px solid var(--border,#aaa);border-radius:7px}
@@ -330,6 +336,7 @@
 /* Attribute-driven polygon intersection reports. */
 #veStatsSources .ve-stats-source-row{display:flex;align-items:center;justify-content:space-between;
  gap:8px;min-width:0;padding:4px 0}
+#veStatsSources .ve-stats-source-row[hidden]{display:none}
 #veStatsSources .ve-stats-source-row > label{min-width:0;flex:1}
 #veStatsSources .ve-stats-attribute{box-sizing:border-box;min-width:76px;max-width:145px;
  border:1px solid var(--border,#888);border-radius:6px;padding:4px 6px;
