@@ -381,7 +381,7 @@
     if(!m)return null;
     // Wind turbines are above ESO, so the grid hint must not cover them.
     const winds=visibleIds(["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"]);
-    if(nearby(point,winds,0).length)return null;
+    if(window.veWind3DHitAt?.(point)||nearby(point,winds,0).length)return null;
     const visible=[];
     for(const source of ["joining","capacity"])if(state[source].enabled)visible.push(...visibleIds([...(layerIds.get(source)||[])]));
     const features=nearby(point,visible,5);
@@ -437,3 +437,4 @@
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);
   else start();
 })();
+

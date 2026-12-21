@@ -95,6 +95,19 @@ function init(){
  existing.list.append(note);
  const projects=new Map(),visible=new Set(),projectBoxes=new Map();
  let data=null,existingData=null,existingMeta={},popup=null,turbineStyle=null,styleFailed=false;
+ let modelsActive=false;
+ function syncModelPaint(){
+   for(const id of [STYLED_LAYER,EXISTING_STYLED])if(m.getLayer(id))
+     m.setPaintProperty(id,"icon-opacity",modelsActive?0:1);
+ }
+ const wind3d=window.ViaWind3D?.create(m,{
+   entries:()=>[
+     ...(existingToggle.box.checked?(existingData?.features||[]).map(feature=>({feature,existing:true})):[]),
+     ...(data?.features||[]).filter(f=>visible.has(f.properties.project_id)).map(feature=>({feature,existing:false}))
+   ],
+   onState:active=>{modelsActive=active;syncModelPaint();}
+ });
+ if(wind3d){window.veWind3DHitAt=point=>wind3d.hit(point);window.veWind3DStatus=wind3d.status;}
 
  const projectFilter=()=>["in",["get","project_id"],["literal",[...visible]]];
  function syncProjectVisibility(){
@@ -102,11 +115,11 @@ function init(){
    for(const id of MARKER_LAYERS)if(m.getLayer(id))m.setFilter(id,filter);
    projectToggle.box.checked=projects.size>0&&visible.size===projects.size;
    projectToggle.box.indeterminate=visible.size>0&&visible.size<projects.size;
-   popup?.remove();
+   wind3d?.update();popup?.remove();
  }
  function syncExistingVisibility(){
    for(const id of EXISTING_LAYERS)if(m.getLayer(id))m.setLayoutProperty(id,"visibility",existingToggle.box.checked?"visible":"none");
-   popup?.remove();
+   wind3d?.update();popup?.remove();
  }
  existingToggle.box.addEventListener("change",syncExistingVisibility);
  projectToggle.box.addEventListener("change",()=>{
@@ -141,6 +154,7 @@ function init(){
      addPair(SOURCE,LAYER,STYLED_LAYER,data,overviewPaint(["match",["get","project_id"],...colors,"#536273"]),projectFilter(),true);
      projectsPanel.status.textContent=styleFailed?"Изображението на турбината не се зареди.":"";
    }catch(error){projectsPanel.status.textContent="Проектните турбини не се заредиха.";console.error("Via Eolica wind projects",error);}
+   syncModelPaint();wind3d?.update();
  }
  m.on("style.load",restore);
  m.once("load",restore);
@@ -180,9 +194,10 @@ function init(){
    if(window.wxRulerOn)return;
    // One click handler, priority to project features when they overlap.
    const layers=[...MARKER_LAYERS,...EXISTING_LAYERS].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
-   if(!layers.length)return;
-   const hits=m.queryRenderedFeatures(event.point,{layers});
-   const point=hits.find(f=>MARKER_LAYERS.includes(f.layer.id))||hits[0];
+   const modelHit=wind3d?.hit(event.point);
+   const hits=layers.length?m.queryRenderedFeatures(event.point,{layers}):[];
+   const point=modelHit?{...modelHit.feature,layer:{id:modelHit.existing?EXISTING_STYLED:STYLED_LAYER}}:
+     hits.find(f=>MARKER_LAYERS.includes(f.layer.id))||hits[0];
    if(!point)return;
    const p=point.properties,box=document.createElement("div"),heading=document.createElement("strong");
    box.className="ve-wind-turbine-popup";
@@ -200,10 +215,18 @@ function init(){
      heading.textContent=p.farm_name||p.name||"Съществуващ ветрогенератор";box.append(heading);
      if(p.name&&p.name!==heading.textContent)detail(box,p.name);
      if(p.farm_model)detail(box,"Тип за парка (по източника): "+p.farm_model);
-     if(Number(p.height_m)>0)detail(box,(p.height_typical?"Типична височина (ориентировъчна): ~":"Височина по източника: ")+p.height_m+" м");
+     if(Number(p.height_m)>0)detail(box,(p.height_typical?"Типична височина до връх (ориентировъчна): ~":"Височина до връх по източника: ")+p.height_m+" м");
      detail(box,"Картографиран съществуващ ветрогенератор; статусът не е официално потвърден.");
      if(existingMeta.source_date)detail(box,"Данни от "+dateLabel(existingMeta.source_date));
      reference(box,"OpenStreetMap · източник и лиценз","https://www.openstreetmap.org/copyright");
+   }
+   const d=wind3d?.dimensions(point,!MARKER_LAYERS.includes(point.layer.id));
+   if(d){
+     const fmt=v=>Math.round(v*10)/10;
+     detail(box,"RD: "+fmt(d.rd)+" м"+(d.rdEstimated?" (приет за визуализацията)":""));
+     detail(box,"Височина на главината: "+(d.heightEstimated||d.rdEstimated?"~":"")+fmt(d.hub)+" м");
+     detail(box,"Височина до връх: "+(d.heightEstimated?"~":"")+fmt(d.tip)+" м");
+     if(d.modelHeight)detail(box,"Височината е ориентировъчна по референтната 3D сцена (180 м при RD 185 м), не от проектна документация.");
    }
    popup?.remove();
    popup=new maplibregl.Popup({maxWidth:"300px"}).setLngLat(point.geometry.coordinates).setDOMContent(box).addTo(m);
@@ -443,3 +466,4 @@ const TURBINE_WEBP=[
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();
 })();
+

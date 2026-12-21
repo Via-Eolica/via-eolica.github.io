@@ -5,6 +5,9 @@ on:
       - 'eso-grid-layers.*'
       - 'flh-overlays.js'
       - 'wind-projects.js'
+      - 'wind-turbines-3d.js'
+      - 'data/models/**'
+      - 'tests/wind-turbines-3d.cjs'
       - 'scripts/extract_existing_wind.py'
       - 'tests/check_existing_wind.py'
       - 'tests/wind-existing-style.cjs'
@@ -16,7 +19,7 @@ on:
       - 'build_map_mosv.py'
       - '.github/workflows/test-eso-grid-layers.yml'
   push:
-    branches: ['feature/eso-grid-integration','feature/eso-layer-order','feature/flh-eso-hover','feature/existing-turbine-style','feature/separate-wind-layers','feature/existing-turbine-rd90']
+    branches: ['feature/eso-grid-integration','feature/eso-layer-order','feature/flh-eso-hover','feature/existing-turbine-style','feature/separate-wind-layers','feature/existing-turbine-rd90','feature/wind-turbines-3d']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,12 +33,16 @@ jobs:
       - run: node --check eso-grid-layers.js && node --check thematic-layer-order.js && node --check flh-overlays.js && node --check wind-projects.js
       - name: Install browser test dependencies
         run: |
-          npm install --prefix "$RUNNER_TEMP/eso-tests" --no-audit --no-fund playwright maplibre-gl@4.7.1
+          npm install --prefix "$RUNNER_TEMP/eso-tests" --no-audit --no-fund playwright maplibre-gl@4.7.1 three@0.160.1
           "$RUNNER_TEMP/eso-tests/node_modules/.bin/playwright" install --with-deps chromium
       - name: Test controls and actual MapLibre rendering
         env:
           NODE_PATH: ${{ runner.temp }}/eso-tests/node_modules
         run: |
+          mkdir -p "$RUNNER_TEMP/wind-libs"
+          cp "$RUNNER_TEMP/eso-tests/node_modules/maplibre-gl/dist/maplibre-gl.js" "$RUNNER_TEMP/wind-libs/"
+          cp "$RUNNER_TEMP/eso-tests/node_modules/three/build/three.min.js" "$RUNNER_TEMP/wind-libs/"
+          LIB_DIR="$RUNNER_TEMP/wind-libs" SCREENSHOT="$RUNNER_TEMP/wind-3d.png" node tests/wind-turbines-3d.cjs
           node tests/wind-existing-style.cjs
           node tests/flh-hover.cjs
           node tests/eso-grid-layers.cjs
@@ -44,4 +51,7 @@ jobs:
         if: success()
         with:
           name: eso-map-test
-          path: ${{ runner.temp }}/eso-map.png
+          path: |
+            ${{ runner.temp }}/eso-map.png
+            ${{ runner.temp }}/wind-3d.png
+

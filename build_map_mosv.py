@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # ESO has its own detailed click window. Suppress the upstream chooser only on ESO hits.
     click_anchor = "    if (window.wxRulerOn) return; // measure tool active: a click places a pin, not a zone popup"
     assert click_anchor in s
-    s = s.replace(click_anchor, click_anchor + "\n    var veGridHit = window.veGridFeatureAt && window.veGridFeatureAt(e.point); if (veGridHit && veGridHit.source !== 'native') return;\n    var veProjectWind = ['ve-wind-projects-turbines','ve-wind-projects-turbines-styled','ve-wind-existing-turbines','ve-wind-existing-turbines-styled'].filter(function(id){return map.getLayer(id);}); if(veProjectWind.length && map.queryRenderedFeatures(e.point,{layers:veProjectWind}).length) return;", 1)
+    s = s.replace(click_anchor, click_anchor + "\n    if (window.veWind3DHitAt && window.veWind3DHitAt(e.point)) return;\n    var veGridHit = window.veGridFeatureAt && window.veGridFeatureAt(e.point); if (veGridHit && veGridHit.source !== 'native') return;\n    var veProjectWind = ['ve-wind-projects-turbines','ve-wind-projects-turbines-styled','ve-wind-existing-turbines','ve-wind-existing-turbines-styled'].filter(function(id){return map.getLayer(id);}); if(veProjectWind.length && map.queryRenderedFeatures(e.point,{layers:veProjectWind}).length) return;", 1)
     # Move turbines out of the grid source. Coordinates still include every
     # delta row and the skipped row's original id counter is retained.
     native_point = "    out.push({type: 'Feature', id: base + n++, geometry: {type: 'Point', coordinates: [x / S, y / S]}, properties: pr}); });"
@@ -365,14 +365,17 @@ with tempfile.TemporaryDirectory() as tmp:
     extract_turbines(dest/"obstacles",data_dir/"wind-existing.geojson")
     shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=4" defer></script>\n</body>',1)
+    shutil.copy2("wind-turbines-3d.js",dest/"wind-turbines-3d.js")
+    (data_dir/"models").mkdir(exist_ok=True)
+    shutil.copy2("data/models/wind-turbine-04.json.gz",data_dir/"models/wind-turbine-04.json.gz")
+    s=s.replace("</body>",'<script src="wind-turbines-3d.js?v=1" defer></script>\n<script src="wind-projects.js?v=5" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
     shutil.copy2("flh-cell-values.mjs",dest/"flh-cell-values.mjs")
     (dest/"vendor").mkdir(exist_ok=True)
     shutil.copy2("vendor/flh-vector-tile.mjs",dest/"vendor/flh-vector-tile.mjs")
-    s=s.replace("</body>",'<script src="flh-overlays.js?v=4" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="flh-overlays.js?v=5" defer></script>\n</body>',1)
     # ESO: keep the two public map legends and data independent of native grid layers.
     eso_dir = data_dir/"eso"
     eso_dir.mkdir(exist_ok=True)
@@ -385,6 +388,7 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</head>",'<link rel="stylesheet" href="eso-grid-layers.css?v=3">\n</head>',1)
     s=s.replace("</body>",'<script src="eso-grid-layers.js?v=4" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
+
 
 
 
