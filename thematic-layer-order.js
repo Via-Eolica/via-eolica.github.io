@@ -1,5 +1,5 @@
 /* Via Eolica thematic layering and consistent left-menu order.
-   Top to bottom: Wind parks, theme, grid, Natura 2000, protected territories, priority zones, JICA water, physical blocks.
+   Top to bottom: Wind parks, ESO, theme, grid, Natura 2000, protected territories, priority zones, JICA water, physical blocks.
    No layers/sources are deleted; existing visibility and filters are retained. */
 (function(){
 "use strict";
@@ -11,6 +11,7 @@ function panelSections(){
  const panel=document.getElementById("panel");
  if(!panel)return null;
  const windParks=panel.querySelector(":scope > #veWindProjectsPanel");
+ const eso=panel.querySelector(":scope > #veEsoPanel");
  const theme=panel.querySelector(":scope > #veThemePanel");
  const grid=panel.querySelector(":scope > #veGridPanel");
  const natura=panel.querySelector(":scope > #veNaturaPanel");
@@ -18,7 +19,7 @@ function panelSections(){
  const priority=panel.querySelector(":scope > #mosvPanel");
  const water=panel.querySelector(":scope > #veJicaPanel");
  const physical=panel.querySelector(":scope > #vePhysicalPanel");
- return {panel,nodes:[windParks,theme,grid,natura,protectedAreas,priority,water,physical]};
+ return {panel,nodes:[windParks,eso,theme,grid,natura,protectedAreas,priority,water,physical]};
 }
 function alignMenu(){
  const found=panelSections();if(!found)return;
@@ -38,7 +39,8 @@ function orderMap(){
  const style=map.getStyle(),layers=style?.layers||[];
  if(!layers.length)return;
  const ids=layers.map(l=>l.id);
- const turbines=ids.filter(id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id));
+ const isWind=id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id);
+ const isEso=id=>/^ve-eso-/.test(id);
  // Place the physical and JICA overlays BELOW the priority zones and
  // below the native Natura/Protected-area layers. Do not disturb electrical
  // grid 3D meshes, symbol layers or base maps.
@@ -54,7 +56,7 @@ function orderMap(){
  const firstPriority=priority.find(id=>map.getLayer(id));
  const firstWater=jica.find(id=>map.getLayer(id));
  const anchor=firstNature||firstPriority||firstWater;
- if(!anchor&&!turbines.length)return;
+ if(!anchor&&!ids.some(id=>isWind(id)||isEso(id)))return;
  const overlays=firstNature?[...physical,...jica,...priority]:
    firstPriority?[...physical,...jica]:[...physical];
  busy=true;
@@ -71,9 +73,17 @@ function orderMap(){
        next=id;
      }
    }
-   const top=ids.slice(ids.length-turbines.length);
-   if(turbines.some((id,index)=>id!==top[index])){
-     for(const id of turbines)map.moveLayer(id);
+   // The style array is bottom-to-top. Keep the two highest priority
+   // groups in a contiguous suffix: ESO directly below all wind markers.
+   // Re-read after the lower-group moves and preserve the relative order
+   // within both groups, even if another overlay was added asynchronously.
+   const current=map.getStyle().layers.map(l=>l.id);
+   const high=[...current.filter(isEso),...current.filter(isWind)];
+   if(high.length){
+     const top=current.slice(-high.length);
+     if(high.some((id,index)=>id!==top[index])){
+       for(const id of high)map.moveLayer(id);
+     }
    }
  }catch(e){console.warn("Via Eolica layer ordering:",e);}
  finally{busy=false;}
@@ -91,6 +101,7 @@ function init(){
  const observer=new MutationObserver(schedule);
  observer.observe(panel,{childList:true});
  map.on("styledata",schedule);
+ map.on("style.load",schedule);
  map.on("load",schedule);
  schedule();
 }

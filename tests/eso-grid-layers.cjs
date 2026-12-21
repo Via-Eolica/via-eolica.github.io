@@ -10,7 +10,7 @@ const {chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
 const fixture=`<!doctype html><html lang="bg"><meta charset="utf-8"><link rel="stylesheet" href="/eso-grid-layers.css"><style>
 body{margin:0;font:13px system-ui;color:#17212b;background:#eef3f8}#panel{width:260px;max-width:100%;padding:10px;box-sizing:border-box;background:#fff}#veGridPanel{padding:10px 0}
-</style><div id="panel"><div class="phead">Тематични слоеве</div><section id="veGridPanel" class="psec ve-native-layer"><label><input id="native-toggle" type="checkbox"> ЕП И ЕР МРЕЖА</label></section><section id="naturePanel">НАТУРА 2000</section></div>
+</style><div id="panel"><div class="phead">Тематични слоеве</div><section id="veThemePanel">ТЕМАТИЧНИ КАРТИ</section><section id="veWindProjectsPanel">ВЯТЪРНИ ПАРКОВЕ</section><section id="veGridPanel" class="psec ve-native-layer"><label><input id="native-toggle" type="checkbox"> ЕП И ЕР МРЕЖА</label></section><section id="naturePanel">НАТУРА 2000</section></div>
 <script>
 class FakeMap {
  constructor(){this.sources={};this.layers={native:{id:"native",type:"line",layout:{visibility:"visible"}}};this.images={};this.events={};this.hits=[];}
@@ -22,6 +22,7 @@ class FakeMap {
  getSource(k){return this.sources[k];}
  addLayer(v){if(this.layers[v.id])throw Error("Duplicate layer "+v.id);this.layers[v.id]=structuredClone(v);}
  getLayer(k){return this.layers[k];}
+ moveLayer(k,before){const moved=this.layers[k];const entries=Object.entries(this.layers).filter(([id])=>id!==k);const index=before?entries.findIndex(([id])=>id===before):entries.length;entries.splice(index,0,[k,moved]);this.layers=Object.fromEntries(entries);this.emit("styledata");}
  setFilter(k,v){this.layers[k].filter=v;}
  setPaintProperty(k,p,v){this.layers[k].paint[p]=v;}
  setLayoutProperty(k,p,v){(this.layers[k].layout??={})[p]=v;}
@@ -33,13 +34,13 @@ class FakeMap {
 }
 window.map=new FakeMap();
 window.maplibregl={Popup:class {setLngLat(){return this;}setDOMContent(el){this.el=el;return this;}addTo(){document.body.append(this.el);return this;}remove(){this.el.remove();}}};
-</script><script defer src="/eso-grid-layers.js"></script></html>`;
+</script><script defer src="/eso-grid-layers.js"></script><script defer src="/thematic-layer-order.js"></script></html>`;
 function server(){
  return http.createServer((req,res)=>{
    const u=new URL(req.url,"http://localhost");
    if(u.pathname==="/"){res.writeHead(200,{"content-type":"text/html; charset=utf-8"});res.end(fixture);return;}
    const name=u.pathname.slice(1);
-   if(!/^(?:eso-grid-layers\.(?:js|css)|data\/eso\/[a-z_]+\.(?:geojson\.gz|json))$/.test(name)){res.writeHead(404);res.end();return;}
+   if(!/^(?:eso-grid-layers\.(?:js|css)|thematic-layer-order\.js|data\/eso\/[a-z_]+\.(?:geojson\.gz|json))$/.test(name)){res.writeHead(404);res.end();return;}
    const p=path.join(root,name);if(!fs.existsSync(p)){res.writeHead(404);res.end();return;}
    res.setHeader("content-type",name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":"application/octet-stream");
    res.end(fs.readFileSync(p));
@@ -57,7 +58,8 @@ function server(){
     page.on("request",r=>{if(r.url().includes("data/eso/"))fetched.push(r.url());});
     await page.goto("http://127.0.0.1:"+srv.address().port);
     await page.waitForSelector("#veEsoPanel");
-    assert.equal(await page.locator("#veGridPanel > #veEsoPanel").count(),1);
+    await page.waitForSelector("#panel > #veWindProjectsPanel + #veEsoPanel + #veThemePanel");
+    assert.equal(await page.locator("#veGridPanel > #veEsoPanel").count(),0);
     assert.equal(await page.locator("#naturePanel").count(),1);
     assert.equal(await page.locator("[data-eso-source]:checked").count(),0);
     assert.equal(fetched.filter(x=>x.endsWith(".gz")).length,0,"layers must be lazy");
