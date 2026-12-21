@@ -32,6 +32,10 @@ with tempfile.TemporaryDirectory() as tmp:
     <meta name="twitter:description" content="Интерактивна ГИС платформа за възобновяема енергия и природозащита в България.">
     """
     s = head + preview + s[head_end:]
+    # ESO has its own detailed click window. Suppress the upstream chooser only on ESO hits.
+    click_anchor = "    if (window.wxRulerOn) return; // measure tool active: a click places a pin, not a zone popup"
+    assert click_anchor in s
+    s = s.replace(click_anchor, click_anchor + "\n    var veGridHit = window.veGridFeatureAt && window.veGridFeatureAt(e.point); if (veGridHit && veGridHit.source !== 'native') return;", 1)
     # Keep upstream DOM nodes for its event handlers, but hide aviation controls.
     title = "Via Eolica – Interactive RES GIS and Environmental Map of Bulgaria"
     s = re.sub(r"brand:'(?:Дрон зони в България|Bulgaria Drone Zones)'", "brand:'"+title+"'", s)
@@ -361,7 +365,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("flh-cell-values.mjs",dest/"flh-cell-values.mjs")
     (dest/"vendor").mkdir(exist_ok=True)
     shutil.copy2("vendor/flh-vector-tile.mjs",dest/"vendor/flh-vector-tile.mjs")
-    s=s.replace("</body>",'<script src="flh-overlays.js?v=2" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="flh-overlays.js?v=3" defer></script>\n</body>',1)
     # ESO: keep the two public map legends and data independent of native grid layers.
     eso_dir = data_dir/"eso"
     eso_dir.mkdir(exist_ok=True)
@@ -371,8 +375,8 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("eso-grid-layers.js",dest/"eso-grid-layers.js")
     shutil.copy2("eso-grid-layers.css",dest/"eso-grid-layers.css")
     assert "</head>" in s and "</body>" in s
-    s=s.replace("</head>",'<link rel="stylesheet" href="eso-grid-layers.css?v=2">\n</head>',1)
-    s=s.replace("</body>",'<script src="eso-grid-layers.js?v=2" defer></script>\n</body>',1)
+    s=s.replace("</head>",'<link rel="stylesheet" href="eso-grid-layers.css?v=3">\n</head>',1)
+    s=s.replace("</body>",'<script src="eso-grid-layers.js?v=3" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
 
 

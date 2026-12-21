@@ -27,3 +27,9 @@
 .ve-eso-popup small { display:block; color:#525c69; margin-bottom:5px; }
 .ve-eso-popup details { margin:6px 0; }
 .ve-eso-popup .ve-eso-note { font-size:11px; color:#525c69; }
+
+/* Mouse-only hints must not intercept clicks or hover events on the map. */
+.ve-map-hover-popup, .ve-map-hover-popup * {pointer-events:none!important;}
+.ve-eso-hover {font:12px/1.45 system-ui,sans-serif;overflow-wrap:anywhere;}
+.ve-eso-hover strong {font-size:13px;}
+.ve-flh-values > div:not(:last-child) {margin-bottom:5px;}

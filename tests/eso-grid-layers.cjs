@@ -33,7 +33,7 @@ class FakeMap {
  reset(){this.layers={native:{id:"native",type:"line",layout:{visibility:"visible"}}};this.sources={};this.images={};this.emit("style.load");}
 }
 window.map=new FakeMap();
-window.maplibregl={Popup:class {setLngLat(){return this;}setDOMContent(el){this.el=el;return this;}addTo(){document.body.append(this.el);return this;}remove(){this.el.remove();}}};
+window.maplibregl={Popup:class {setLngLat(){return this;}setDOMContent(el){if(this.el?.isConnected)this.el.replaceWith(el);this.el=el;return this;}addTo(){document.body.append(this.el);return this;}remove(){this.el.remove();}}};
 </script><script defer src="/eso-grid-layers.js"></script><script defer src="/thematic-layer-order.js"></script></html>`;
 function server(){
  return http.createServer((req,res)=>{
@@ -92,6 +92,39 @@ function server(){
     assert.ok(JSON.stringify(pfilter).includes("carmen"),"project-only mode remains usable");
     await page.locator('[data-eso-option="joining-220"]').check();
     await page.locator('[data-eso-option="joining-400"]').check();
+    // Name on hover, no pinned popup until click; move away removes the hint.
+    const expectedPoint=await page.evaluate(()=> {
+      const f=map.sources["ve-eso-capacity-points"].data.features[0];
+      map.hits=[{...f,layer:{id:"ve-eso-capacity-point"}}];
+      map.emit("mousemove",{point:{x:1,y:1},lngLat:f.geometry.coordinates});
+      return f.properties.pinName_a;
+    });
+    assert.ok((await page.locator(".ve-eso-hover").textContent()).includes(expectedPoint));
+    assert.equal(await page.locator(".ve-eso-popup").count(),0);
+    await page.evaluate(()=>map.emit("mouseout",{}));
+    assert.equal(await page.locator(".ve-eso-hover").count(),0);
+    const expectedLine=await page.evaluate(()=>{
+      const f=map.sources["ve-eso-joining-lines"].data.features[0];
+      map.hits=[{...f,layer:{id:"ve-eso-joining-line"}}];
+      map.emit("mousemove",{point:{x:1,y:1},lngLat:{lng:25,lat:42}});
+      return f.properties.name;
+    });
+    assert.ok((await page.locator(".ve-eso-hover").textContent()).includes(expectedLine));
+    await page.evaluate(()=>map.emit("click",{point:{x:1,y:1},lngLat:{lng:25,lat:42}}));
+    assert.ok((await page.locator(".ve-eso-popup h3").textContent()).includes(expectedLine));
+    assert.equal(await page.locator(".ve-eso-hover").count(),0);
+    await page.evaluate(()=>{
+      const f=map.sources["ve-eso-capacity-lines"].data.features[0];
+      map.hits=[{...f,layer:{id:"ve-eso-capacity-line"}}];
+      map.emit("mousemove",{point:{x:1,y:1},lngLat:{lng:25,lat:42}});
+    });
+    assert.match(await page.locator(".ve-eso-hover").textContent(),/без име в източника/);
+    await page.evaluate(()=>{
+      map.addLayer({id:"obs-line",type:"line",layout:{visibility:"visible"}});
+      map.hits=[{properties:{k:"line",n:"Име от основната мрежа",v:110},geometry:{type:"LineString"},layer:{id:"obs-line"}}];
+      map.emit("mousemove",{point:{x:1,y:1},lngLat:{lng:25,lat:42}});
+    });
+    assert.match(await page.locator(".ve-eso-hover").textContent(),/Име от основната мрежа/);
     await page.evaluate(()=> {
       const f=map.sources["ve-eso-capacity-points"].data.features[0];
       map.hits=[{...f,layer:{id:"ve-eso-capacity-point"}}];

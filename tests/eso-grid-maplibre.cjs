@@ -50,6 +50,20 @@ function server(){
     await page.locator('[data-eso-source="joining"]').check();
     await page.waitForFunction(()=>map.getLayer("ve-eso-joining-point")&&map.isSourceLoaded("ve-eso-joining-points"));
     await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-eso-joining-point"]}).length>0);
+    // Use real rendered geometry, and a real pointer location on the map.
+    const hit=await page.evaluate(()=>{
+      const f=map.queryRenderedFeatures({layers:["ve-eso-joining-point"]})[0];
+      const lngLat=f.geometry.coordinates,pt=map.project(lngLat),rect=map.getCanvas().getBoundingClientRect();
+      return {x:pt.x+rect.left,y:pt.y+rect.top,name:f.properties.name};
+    });
+    await page.mouse.move(hit.x,hit.y);
+    await page.waitForSelector(".ve-eso-hover");
+    assert.ok((await page.locator(".ve-eso-hover").textContent()).includes(hit.name));
+    await page.mouse.click(hit.x,hit.y);
+    await page.waitForSelector(".ve-eso-popup h3");
+    assert.ok((await page.locator(".ve-eso-popup h3").textContent()).includes(hit.name));
+    await page.mouse.move(20,20);
+    await page.waitForSelector(".ve-eso-hover",{state:"detached"});
     await addTestLayer("late-other-overlay");
     await orderIsCorrect(0);
     await addTestLayer("ve-wind-projects-turbines");

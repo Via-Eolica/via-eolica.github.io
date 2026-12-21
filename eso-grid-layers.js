@@ -22,7 +22,7 @@
   };
   const cache = new Map(), pending = new Map(), layerIds = new Map();
   const markerImages = new Map();
-  let m, root, popup, snapshotLabel="21.12.2026 г.";
+  let m, root, popup, hoverPopup, snapshotLabel="21.12.2026 г.";
   const statusNodes = {};
   const dataUrl = name => "data/eso/" + name + ".geojson.gz";
   const id = name => "ve-eso-" + name;
@@ -210,6 +210,7 @@
   }
 
   async function sync(source) {
+    clearHover();
     if (!m) return;
     const s=state[source];
     if (!s.enabled) { hide(source); message(source,""); return; }
@@ -330,7 +331,7 @@
   }
   function popupFor(f,position,source) {
     const p=f.properties||{}, box=node("div","ve-eso-popup");
-    const title=source==="capacity"?(p.pinName_a||"Електропровод"):(p.name||"Ел. провод");
+    const title=featureName(f,source);
     box.append(node("h3","",title),node("small","","ЕСО — "+(source==="capacity"?"Capacity":"Joining")+" · "+snapshotLabel));
     if (p.voltage) addField(box,"Напрежение",p.voltage+" kV");
     if (source==="capacity") {
@@ -343,6 +344,7 @@
         box.append(node("p","ve-eso-note","Оригинални кодове и стойности; не са изчислен свободен капацитет или гаранция за присъединяване."));
       } else {
         addField(box,"Цвят от източника",p.color);
+        if(!p.name)box.append(node("p","ve-eso-note","Името на ВЕЛ не е предоставено в данните на Capacity."));
       }
     } else {
       if(Number(p.status)===1) addField(box,"Статус","Планирано изграждане");
@@ -361,25 +363,71 @@
     const a=node("a","","Официална карта и справка");a.href=SOURCE[source];a.target="_blank";a.rel="noopener noreferrer";box.append(a);
     popup?.remove();popup=new maplibregl.Popup({maxWidth:"320px"}).setLngLat(position).setDOMContent(box).addTo(m);
   }
-  function clickMap(e) {
-    // One handler avoids duplicate popups with overlapping ESO layers.
+  function featureName(f,source) {
+    const p=f.properties||{}, point=f.geometry?.type==="Point"||f.geometry?.type==="MultiPoint";
+    if(source==="native")return window.wxObsName?.(p)||p.n||p.name||(point?"Подстанция":"ВЕЛ");
+    return p.pinName_a||p.name||(point?"Подстанция (без име в източника)":"ВЕЛ (без име в източника)");
+  }
+  function visibleIds(ids){
+    return ids.filter(lid=>m.getLayer(lid)&&m.getLayoutProperty(lid,"visibility")!=="none");
+  }
+  function nearby(point,layers,tolerance){
+    if(!layers.length)return [];
+    const box=Number.isFinite(point?.x)&&Number.isFinite(point?.y)?
+      [[point.x-tolerance,point.y-tolerance],[point.x+tolerance,point.y+tolerance]]:point;
+    return m.queryRenderedFeatures(box,{layers});
+  }
+  function gridFeatureAt(point){
+    if(!m)return null;
+    // Wind turbines are above ESO, so the grid hint must not cover them.
+    const winds=visibleIds(["ve-wind-projects-turbines","ve-wind-projects-turbines-styled"]);
+    if(nearby(point,winds,0).length)return null;
     const visible=[];
-    for(const source of ["joining","capacity"]) if(state[source].enabled) {
-      for(const lid of layerIds.get(source)||[]) if(m.getLayer(lid)&&m.getLayoutProperty(lid,"visibility")!=="none") visible.push(lid);
-    }
-    if(!visible.length)return;
-    const features=m.queryRenderedFeatures(e.point,{layers:visible});
-    if(!features.length)return;
-    const f=features.find(x=>x.geometry.type==="Point")||features[0];
-    const source=f.layer.id.startsWith(id("capacity"))?"capacity":"joining";
-    popupFor(f,e.lngLat,source);
+    for(const source of ["joining","capacity"])if(state[source].enabled)visible.push(...visibleIds([...(layerIds.get(source)||[])]));
+    const features=nearby(point,visible,5);
+    const f=features.find(x=>x.geometry?.type==="Point"||x.geometry?.type==="MultiPoint")||
+      features.find(x=>x.properties?.name)||features[0];
+    if(f)return {f,source:f.layer.id.startsWith(id("capacity"))?"capacity":"joining"};
+    // Also cover the pre-existing electricity network; its click chooser stays intact.
+    const native=nearby(point,visibleIds(["obs-line","obs-eso","obs-minor","obs-sym","obs-sym2","obs-sup","obs-3d"]),5)
+      .filter(x=>["line","minor","eso","portal","substation"].includes(x.properties?.k));
+    const n=native.find(x=>x.properties?.k==="portal"||x.properties?.k==="substation")||native[0];
+    return n?{f:n,source:"native"}:null;
+  }
+  function clearHover(){
+    hoverPopup?.remove();hoverPopup=null;
+  }
+  function hoverMap(e){
+    if(window.wxRulerOn||m.isMoving?.()){clearHover();return;}
+    const match=gridFeatureAt(e.point);
+    if(!match){clearHover();return;}
+    const {f,source}=match,p=f.properties||{},box=node("div","ve-eso-hover");
+    box.append(node("strong","",featureName(f,source)));
+    const extras=[];
+    if(source!=="native"&&p.voltage)extras.push(p.voltage+" kV");
+    if(source!=="native")extras.push("ЕСО — "+(source==="capacity"?"Capacity":"Joining"));
+    if(extras.length)box.append(node("div","",extras.join(" · ")));
+    if(hoverPopup)hoverPopup.setLngLat(e.lngLat).setDOMContent(box);
+    else hoverPopup=new maplibregl.Popup({closeButton:false,closeOnClick:false,offset:12,maxWidth:"300px",className:"ve-map-hover-popup"})
+      .setLngLat(e.lngLat).setDOMContent(box).addTo(m);
+  }
+  function clickMap(e) {
+    clearHover();
+    if(window.wxRulerOn)return;
+    const match=gridFeatureAt(e.point);
+    if(!match||match.source==="native")return;
+    popupFor(match.f,e.lngLat,match.source);
   }
 
   function start() {
     if (!m) {
       m=getMap();if(!m){setTimeout(start,250);return;}
-      m.on("style.load",()=>{sync("capacity");sync("joining");});
+      window.veGridFeatureAt=gridFeatureAt;
+      m.on("style.load",()=>{clearHover();sync("capacity");sync("joining");});
       m.on("load",()=>{sync("capacity");sync("joining");});
+      m.on("mousemove",hoverMap);
+      m.on("mouseout",clearHover);
+      m.on("movestart",clearHover);
       m.on("click",clickMap);
     }
     createPanel();
