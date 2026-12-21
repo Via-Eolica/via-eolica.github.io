@@ -7,6 +7,9 @@ const STYLED_LAYER=LAYER+"-styled";
 const MARKER_LAYERS=[LAYER,STYLED_LAYER];
 const IMAGE=SOURCE+"-qml-marker";
 const DETAIL_ZOOM=12.5;
+// Cartographic rotor diameters, not factual turbine dimensions.
+const PROJECT_RD=185;
+const EXISTING_RD=90;
 const EXISTING_SOURCE="ve-wind-existing";
 const EXISTING_LAYER=EXISTING_SOURCE+"-turbines";
 const EXISTING_STYLED=EXISTING_LAYER+"-styled";
@@ -17,8 +20,10 @@ function overviewPaint(color){
  return {"circle-color":color,"circle-radius":["interpolate",["linear"],["zoom"],6,2.4,10,4.2,14,6],
    "circle-opacity":0.95,"circle-stroke-width":1,"circle-stroke-color":"#fff"};
 }
-function turbineLayout({pixels,metres}){
- const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width,["get","mercator_units_per_metre"]];
+function turbineLayout({pixels,metres},rd=PROJECT_RD){
+ // The raster circle was drawn at PROJECT_RD. Scale it and the same image
+ // together so its ground diameter is exactly rd, in either map view.
+ const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width*(rd/PROJECT_RD),["get","mercator_units_per_metre"]];
  return {"icon-image":IMAGE,
    "icon-size":["interpolate",["exponential",2],["zoom"],DETAIL_ZOOM,iconSize(DETAIL_ZOOM),22,iconSize(22)],
    "icon-allow-overlap":true,"icon-ignore-placement":true,
@@ -32,7 +37,7 @@ async function loadTurbineStyle(){
  await image.decode();
 
  // The centered raster marker and dotted circle from the supplied QGIS style.
- const diameter=185,angle=-89*Math.PI/180,height=diameter*image.height/image.width;
+ const diameter=PROJECT_RD,angle=-89*Math.PI/180,height=diameter*image.height/image.width;
  const offsetX=5,offsetY=-35,outlineWidth=2;
  const cos=Math.cos(angle),sin=Math.sin(angle);
  const xExtent=Math.abs(offsetX*cos-offsetY*sin)+(Math.abs(cos)*diameter+Math.abs(sin)*height)/2;
@@ -114,7 +119,7 @@ function init(){
  function registerImage(){
    if(!m.hasImage(IMAGE))m.addImage(IMAGE,turbineStyle.pixels);
  }
- function addPair(source,overview,styled,geojson,paint,filter,shown,attribution){
+ function addPair(source,overview,styled,geojson,paint,filter,shown,attribution,rd=PROJECT_RD){
    if(!geojson||!m.getStyle())return;
    if(!m.getSource(source))m.addSource(source,{type:"geojson",data:geojson,...(attribution?{attribution}:{})});
    const layout={visibility:shown?"visible":"none"};
@@ -122,13 +127,13 @@ function init(){
    if(turbineStyle&&!m.getLayer(styled)){
      registerImage();
      m.addLayer({id:styled,type:"symbol",source,minzoom:DETAIL_ZOOM,
-       ...(filter?{filter}:{}),layout:{...turbineLayout(turbineStyle),...layout}});
+       ...(filter?{filter}:{}),layout:{...turbineLayout(turbineStyle,rd),...layout}});
      m.setLayerZoomRange(overview,0,DETAIL_ZOOM);
    }
  }
  function restore(){
    if(existingData)try{
-     addPair(EXISTING_SOURCE,EXISTING_LAYER,EXISTING_STYLED,existingData,overviewPaint("#536273"),null,existingToggle.box.checked,EXISTING_ATTR);
+     addPair(EXISTING_SOURCE,EXISTING_LAYER,EXISTING_STYLED,existingData,overviewPaint("#536273"),null,existingToggle.box.checked,EXISTING_ATTR,EXISTING_RD);
      existing.status.textContent=styleFailed?"Изображението на турбината не се зареди.":"";
    }catch(error){existing.status.textContent="Съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);}
    if(data)try{
