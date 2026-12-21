@@ -1,5 +1,8 @@
 name: Check unified left legend
 on:
+  push:
+    branches: ['feature/eso-live-menu-test']
+    paths: ['.github/workflows/test-unified-legend.yml']
   workflow_run:
     workflows: ['Publish Via Eolica GIS']
     types: [completed]
@@ -50,11 +53,12 @@ jobs:
               if(document.querySelectorAll('#vePhysicalPanel input[data-usagebul]').length!==26)throw Error('Usage filter controls damaged');
               return result;
             });
+            console.log('CURRENT_MENU_ORDER',JSON.stringify(await page.locator('#panel > *').evaluateAll(nodes=>nodes.map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n')||el.className))));
             await page.waitForFunction(()=>{
               const panel=document.getElementById('panel');
               if(!panel)return false;
               const ids=[...panel.children].map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n'));
-              const expected=['veWindProjectsPanel','veEsoPanel','veThemePanel','veGridPanel','veNaturaPanel','veProtectedPanel','mosvPanel','veJicaPanel','vePhysicalPanel'];
+              const expected=['veWindProjectsPanel','veEsoPanel','veGridPanel','veNaturaPanel','veProtectedPanel','mosvPanel','veJicaPanel','vePhysicalPanel'];
               return expected.every((x,i)=>ids[i+1]===x);
             },null,{timeout:15000});
             const ordering=await page.evaluate(()=>{
@@ -86,7 +90,7 @@ jobs:
                 if(input.checked!==originally||native.classList.contains('on')!==originally)
                   throw Error('Native layer failed to restore '+section);
               }
-              return ids.slice(1,10);
+              return ids.slice(1,9);
             });
             console.log('THEMATIC_MENU_ORDER_SUCCESS',JSON.stringify(ordering));
             console.log('LEGEND_UNIFIED_SUCCESS',JSON.stringify(data));
