@@ -365,7 +365,7 @@ with tempfile.TemporaryDirectory() as tmp:
     extract_turbines(dest/"obstacles",data_dir/"wind-existing.geojson")
     shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=3" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=4" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")

@@ -58,7 +58,15 @@ const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов 
      projectDot:map.getStyle().layers.find(l=>l.id==="ve-wind-projects-turbines"),
      original:map.queryRenderedFeatures({layers:["obs-sym"]}).map(f=>f.properties.k)
    }),[detail,overview,project]);
-   assert.deepEqual(result.existing.layout,result.projected.layout,"same symbol image, physical size and alignment");
+   const {"icon-size":existingSize,...existingLayout}=result.existing.layout;
+   const {"icon-size":projectSize,...projectLayout}=result.projected.layout;
+   assert.deepEqual(existingLayout,projectLayout,"same raster marker and alignment");
+   assert.deepEqual(existingSize.slice(0,4),projectSize.slice(0,4),"same zoom interpolation");
+   assert.equal(existingSize[5],projectSize[5]);
+   for(const i of [4,6]){
+     assert.deepEqual(existingSize[i][2],projectSize[i][2]);
+     assert.ok(Math.abs(existingSize[i][1]/projectSize[i][1]-90/185)<1e-12,"existing RD 90 m vs unchanged project RD 185 m");
+   }
    assert.equal(result.existing.source,"ve-wind-existing");
    assert.equal(result.dot.source,"ve-wind-existing");
    await page.waitForSelector("#panel > #veWindExistingPanel + #veWindProjectsPanel");
@@ -109,6 +117,6 @@ const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов 
    await page.waitForFunction(()=>!!map.getLayer("ve-wind-existing-turbines-styled"));
    assert.deepEqual(await page.evaluate(()=>mapErrors),[]);
    assert.deepEqual(errors,[]);
-   console.log("PASS: two independent wind layers, identical markers and scaling, nationwide overview, grid-independent toggles and clicks, project master toggle and style restoration.");
+   console.log("PASS: two independent wind layers, identical marker, existing RD 90 m and unchanged project RD 185 m, nationwide overview, grid-independent toggles and clicks, project master toggle and style restoration.");
  }finally{if(browser)await browser.close();srv.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

@@ -16,7 +16,7 @@ on:
       - 'build_map_mosv.py'
       - '.github/workflows/test-eso-grid-layers.yml'
   push:
-    branches: ['feature/eso-grid-integration','feature/eso-layer-order','feature/flh-eso-hover','feature/existing-turbine-style','feature/separate-wind-layers']
+    branches: ['feature/eso-grid-integration','feature/eso-layer-order','feature/flh-eso-hover','feature/existing-turbine-style','feature/separate-wind-layers','feature/existing-turbine-rd90']
   workflow_dispatch:
 permissions:
   contents: read
