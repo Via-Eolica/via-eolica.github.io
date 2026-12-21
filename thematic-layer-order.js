@@ -35,14 +35,17 @@ function alignMenu(){
  }
 }
 let map=null, scheduled=false, busy=false;
+function layerIds(){
+ return map.getLayersOrder?.()??map.getStyle().layers.map(layer=>layer.id);
+}
 function orderMap(){
  if(!map?.getStyle?.()||busy)return;
- const style=map.getStyle(),layers=style?.layers||[];
- if(!layers.length)return;
- const ids=layers.map(l=>l.id);
+ const ids=layerIds();
+ if(!ids.length)return;
  const isExistingWind=id=>/^ve-wind-existing-turbines(?:-styled)?$/.test(id);
  const isProjectWind=id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id);
- const isWind=id=>isExistingWind(id)||isProjectWind(id);
+ const modelId="ve-wind-turbines-3d";
+ const isWind=id=>isExistingWind(id)||isProjectWind(id)||id===modelId;
  const isEso=id=>/^ve-eso-/.test(id);
  // Place the physical and JICA overlays BELOW the priority zones and
  // below the native Natura/Protected-area layers. Do not disturb electrical
@@ -71,7 +74,7 @@ function orderMap(){
      for(let i=overlays.length-1;i>=0;i--){
        const id=overlays[i];
        if(!map.getLayer(id))continue;
-       const current=map.getStyle().layers.map(l=>l.id);
+       const current=layerIds();
        if(current[current.indexOf(id)+1]!==next)map.moveLayer(id,next);
        next=id;
      }
@@ -80,8 +83,9 @@ function orderMap(){
    // groups in a contiguous suffix: ESO directly below all wind markers.
    // Re-read after the lower-group moves and preserve the relative order
    // within both groups, even if another overlay was added asynchronously.
-   const current=map.getStyle().layers.map(l=>l.id);
+   const current=layerIds();
    const high=[...current.filter(isEso),...current.filter(isExistingWind),...current.filter(isProjectWind)];
+   if(current.includes(modelId))high.push(modelId);
    if(high.length){
      const top=current.slice(-high.length);
      if(high.some((id,index)=>id!==top[index])){

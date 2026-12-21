@@ -141,6 +141,7 @@ function init(){
  }
  function blockedAt(point){
    if(window.wxRulerOn)return true;
+   if(window.vePickWindTurbine3D?.(point))return true;
    const turbines=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id));
    if(turbines.length&&m.queryRenderedFeatures(point,{layers:turbines}).length)return true;
    return Boolean(window.veGridFeatureAt?.(point));
@@ -226,8 +227,8 @@ function init(){
  }
  m.on("click",async event=>{
    clearHover();
-   if(blockedAt(event.point))return;
    if(!states.some(state=>state.box.checked&&state.archive))return;
+   if(event.veWindTurbine||blockedAt(event.point))return;
    const version=++tapVersion;
    popup?.remove();
    try{
