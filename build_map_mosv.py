@@ -350,11 +350,15 @@ with tempfile.TemporaryDirectory() as tmp:
 })();
 </script>"""
     s=s.replace("</body>",geolocation+"</body>",1)
-    wind_data=dest/"data"
-    wind_data.mkdir(exist_ok=True)
-    shutil.copy2("data/wind-projects.geojson",wind_data/"wind-projects.geojson")
+    data_dir=dest/"data"
+    data_dir.mkdir(exist_ok=True)
+    shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
     s=s.replace("</body>",'<script src="wind-projects.js?v=1" defer></script>\n</body>',1)
+    for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
+        shutil.copy2(Path("data")/name,data_dir/name)
+    shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
+    s=s.replace("</body>",'<script src="flh-overlays.js?v=1" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
 
 
