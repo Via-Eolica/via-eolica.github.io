@@ -279,9 +279,9 @@
   }
 
   function createPanel() {
-    const host=document.getElementById("veGridPanel");
+    const host=document.getElementById("panel");
     if(!host||document.getElementById("veEsoPanel"))return;
-    root=node("div","ve-eso-panel");root.id="veEsoPanel";
+    root=node("section","psec ve-eso-panel");root.id="veEsoPanel";
     root.append(node("div","ve-eso-title","ЕЛЕКТРОПРЕНОСНА МРЕЖА — ЕСО"));
     const cap=controlSection("capacity","ЕСО — Capacity");
     const cs=state.capacity;
@@ -307,7 +307,11 @@
     join.append(node("h4","ve-eso-project-title","Планирана реконструкция и планирано изграждане (развитие) на електропреносната мрежа до 2031 г."));
     for(const p of PROJECTS) row(join,p.name,swatch(p.legend),js.projects.has(p.key),
       checked=>{setMember(js.projects,p.key,checked);sync("joining");},p.key);
-    host.append(root);
+    // Separate top-level section; thematic-layer-order.js maintains priority.
+    const wind=host.querySelector(":scope > #veWindProjectsPanel");
+    const header=host.querySelector(":scope > .phead");
+    if(wind||header)(wind||header).insertAdjacentElement("afterend",root);
+    else host.append(root);
     fetch("data/eso/metadata.json").then(r=>r.ok?r.json():Promise.reject(Error("metadata")))
       .then(meta=>{
         const dates=Object.values(meta.datasets||{}).map(v=>v.captured_at?.slice(0,10)).filter(Boolean);

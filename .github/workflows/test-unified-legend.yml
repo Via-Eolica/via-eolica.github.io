@@ -1,13 +1,15 @@
 name: Check unified left legend
 on:
-  push:
+  workflow_run:
+    workflows: ['Publish Via Eolica GIS']
+    types: [completed]
     branches: [main]
-    paths: ['.github/workflows/test-unified-legend.yml','unified-layer-legend.css','thematic-layer-order.js','native-layer-controls.js']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Validate published menu and shared legend CSS in Chromium
@@ -27,14 +29,14 @@ jobs:
             page.on('pageerror',e=>console.log('PAGEERROR',e.message));
             const response=await page.goto('https://via-eolica.github.io/?legend-unified=20261213',{waitUntil:'domcontentloaded',timeout:60000});
             if(response.status()!==200)throw Error('Site HTTP '+response.status());
-            await page.waitForFunction(()=>window.map?.loaded?.()&&document.getElementById('soilPanel')&&document.getElementById('vePhysicalPanel')&&document.getElementById('veJicaPanel'),null,{timeout:45000});
+            await page.waitForFunction(()=>window.map?.loaded?.()&&document.getElementById('soilPanel')&&document.getElementById('vePhysicalPanel')&&document.getElementById('veJicaPanel')&&document.getElementById('veEsoPanel')&&document.getElementById('veWindProjectsPanel'),null,{timeout:45000});
             const data=await page.evaluate(()=>{
               const panels=['gwaPanel','cadPanel','mosvPanel','soilPanel','veJicaPanel','vePhysicalPanel'];
               const result=panels.map(id=>{
                 const el=document.getElementById(id);
                 const root=getComputedStyle(el);
-                const summary=el.querySelector(':scope > details > summary');
-                if(!summary)throw Error(id+' missing top level summary');
+                const summary=el.querySelector(':scope > .ve-flat-layer-head .ve-flat-title')||el.querySelector(':scope > details > summary');
+                if(!summary)throw Error(id+' missing top level heading');
                 const head=getComputedStyle(summary);
                 return {id,borderTop:root.borderTopWidth,background:root.backgroundColor,position:root.position,color:root.color,font:root.fontSize,headingSize:head.fontSize,headingWeight:head.fontWeight,headingTransform:head.textTransform,headingColor:head.color};
               });
@@ -52,7 +54,7 @@ jobs:
               const panel=document.getElementById('panel');
               if(!panel)return false;
               const ids=[...panel.children].map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n'));
-              const expected=['veThemePanel','veGridPanel','veNaturaPanel','veProtectedPanel','mosvPanel','veJicaPanel','vePhysicalPanel'];
+              const expected=['veWindProjectsPanel','veEsoPanel','veThemePanel','veGridPanel','veNaturaPanel','veProtectedPanel','mosvPanel','veJicaPanel','vePhysicalPanel'];
               return expected.every((x,i)=>ids[i+1]===x);
             },null,{timeout:15000});
             const ordering=await page.evaluate(()=>{
@@ -84,7 +86,7 @@ jobs:
                 if(input.checked!==originally||native.classList.contains('on')!==originally)
                   throw Error('Native layer failed to restore '+section);
               }
-              return ids.slice(1,8);
+              return ids.slice(1,10);
             });
             console.log('THEMATIC_MENU_ORDER_SUCCESS',JSON.stringify(ordering));
             console.log('LEGEND_UNIFIED_SUCCESS',JSON.stringify(data));
