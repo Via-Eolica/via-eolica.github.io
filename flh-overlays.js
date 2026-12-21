@@ -228,8 +228,8 @@ function init(){
  m.on("click",async event=>{
    if(window.wxRulerOn)return;
    if(!states.some(state=>state.box.checked&&state.archive))return;
-   const turbines="ve-wind-projects-turbines";
-   if(m.getLayer(turbines)&&m.queryRenderedFeatures(event.point,{layers:[turbines]}).length)return;
+   const turbines=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled"].filter(id=>m.getLayer(id));
+   if(turbines.length&&m.queryRenderedFeatures(event.point,{layers:turbines}).length)return;
    const version=++tapVersion;
    popup?.remove();
    try{
