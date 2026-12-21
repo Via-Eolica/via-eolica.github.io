@@ -39,7 +39,9 @@ function orderMap(){
  const style=map.getStyle(),layers=style?.layers||[];
  if(!layers.length)return;
  const ids=layers.map(l=>l.id);
- const isWind=id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id);
+ const isExistingWind=id=>/^ve-wind-existing-turbines(?:-styled)?$/.test(id);
+ const isProjectWind=id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id);
+ const isWind=id=>isExistingWind(id)||isProjectWind(id);
  const isEso=id=>/^ve-eso-/.test(id);
  // Place the physical and JICA overlays BELOW the priority zones and
  // below the native Natura/Protected-area layers. Do not disturb electrical
@@ -78,7 +80,7 @@ function orderMap(){
    // Re-read after the lower-group moves and preserve the relative order
    // within both groups, even if another overlay was added asynchronously.
    const current=map.getStyle().layers.map(l=>l.id);
-   const high=[...current.filter(isEso),...current.filter(isWind)];
+   const high=[...current.filter(isEso),...current.filter(isExistingWind),...current.filter(isProjectWind)];
    if(high.length){
      const top=current.slice(-high.length);
      if(high.some((id,index)=>id!==top[index])){

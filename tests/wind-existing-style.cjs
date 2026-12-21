@@ -1,0 +1,90 @@
+/* Verify shared project/existing turbine symbols with real MapLibre and Chromium. */
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const http=require("node:http");
+const path=require("node:path");
+const {chromium}=require("playwright");
+const root=path.resolve(__dirname,".."),dist=path.dirname(require.resolve("maplibre-gl"));
+const fixture=`<!doctype html><html><meta charset="utf-8"><link rel="stylesheet" href="/maplibre-gl.css"><style>
+html,body{height:100%;margin:0}body{display:flex}#panel{width:240px}#map{flex:1}
+</style><div id="panel"><div class="phead">Layers</div><section id="veGridPanel">Grid</section></div><div id="map"></div>
+<script src="/maplibre-gl.js"></script><script>
+window.map=new maplibregl.Map({container:"map",center:[25,42.5],zoom:13,style:{version:8,sources:{},layers:[{id:"background",type:"background",paint:{"background-color":"#eee"}}]}});
+window.mapErrors=[];
+map.on("error",e=>mapErrors.push(e.error?.message||String(e.error||e)));
+const nativeIds=["obs-sym","obs-sym2","obs-3d","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"];
+window.toggleNative=on=>{
+ if(!on){
+   for(const id of nativeIds.slice().reverse())if(map.getLayer(id))map.removeLayer(id);
+   for(const id of ["wxobs","wxobs3d"])if(map.getSource(id))map.removeSource(id);
+   return;
+ }
+ const points=[["turbine",[25,42.5]],["mast",[25.01,42.5]]].map(([k,coordinates],id)=>({type:"Feature",id,geometry:{type:"Point",coordinates},properties:{k,h:150,mercator_units_per_metre:maplibregl.MercatorCoordinate.fromLngLat(coordinates).meterInMercatorCoordinateUnits()}}));
+ map.addSource("wxobs",{type:"geojson",data:{type:"FeatureCollection",features:points}});
+ map.addSource("wxobs3d",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
+ map.addLayer({id:"obs-sym",type:"circle",source:"wxobs",minzoom:11,filter:["in",["get","k"],["literal",["turbine","mast"]]],paint:{"circle-radius":4}});
+ map.addLayer({id:"obs-sym2",type:"circle",source:"wxobs",minzoom:14,filter:["==",["get","k"],"tower"]});
+ map.addLayer({id:"obs-3d",type:"fill-extrusion",source:"wxobs3d",paint:{"fill-extrusion-height":100}});
+ window.veApplyNativeTurbineStyle?.();
+};
+map.on("load",()=>toggleNative(true));
+</script><script defer src="/wind-projects.js"></script><script defer src="/thematic-layer-order.js"></script></html>`;
+const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов проект",color:"#e31a1c",procedure:"test",registry:"https://example.com"}],features:[{type:"Feature",geometry:{type:"Point",coordinates:[25.02,42.5]},properties:{project_id:"demo"}}]};
+(async()=>{
+ const srv=http.createServer((req,res)=>{
+   const u=new URL(req.url,"http://localhost"),name=u.pathname.slice(1);
+   if(u.pathname==="/"){res.setHeader("content-type","text/html; charset=utf-8");return res.end(fixture);}
+   if(name==="data/wind-projects.geojson"){res.setHeader("content-type","application/json");return res.end(JSON.stringify(catalog));}
+   const file=/^maplibre-gl\.(js|css)$/.test(name)?path.join(dist,name):
+     /^(wind-projects|thematic-layer-order)\.js$/.test(name)?path.join(root,name):null;
+   if(!file||!fs.existsSync(file)){res.writeHead(404);res.end();return;}
+   res.setHeader("content-type",name.endsWith(".js")?"text/javascript":"text/css");res.end(fs.readFileSync(file));
+ });
+ await new Promise(r=>srv.listen(0,"127.0.0.1",r));let browser;
+ try{
+   browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--enable-unsafe-swiftshader"]});
+   const page=await browser.newPage({viewport:{width:1200,height:800}}),errors=[];
+   page.on("pageerror",e=>errors.push(e.message));
+   await page.goto("http://127.0.0.1:"+srv.address().port);
+   const detail="ve-wind-existing-turbines-styled",overview="ve-wind-existing-turbines",project="ve-wind-projects-turbines-styled";
+   await page.waitForFunction(()=>map.getLayer("ve-wind-existing-turbines-styled")&&map.getLayer("ve-wind-projects-turbines-styled"));
+   await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-wind-existing-turbines-styled"]}).length>0);
+   const result=await page.evaluate(([detail,overview,project])=>({
+     existing:map.getStyle().layers.find(l=>l.id===detail),
+     projected:map.getStyle().layers.find(l=>l.id===project),
+     dot:map.getStyle().layers.find(l=>l.id===overview),
+     projectDot:map.getStyle().layers.find(l=>l.id==="ve-wind-projects-turbines"),
+     original:map.queryRenderedFeatures({layers:["obs-sym"]}).map(f=>f.properties.k),
+     oldFilter:map.getFilter("obs-3d"),
+     oldFilter2:map.getFilter("obs-sym2")
+   }),[detail,overview,project]);
+   assert.deepEqual(result.existing.layout,result.projected.layout,"same symbol image, physical size and alignment");
+   assert.equal(result.existing.minzoom,result.projected.minzoom);
+   assert.equal(result.dot.maxzoom,result.projectDot.maxzoom);
+   for(const key of ["circle-radius","circle-opacity","circle-stroke-width","circle-stroke-color"])assert.deepEqual(result.dot.paint[key],result.projectDot.paint[key]);
+   assert.ok(result.original.includes("mast"));
+   assert.ok(!result.original.includes("turbine"),"no duplicate original obstacle symbol");
+   assert.ok(JSON.stringify(result.oldFilter).includes("turbine"),"3D needle excluded");
+   assert.ok(JSON.stringify(result.oldFilter2).includes("turbine"));
+   await page.evaluate(()=>map.jumpTo({zoom:11.5}));
+   await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-wind-existing-turbines"]}).length>0);
+   assert.equal(await page.evaluate(()=>map.queryRenderedFeatures({layers:["ve-wind-existing-turbines-styled"]}).length),0);
+   await page.evaluate(()=>map.addLayer({id:"ve-eso-test",type:"background",paint:{"background-opacity":0}}));
+   await page.waitForFunction(()=>{
+     const ids=map.getStyle().layers.map(l=>l.id);
+     return ids.indexOf("ve-eso-test")<ids.indexOf("ve-wind-existing-turbines")&&ids.indexOf("ve-wind-existing-turbines-styled")<ids.indexOf("ve-wind-projects-turbines");
+   });
+   await page.evaluate(()=>toggleNative(false));
+   assert.equal(await page.evaluate(()=>!!map.getSource("wxobs")),false);
+   assert.equal(await page.evaluate(()=>!!map.getLayer("ve-wind-projects-turbines")),true);
+   await page.evaluate(()=>toggleNative(true));
+   await page.waitForFunction(()=>!!map.getLayer("ve-wind-existing-turbines-styled"));
+   await page.evaluate(()=>map.setStyle({version:8,sources:{},layers:[{id:"background2",type:"background"}]},{diff:false}));
+   await page.waitForFunction(()=>!!map.getLayer("ve-wind-projects-turbines-styled"));
+   await page.evaluate(()=>toggleNative(true));
+   await page.waitForFunction(()=>!!map.getLayer("ve-wind-existing-turbines-styled"));
+   assert.deepEqual(await page.evaluate(()=>mapErrors),[]);
+   assert.deepEqual(errors,[]);
+   console.log("PASS: existing and project turbines share exact marker, scaling, zoom transition, native on/off, no duplicate old icons/3D needles, priority and style restoration.");
+ }finally{if(browser)await browser.close();srv.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;});

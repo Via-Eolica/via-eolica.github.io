@@ -92,7 +92,7 @@ function init(){
    }
    const upper=states.slice(states.indexOf(state)+1).find(other=>m.getLayer(other.levels[0]));
    const anchor=upper?.levels[0]??m.getStyle().layers.find(layer=>
-     /^(ve-wind-projects-|wxnat-|mosv-priority-|soil-bg-|ve-jica-|ve-physical-)/.test(layer.id))?.id;
+     /^(ve-wind-(?:projects|existing)-|wxnat-|mosv-priority-|soil-bg-|ve-jica-|ve-physical-)/.test(layer.id))?.id;
    const [overview,detail]=state.levels;
    if(!m.getLayer(overview)){
      const paint={"fill-opacity":opacity(state),"fill-antialias":false};
@@ -141,7 +141,7 @@ function init(){
  }
  function blockedAt(point){
    if(window.wxRulerOn)return true;
-   const turbines=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled"].filter(id=>m.getLayer(id));
+   const turbines=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id));
    if(turbines.length&&m.queryRenderedFeatures(point,{layers:turbines}).length)return true;
    return Boolean(window.veGridFeatureAt?.(point));
  }

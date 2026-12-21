@@ -109,7 +109,7 @@
   }
 
   function beforeTurbines() {
-    return (m.getStyle()?.layers || []).find(l=>/^ve-wind-projects-turbines(?:-styled)?$/.test(l.id))?.id;
+    return (m.getStyle()?.layers || []).find(l=>/^ve-wind-(?:projects|existing)-turbines(?:-styled)?$/.test(l.id))?.id;
   }
 
   function addLayer(source, cfg) {
@@ -380,7 +380,7 @@
   function gridFeatureAt(point){
     if(!m)return null;
     // Wind turbines are above ESO, so the grid hint must not cover them.
-    const winds=visibleIds(["ve-wind-projects-turbines","ve-wind-projects-turbines-styled"]);
+    const winds=visibleIds(["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"]);
     if(nearby(point,winds,0).length)return null;
     const visible=[];
     for(const source of ["joining","capacity"])if(state[source].enabled)visible.push(...visibleIds([...(layerIds.get(source)||[])]));

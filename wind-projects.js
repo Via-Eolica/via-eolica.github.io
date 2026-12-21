@@ -7,6 +7,20 @@ const STYLED_LAYER=LAYER+"-styled";
 const MARKER_LAYERS=[LAYER,STYLED_LAYER];
 const IMAGE=SOURCE+"-qml-marker";
 const DETAIL_ZOOM=12.5;
+const EXISTING_LAYER="ve-wind-existing-turbines";
+const EXISTING_STYLED=EXISTING_LAYER+"-styled";
+const EXISTING_FILTER=["all",["==",["geometry-type"],"Point"],["==",["get","k"],"turbine"]];
+function overviewPaint(color){
+ return {"circle-color":color,"circle-radius":["interpolate",["linear"],["zoom"],6,2.4,10,4.2,14,6],
+   "circle-opacity":0.95,"circle-stroke-width":1,"circle-stroke-color":"#fff"};
+}
+function turbineLayout({pixels,metres}){
+ const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width,["get","mercator_units_per_metre"]];
+ return {"icon-image":IMAGE,
+   "icon-size":["interpolate",["exponential",2],["zoom"],DETAIL_ZOOM,iconSize(DETAIL_ZOOM),22,iconSize(22)],
+   "icon-allow-overlap":true,"icon-ignore-placement":true,
+   "icon-rotation-alignment":"map","icon-pitch-alignment":"map"};
+}
 const DATA="data/wind-projects.geojson?v=1";
 
 async function loadTurbineStyle(){
@@ -65,20 +79,41 @@ function init(){
    for(const id of MARKER_LAYERS)if(m.getLayer(id))m.setFilter(id,filter);
    popup?.remove();
  }
+ function registerImage(){
+   if(!m.hasImage(IMAGE))m.addImage(IMAGE,turbineStyle.pixels);
+ }
+ function applyNativeTurbineStyle(){
+   // The upstream network owns wxobs and its on/off lifecycle. Do not fetch
+   // another copy or modify its non-turbine features.
+   if(!turbineStyle||!m.getSource("wxobs")||!m.getLayer("obs-sym")||m.getLayer(EXISTING_STYLED))return;
+   const originals=["obs-sym","obs-sym2","obs-3d"].filter(id=>m.getLayer(id))
+     .map(id=>[id,m.getFilter(id)]);
+   const minzoom=m.getLayer("obs-sym").minzoom??11;
+   try{
+     registerImage();
+     m.addLayer({id:EXISTING_LAYER,type:"circle",source:"wxobs",minzoom,maxzoom:DETAIL_ZOOM,
+       filter:EXISTING_FILTER,paint:overviewPaint("#536273")});
+     m.addLayer({id:EXISTING_STYLED,type:"symbol",source:"wxobs",minzoom:DETAIL_ZOOM,
+       filter:EXISTING_FILTER,layout:turbineLayout(turbineStyle)});
+     // The existing grid icon/3D needle must not duplicate the shared marker.
+     // Preserve all original filters for towers, portals and other obstacles.
+     for(const [id,filter] of originals){
+       const exclude=["!=",["get","k"],"turbine"];
+       m.setFilter(id,filter?["all",filter,exclude]:exclude);
+     }
+   }catch(error){
+     for(const id of [EXISTING_STYLED,EXISTING_LAYER])if(m.getLayer(id))m.removeLayer(id);
+     for(const [id,filter] of originals)if(m.getLayer(id))m.setFilter(id,filter??null);
+     console.warn("Via Eolica existing turbine marker; using original symbol",error);
+   }
+ }
+ // The upstream obsLayers hook runs after each source recreation and toggle.
+ window.veApplyNativeTurbineStyle=applyNativeTurbineStyle;
  function addStyledLayer(){
    if(!turbineStyle||m.getLayer(STYLED_LAYER))return;
-   const {pixels,metres}=turbineStyle;
-   if(!m.hasImage(IMAGE))m.addImage(IMAGE,pixels);
-   const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width,["get","mercator_units_per_metre"]];
-   m.addLayer({
-     id:STYLED_LAYER,type:"symbol",source:SOURCE,minzoom:DETAIL_ZOOM,filter:projectFilter(),
-     layout:{
-       "icon-image":IMAGE,
-       "icon-size":["interpolate",["exponential",2],["zoom"],DETAIL_ZOOM,iconSize(DETAIL_ZOOM),22,iconSize(22)],
-       "icon-allow-overlap":true,"icon-ignore-placement":true,
-       "icon-rotation-alignment":"map","icon-pitch-alignment":"map"
-     }
-   });
+   registerImage();
+   m.addLayer({id:STYLED_LAYER,type:"symbol",source:SOURCE,minzoom:DETAIL_ZOOM,
+     filter:projectFilter(),layout:turbineLayout(turbineStyle)});
    m.setLayerZoomRange(LAYER,0,DETAIL_ZOOM);
  }
  function addToMap(){
@@ -89,11 +124,7 @@ function init(){
        const colors=[...projects.values()].flatMap(project=>[project.id,project.color]);
        m.addLayer({
          id:LAYER,type:"circle",source:SOURCE,filter:projectFilter(),
-         paint:{
-           "circle-color":["match",["get","project_id"],...colors,"#536273"],
-           "circle-radius":["interpolate",["linear"],["zoom"],6,2.4,10,4.2,14,6],
-           "circle-opacity":0.95,"circle-stroke-width":1,"circle-stroke-color":"#fff"
-         }
+         paint:overviewPaint(["match",["get","project_id"],...colors,"#536273"])
        });
      }
      addStyledLayer();
@@ -103,8 +134,8 @@ function init(){
      console.error("Via Eolica wind projects",error);
    }
  }
- m.on("style.load",addToMap);
- m.once("load",addToMap);
+ m.on("style.load",()=>{addToMap();applyNativeTurbineStyle();});
+ m.once("load",()=>{addToMap();applyNativeTurbineStyle();});
 
  function showProject(project){
    const row=document.createElement("div");row.className="ve-native-label";
@@ -159,7 +190,7 @@ function init(){
    m.on("mouseleave",id,()=>{if(!window.wxRulerOn)m.getCanvas().style.cursor="";});
  }
 
- loadTurbineStyle().then(style=>{turbineStyle=style;addToMap();}).catch(error=>{
+ loadTurbineStyle().then(style=>{turbineStyle=style;applyNativeTurbineStyle();addToMap();}).catch(error=>{
    styleFailed=true;
    if(data)status.textContent="Изображението на турбината не се зареди.";
    console.error("Via Eolica turbine marker",error);
