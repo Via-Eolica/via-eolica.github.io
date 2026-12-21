@@ -42,7 +42,7 @@ function getCellReader(){
 }
 
 function init(){
- const m=window.map,panel=document.getElementById("panel"),crosshair=document.getElementById("ctrhair");
+ const m=window.map,panel=document.getElementById("panel");
  if(!m||!panel||document.getElementById("veFlhPanel"))return;
  const section=document.createElement("section");section.id="veFlhPanel";section.className="psec ve-native-layer";
  const details=document.createElement("details"),heading=document.createElement("summary");
@@ -75,15 +75,8 @@ function init(){
  });
  details.append(heading,controls,legend);section.append(details);panel.append(section);
 
- const readout=document.createElement("output");readout.id="veFlhCrosshairValue";
- readout.hidden=true;readout.setAttribute("aria-live","polite");
- readout.style.cssText="position:absolute;left:50%;top:calc(50% + 17px);transform:translateX(-50%);z-index:6;"+
-   "pointer-events:none;width:max-content;max-width:min(310px,calc(100vw - 28px));white-space:pre-line;"+
-   "padding:4px 8px;border:1px solid var(--border);border-radius:7px;background:var(--glass-strong,#fff);"+
-   "color:var(--fg,#222);box-shadow:var(--shadow);font:600 12px/1.45 system-ui,sans-serif;text-align:center";
- crosshair?.insertAdjacentElement("afterend",readout);
-
- let popup,tapVersion=0,readoutVersion=0,readoutTimer=0;
+ // Exact cell values are shown at the mouse position, not at the central crosshair.
+ let popup,hoverPopup,tapVersion=0,hoverVersion=0,hoverTimer=0,hoverPending=false,hoverEvent=null;
  const opacity=state=>(100-state.slider.valueAsNumber)/100;
  function color(field){
    return ["step",["get",field],COLORS[0],...STOPS.slice(1).flatMap((value,i)=>[value,COLORS[i+1]])];
@@ -140,50 +133,58 @@ function init(){
      [result.value]:[]);
    return {readings,failed:results.some(result=>result.status==="rejected")};
  }
- function showReadout(message){
-   readout.hidden=!message;
-   if(readout.textContent!==message)readout.textContent=message;
+ function clearHover(){
+   hoverVersion++;
+   hoverEvent=null;
+   clearTimeout(hoverTimer);hoverTimer=0;
+   hoverPopup?.remove();hoverPopup=null;
  }
- async function refreshReadout(version){
-   const selected=states.filter(state=>state.box.checked);
-   if(!selected.length)return;
-   if(!selected.some(state=>state.archive)){
-     showReadout(selected.every(state=>state.failed)?"FLH · грешка при зареждане":"Зареждане на FLH…");
-     return;
+ function blockedAt(point){
+   if(window.wxRulerOn)return true;
+   const turbines=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled"].filter(id=>m.getLayer(id));
+   if(turbines.length&&m.queryRenderedFeatures(point,{layers:turbines}).length)return true;
+   return Boolean(window.veGridFeatureAt?.(point));
+ }
+ function valueContent(readings){
+   const box=document.createElement("div");box.className="ve-flh-values";
+   for(const {state,value} of readings){
+     const name=document.createElement("strong"),line=document.createElement("div");
+     name.textContent=state.name;line.textContent="FLH "+format(value);box.append(name,line);
    }
-   const mark=crosshair.getBoundingClientRect(),canvas=m.getCanvas().getBoundingClientRect();
-   const coordinates=m.unproject([mark.left+mark.width/2-canvas.left,mark.top+mark.height/2-canvas.top]);
+   return box;
+ }
+ function queueHover(){
+   if(!hoverTimer&&!hoverPending&&hoverEvent)hoverTimer=setTimeout(refreshHover,75);
+ }
+ async function refreshHover(){
+   hoverTimer=0;
+   if(!hoverEvent)return;
+   const event=hoverEvent,version=hoverVersion;
+   hoverEvent=null;hoverPending=true;
    try{
-     const {readings,failed}=await valuesAt(coordinates);
-     if(version!==readoutVersion)return;
-     const lines=readings.map(({state,value})=>(selected.length>1?state.name+" · ":"FLH ")+format(value));
-     showReadout(lines.join("\n")||(failed?"FLH · грешка при зареждане":"FLH · няма данни"));
+     const {readings}=await valuesAt(event.lngLat);
+     if(version!==hoverVersion||blockedAt(event.point)||!readings.length)return;
+     hoverPopup?.remove();
+     hoverPopup=new maplibregl.Popup({closeButton:false,closeOnClick:false,offset:12,maxWidth:"280px",className:"ve-map-hover-popup"})
+       .setLngLat(event.lngLat).setDOMContent(valueContent(readings)).addTo(m);
    }catch(error){
-     if(version===readoutVersion)showReadout("FLH · грешка при зареждане");
+     if(version===hoverVersion)console.warn("Via Eolica FLH value",error);
+   }finally{
+     hoverPending=false;queueHover();
    }
  }
- function scheduleReadout(){
-   if(!crosshair)return;
-   readoutVersion++;
-   if(!states.some(state=>state.box.checked)){
-     clearTimeout(readoutTimer);
-     readoutTimer=0;
-     showReadout("");
-     return;
-   }
-   if(!readoutTimer)readoutTimer=setTimeout(()=>{
-     readoutTimer=0;
-     refreshReadout(readoutVersion);
-   },65);
+ function scheduleHover(event){
+   if(!states.some(state=>state.box.checked&&state.archive)||m.isMoving?.()||blockedAt(event.point)){clearHover();return;}
+   hoverVersion++;
+   hoverPopup?.remove();hoverPopup=null;
+   hoverEvent=event;
+   queueHover();
  }
- m.on("style.load",restore);
+ m.on("style.load",()=>{clearHover();restore();});
  m.once("load",restore);
- m.on("movestart",()=>{
-   if(!readout.hidden)showReadout("FLH …");
- });
- m.on("move",scheduleReadout);
- m.on("moveend",scheduleReadout);
- m.on("resize",scheduleReadout);
+ m.on("movestart",clearHover);
+ m.on("mouseout",clearHover);
+ m.on("mousemove",scheduleHover);
  m.on("sourcedata",event=>{
    if(!event.isSourceLoaded)return;
    const state=states.find(layer=>layer.id===event.sourceId);
@@ -204,7 +205,7 @@ function init(){
      state.opacityControl.hidden=!state.box.checked;
      legend.hidden=!states.some(layer=>layer.box.checked);
      state.failed=false;
-     scheduleReadout();
+     clearHover();
      if(!state.box.checked){
        state.status.textContent="";
        for(const id of state.levels)if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
@@ -220,27 +221,20 @@ function init(){
          state.failed=true;
          state.status.textContent="Слоят не се зареди. "+error.message;
        }
-     }finally{
-       scheduleReadout();
      }
    });
  }
  m.on("click",async event=>{
-   if(window.wxRulerOn)return;
+   clearHover();
+   if(blockedAt(event.point))return;
    if(!states.some(state=>state.box.checked&&state.archive))return;
-   const turbines=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled"].filter(id=>m.getLayer(id));
-   if(turbines.length&&m.queryRenderedFeatures(event.point,{layers:turbines}).length)return;
    const version=++tapVersion;
    popup?.remove();
    try{
      const {readings}=await valuesAt(event.lngLat);
      if(version!==tapVersion||window.wxRulerOn||!readings.length)return;
-     const box=document.createElement("div");
-     for(const {state,value} of readings){
-       const name=document.createElement("strong"),line=document.createElement("div");
-       name.textContent=state.name;line.textContent="FLH "+format(value);box.append(name,line);
-     }
-     popup=new maplibregl.Popup({maxWidth:"280px"}).setLngLat(event.lngLat).setDOMContent(box).addTo(m);
+     if(blockedAt(event.point))return;
+     popup=new maplibregl.Popup({maxWidth:"280px"}).setLngLat(event.lngLat).setDOMContent(valueContent(readings)).addTo(m);
    }catch(error){
      console.warn("Via Eolica FLH value",error);
    }

@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'eso-grid-layers.*'
+      - 'flh-overlays.js'
+      - 'tests/flh-hover.cjs'
       - 'thematic-layer-order.js'
       - 'data/eso/**'
       - 'scripts/import_eso_har.py'
@@ -10,7 +12,7 @@ on:
       - 'build_map_mosv.py'
       - '.github/workflows/test-eso-grid-layers.yml'
   push:
-    branches: ['feature/eso-grid-integration','feature/eso-layer-order']
+    branches: ['feature/eso-grid-integration','feature/eso-layer-order','feature/flh-eso-hover']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 tests/check_eso_data.py
       - run: python3 -m py_compile scripts/import_eso_har.py build_map_mosv.py
-      - run: node --check eso-grid-layers.js && node --check thematic-layer-order.js
+      - run: node --check eso-grid-layers.js && node --check thematic-layer-order.js && node --check flh-overlays.js
       - name: Install browser test dependencies
         run: |
           npm install --prefix "$RUNNER_TEMP/eso-tests" --no-audit --no-fund playwright maplibre-gl@4.7.1
@@ -30,6 +32,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/eso-tests/node_modules
         run: |
+          node tests/flh-hover.cjs
           node tests/eso-grid-layers.cjs
           ESO_SCREENSHOT="$RUNNER_TEMP/eso-map.png" node tests/eso-grid-maplibre.cjs
       - uses: actions/upload-artifact@v4
