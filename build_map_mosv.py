@@ -35,24 +35,12 @@ with tempfile.TemporaryDirectory() as tmp:
     # ESO has its own detailed click window. Suppress the upstream chooser only on ESO hits.
     click_anchor = "    if (window.wxRulerOn) return; // measure tool active: a click places a pin, not a zone popup"
     assert click_anchor in s
-    s = s.replace(click_anchor, click_anchor + "\n    var veGridHit = window.veGridFeatureAt && window.veGridFeatureAt(e.point); if (veGridHit && veGridHit.source !== 'native') return;\n    var veProjectWind = ['ve-wind-projects-turbines','ve-wind-projects-turbines-styled'].filter(function(id){return map.getLayer(id);}); if(veProjectWind.length && map.queryRenderedFeatures(e.point,{layers:veProjectWind}).length) return;", 1)
-    # Reuse the project turbine marker for existing native network turbines.
-    # The original network still owns source loading, toggling and click details.
-    old_ids = "var OBS_IDS = ['obs-rail', 'obs-lift', 'obs-minor', 'obs-eso-case', 'obs-eso', 'obs-line-case', 'obs-line', 'obs-sup', 'obs-3d', 'obs-sym', 'obs-sym2'];"
-    assert old_ids in s
-    s = s.replace(old_ids, old_ids[:-2] + ", 've-wind-existing-turbines', 've-wind-existing-turbines-styled'];", 1)
-    old_pick = "['obs-sym', 'obs-sym2', 'obs-3d', 'obs-sup', 'obs-line', 'obs-eso', 'obs-minor', 'obs-lift', 'obs-rail']"
-    # The upstream click chooser uses a compact list; the hover handlers
-    # use a spaced list. Patch each exact occurrence.
-    for pick in (old_pick, old_pick.replace(", ", ",")):
-        assert s.count(pick) == 1
-        s = s.replace(pick, "['ve-wind-existing-turbines', 've-wind-existing-turbines-styled', " + pick[1:], 1)
-    last_symbol = "  S('obs-sym2', small, OBS_Z_SMALL);"
-    assert last_symbol in s
-    s = s.replace(last_symbol, last_symbol + "\n  if (window.veApplyNativeTurbineStyle) window.veApplyNativeTurbineStyle();", 1)
+    s = s.replace(click_anchor, click_anchor + "\n    var veGridHit = window.veGridFeatureAt && window.veGridFeatureAt(e.point); if (veGridHit && veGridHit.source !== 'native') return;\n    var veProjectWind = ['ve-wind-projects-turbines','ve-wind-projects-turbines-styled','ve-wind-existing-turbines','ve-wind-existing-turbines-styled'].filter(function(id){return map.getLayer(id);}); if(veProjectWind.length && map.queryRenderedFeatures(e.point,{layers:veProjectWind}).length) return;", 1)
+    # Move turbines out of the grid source. Coordinates still include every
+    # delta row and the skipped row's original id counter is retained.
     native_point = "    out.push({type: 'Feature', id: base + n++, geometry: {type: 'Point', coordinates: [x / S, y / S]}, properties: pr}); });"
     assert native_point in s
-    s = s.replace(native_point, "    if (pr.k === 'turbine') pr.mercator_units_per_metre = maplibregl.MercatorCoordinate.fromLngLat([x / S, y / S]).meterInMercatorCoordinateUnits();\n" + native_point, 1)
+    s = s.replace(native_point, "    if (pr.k === 'turbine'){ n++; return; }\n" + native_point, 1)
     # Keep upstream DOM nodes for its event handlers, but hide aviation controls.
     title = "Via Eolica – Interactive RES GIS and Environmental Map of Bulgaria"
     s = re.sub(r"brand:'(?:Дрон зони в България|Bulgaria Drone Zones)'", "brand:'"+title+"'", s)
@@ -373,9 +361,11 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",geolocation+"</body>",1)
     data_dir=dest/"data"
     data_dir.mkdir(exist_ok=True)
+    from scripts.extract_existing_wind import extract_turbines
+    extract_turbines(src/"obstacles",data_dir/"wind-existing.geojson")
     shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=2" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=3" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")

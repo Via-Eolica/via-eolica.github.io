@@ -32,7 +32,7 @@ jobs:
             page.on('pageerror',e=>console.log('PAGEERROR',e.message));
             const response=await page.goto('https://via-eolica.github.io/?legend-unified=20261213',{waitUntil:'domcontentloaded',timeout:60000});
             if(response.status()!==200)throw Error('Site HTTP '+response.status());
-            await page.waitForFunction(()=>window.map?.loaded?.()&&document.getElementById('soilPanel')&&document.getElementById('vePhysicalPanel')&&document.getElementById('veJicaPanel')&&document.getElementById('veEsoPanel')&&document.getElementById('veWindProjectsPanel'),null,{timeout:45000});
+            await page.waitForFunction(()=>window.map?.loaded?.()&&document.getElementById('soilPanel')&&document.getElementById('vePhysicalPanel')&&document.getElementById('veJicaPanel')&&document.getElementById('veEsoPanel')&&document.getElementById('veWindProjectsPanel')&&document.getElementById('veWindExistingPanel'),null,{timeout:45000});
             const data=await page.evaluate(()=>{
               const panels=['gwaPanel','cadPanel','mosvPanel','soilPanel','veJicaPanel','vePhysicalPanel'];
               const result=panels.map(id=>{
@@ -53,12 +53,31 @@ jobs:
               if(document.querySelectorAll('#vePhysicalPanel input[data-usagebul]').length!==26)throw Error('Usage filter controls damaged');
               return result;
             });
+            await page.waitForFunction(()=>window.map?.getLayer('ve-wind-existing-turbines')&&window.map?.getLayer('ve-wind-projects-turbines'),null,{timeout:45000});
+            const windLayerState=await page.evaluate(()=>{
+              const toggle=document.getElementById('veWindExistingToggle');
+              const master=document.getElementById('veWindProjectsToggle');
+              const grid=document.getElementById('cbObs');
+              if(!toggle||!master||!grid)throw Error('Missing independent wind controls');
+              const origGrid=grid.classList.contains('on');
+              const origExisting=toggle.checked;
+              toggle.click();
+              if(map.getLayoutProperty('ve-wind-existing-turbines','visibility')!==(toggle.checked?'visible':'none'))throw Error('Existing wind toggle not synchronized');
+              if(grid.classList.contains('on')!==origGrid)throw Error('Existing wind toggle changed native grid');
+              toggle.click();
+              if(toggle.checked!==origExisting)throw Error('Existing visibility did not restore');
+              const points=document.querySelectorAll('#veWindProjectsPanel input[data-project]');
+              if(!points.length)throw Error('Missing project controls');
+              if(window.map.getLayer('ve-wind-existing-turbines').source!=='ve-wind-existing')throw Error('Existing turbines still depend on native grid source');
+              return {existing:toggle.checked,projects:master.checked,projectsCount:points.length,nativeGrid:origGrid};
+            });
+            console.log('WIND_LAYER_INDEPENDENCE_SUCCESS',JSON.stringify(windLayerState));
             console.log('CURRENT_MENU_ORDER',JSON.stringify(await page.locator('#panel > *').evaluateAll(nodes=>nodes.map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n')||el.className))));
             await page.waitForFunction(()=>{
               const panel=document.getElementById('panel');
               if(!panel)return false;
               const ids=[...panel.children].map(el=>el.id||el.querySelector('.psh')?.getAttribute('data-i18n'));
-              const expected=['veWindProjectsPanel','veEsoPanel','veGridPanel','veNaturaPanel','veProtectedPanel','mosvPanel','veJicaPanel','vePhysicalPanel'];
+              const expected=['veWindExistingPanel','veWindProjectsPanel','veEsoPanel','veGridPanel','veNaturaPanel','veProtectedPanel','mosvPanel','veJicaPanel','vePhysicalPanel'];
               return expected.every((x,i)=>ids[i+1]===x);
             },null,{timeout:15000});
             const ordering=await page.evaluate(()=>{
@@ -90,7 +109,7 @@ jobs:
                 if(input.checked!==originally||native.classList.contains('on')!==originally)
                   throw Error('Native layer failed to restore '+section);
               }
-              return ids.slice(1,9);
+              return ids.slice(1,10);
             });
             console.log('THEMATIC_MENU_ORDER_SUCCESS',JSON.stringify(ordering));
             console.log('LEGEND_UNIFIED_SUCCESS',JSON.stringify(data));

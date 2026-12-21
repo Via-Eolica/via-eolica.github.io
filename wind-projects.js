@@ -7,9 +7,12 @@ const STYLED_LAYER=LAYER+"-styled";
 const MARKER_LAYERS=[LAYER,STYLED_LAYER];
 const IMAGE=SOURCE+"-qml-marker";
 const DETAIL_ZOOM=12.5;
-const EXISTING_LAYER="ve-wind-existing-turbines";
+const EXISTING_SOURCE="ve-wind-existing";
+const EXISTING_LAYER=EXISTING_SOURCE+"-turbines";
 const EXISTING_STYLED=EXISTING_LAYER+"-styled";
-const EXISTING_FILTER=["all",["==",["geometry-type"],"Point"],["==",["get","k"],"turbine"]];
+const EXISTING_LAYERS=[EXISTING_LAYER,EXISTING_STYLED];
+const EXISTING_DATA="data/wind-existing.geojson?v=1";
+const EXISTING_ATTR='<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>';
 function overviewPaint(color){
  return {"circle-color":color,"circle-radius":["interpolate",["linear"],["zoom"],6,2.4,10,4.2,14,6],
    "circle-opacity":0.95,"circle-stroke-width":1,"circle-stroke-color":"#fff"};
@@ -59,89 +62,90 @@ async function loadTurbineStyle(){
 function init(){
  const m=window.map,panel=document.getElementById("panel");
  if(!m||!panel||document.getElementById("veWindProjectsPanel"))return;
-
- const section=document.createElement("section");
- section.id="veWindProjectsPanel";section.className="psec ve-native-layer";
- const details=document.createElement("details");details.open=true;
- const header=document.createElement("summary");header.textContent="Вятърни паркове";
- const list=document.createElement("div");
- const status=document.createElement("div");status.className="flnote";status.setAttribute("role","status");
- status.textContent="Зареждане на проектите…";
- details.append(header,list,status);section.append(details);panel.append(section);
-
- const projects=new Map();
- const visible=new Set();
- let data=null,popup=null,turbineStyle=null,styleFailed=false;
+ const makeSection=(id,title)=>{
+   const section=document.createElement("section");section.id=id;section.className="psec ve-native-layer";
+   const details=document.createElement("details");details.open=true;
+   const header=document.createElement("summary");header.textContent=title;
+   const list=document.createElement("div");
+   const status=document.createElement("div");status.className="flnote";status.setAttribute("role","status");
+   details.append(header,list,status);section.append(details);panel.append(section);
+   return {section,list,status};
+ };
+ const existing=makeSection("veWindExistingPanel","Вятърни паркове в експлоатация");
+ const projectsPanel=makeSection("veWindProjectsPanel","Проектни вятърни паркове");
+ const createToggle=(parent,labelText,id)=>{
+   const label=document.createElement("label");label.className="ve-native-label";
+   const box=document.createElement("input");box.type="checkbox";box.id=id;box.checked=true;
+   const labelNode=document.createElement("span");labelNode.textContent=labelText;
+   label.append(box,labelNode);parent.append(label);
+   return {box,label:labelNode};
+ };
+ const existingToggle=createToggle(existing.list,"Съществуващи ветрогенератори","veWindExistingToggle");
+ const projectToggle=createToggle(projectsPanel.list,"Всички проектни паркове","veWindProjectsToggle");
+ projectToggle.box.disabled=true;
+ existing.status.textContent="Зареждане на съществуващите турбини…";
+ projectsPanel.status.textContent="Зареждане на проектите…";
+ const note=document.createElement("div");note.className="flnote";
+ note.textContent="Картографирани в OpenStreetMap; експлоатационният статус не е потвърден от официален регистър.";
+ existing.list.append(note);
+ const projects=new Map(),visible=new Set(),projectBoxes=new Map();
+ let data=null,existingData=null,existingMeta={},popup=null,turbineStyle=null,styleFailed=false;
 
  const projectFilter=()=>["in",["get","project_id"],["literal",[...visible]]];
- function syncVisibility(){
+ function syncProjectVisibility(){
    const filter=projectFilter();
    for(const id of MARKER_LAYERS)if(m.getLayer(id))m.setFilter(id,filter);
+   projectToggle.box.checked=projects.size>0&&visible.size===projects.size;
+   projectToggle.box.indeterminate=visible.size>0&&visible.size<projects.size;
    popup?.remove();
  }
+ function syncExistingVisibility(){
+   for(const id of EXISTING_LAYERS)if(m.getLayer(id))m.setLayoutProperty(id,"visibility",existingToggle.box.checked?"visible":"none");
+   popup?.remove();
+ }
+ existingToggle.box.addEventListener("change",syncExistingVisibility);
+ projectToggle.box.addEventListener("change",()=>{
+   for(const [id,box] of projectBoxes){
+     box.checked=projectToggle.box.checked;
+     if(box.checked)visible.add(id);else visible.delete(id);
+   }
+   syncProjectVisibility();
+ });
  function registerImage(){
    if(!m.hasImage(IMAGE))m.addImage(IMAGE,turbineStyle.pixels);
  }
- function applyNativeTurbineStyle(){
-   // The upstream network owns wxobs and its on/off lifecycle. Do not fetch
-   // another copy or modify its non-turbine features.
-   if(!turbineStyle||!m.getSource("wxobs")||!m.getLayer("obs-sym")||m.getLayer(EXISTING_STYLED))return;
-   const originals=["obs-sym","obs-sym2","obs-3d"].filter(id=>m.getLayer(id))
-     .map(id=>[id,m.getFilter(id)]);
-   const minzoom=m.getLayer("obs-sym").minzoom??11;
-   try{
+ function addPair(source,overview,styled,geojson,paint,filter,shown,attribution){
+   if(!geojson||!m.getStyle())return;
+   if(!m.getSource(source))m.addSource(source,{type:"geojson",data:geojson,...(attribution?{attribution}:{})});
+   const layout={visibility:shown?"visible":"none"};
+   if(!m.getLayer(overview))m.addLayer({id:overview,type:"circle",source,layout,paint,...(filter?{filter}:{})});
+   if(turbineStyle&&!m.getLayer(styled)){
      registerImage();
-     m.addLayer({id:EXISTING_LAYER,type:"circle",source:"wxobs",minzoom,maxzoom:DETAIL_ZOOM,
-       filter:EXISTING_FILTER,paint:overviewPaint("#536273")});
-     m.addLayer({id:EXISTING_STYLED,type:"symbol",source:"wxobs",minzoom:DETAIL_ZOOM,
-       filter:EXISTING_FILTER,layout:turbineLayout(turbineStyle)});
-     // The existing grid icon/3D needle must not duplicate the shared marker.
-     // Preserve all original filters for towers, portals and other obstacles.
-     for(const [id,filter] of originals){
-       const exclude=["!=",["get","k"],"turbine"];
-       m.setFilter(id,filter?["all",filter,exclude]:exclude);
-     }
-   }catch(error){
-     for(const id of [EXISTING_STYLED,EXISTING_LAYER])if(m.getLayer(id))m.removeLayer(id);
-     for(const [id,filter] of originals)if(m.getLayer(id))m.setFilter(id,filter??null);
-     console.warn("Via Eolica existing turbine marker; using original symbol",error);
+     m.addLayer({id:styled,type:"symbol",source,minzoom:DETAIL_ZOOM,
+       ...(filter?{filter}:{}),layout:{...turbineLayout(turbineStyle),...layout}});
+     m.setLayerZoomRange(overview,0,DETAIL_ZOOM);
    }
  }
- // The upstream obsLayers hook runs after each source recreation and toggle.
- window.veApplyNativeTurbineStyle=applyNativeTurbineStyle;
- function addStyledLayer(){
-   if(!turbineStyle||m.getLayer(STYLED_LAYER))return;
-   registerImage();
-   m.addLayer({id:STYLED_LAYER,type:"symbol",source:SOURCE,minzoom:DETAIL_ZOOM,
-     filter:projectFilter(),layout:turbineLayout(turbineStyle)});
-   m.setLayerZoomRange(LAYER,0,DETAIL_ZOOM);
+ function restore(){
+   if(existingData)try{
+     addPair(EXISTING_SOURCE,EXISTING_LAYER,EXISTING_STYLED,existingData,overviewPaint("#536273"),null,existingToggle.box.checked,EXISTING_ATTR);
+     existing.status.textContent=styleFailed?"Изображението на турбината не се зареди.":"";
+   }catch(error){existing.status.textContent="Съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);}
+   if(data)try{
+     const colors=[...projects.values()].flatMap(project=>[project.id,project.color]);
+     addPair(SOURCE,LAYER,STYLED_LAYER,data,overviewPaint(["match",["get","project_id"],...colors,"#536273"]),projectFilter(),true);
+     projectsPanel.status.textContent=styleFailed?"Изображението на турбината не се зареди.":"";
+   }catch(error){projectsPanel.status.textContent="Проектните турбини не се заредиха.";console.error("Via Eolica wind projects",error);}
  }
- function addToMap(){
-   if(!data||!m.getStyle())return;
-   try{
-     if(!m.getSource(SOURCE))m.addSource(SOURCE,{type:"geojson",data});
-     if(!m.getLayer(LAYER)){
-       const colors=[...projects.values()].flatMap(project=>[project.id,project.color]);
-       m.addLayer({
-         id:LAYER,type:"circle",source:SOURCE,filter:projectFilter(),
-         paint:overviewPaint(["match",["get","project_id"],...colors,"#536273"])
-       });
-     }
-     addStyledLayer();
-     status.textContent=styleFailed?"Изображението на турбината не се зареди.":"";
-   }catch(error){
-     status.textContent="Точките на вятърните паркове не се заредиха.";
-     console.error("Via Eolica wind projects",error);
-   }
- }
- m.on("style.load",()=>{addToMap();applyNativeTurbineStyle();});
- m.once("load",()=>{addToMap();applyNativeTurbineStyle();});
+ m.on("style.load",restore);
+ m.once("load",restore);
 
  function showProject(project){
    const row=document.createElement("div");row.className="ve-native-label";
    row.style.alignItems="center";
-   const box=document.createElement("input");box.type="checkbox";box.checked=true;
+   const box=document.createElement("input");box.type="checkbox";box.checked=visible.has(project.id);
    box.dataset.project=project.id;
+   projectBoxes.set(project.id,box);
    box.setAttribute("aria-label","Покажи "+project.name);
    const dot=document.createElement("span");dot.setAttribute("aria-hidden","true");
    dot.style.cssText="width:10px;height:10px;flex:none;border-radius:50%;background:"+project.color;
@@ -150,14 +154,14 @@ function init(){
    focus.title="Приближи до "+project.name;
    box.addEventListener("change",()=>{
      if(box.checked)visible.add(project.id);else visible.delete(project.id);
-     syncVisibility();
+     syncProjectVisibility();
    });
    focus.addEventListener("click",()=>{
-     box.checked=true;visible.add(project.id);syncVisibility();
+     box.checked=true;visible.add(project.id);syncProjectVisibility();
      window.closePanel?.();
      m.fitBounds(project.bounds,{padding:48,maxZoom:14});
    });
-   row.append(box,dot,focus);list.append(row);
+   row.append(box,dot,focus);projectsPanel.list.append(row);
  }
  function detail(box,text){
    const line=document.createElement("div");line.textContent=text;box.append(line);
@@ -168,58 +172,83 @@ function init(){
    line.append(link);box.append(line);
  }
  function showTurbine(event){
-   const point=event.features?.[0];
-   if(window.wxRulerOn||!point)return;
-   const p=point.properties,project=projects.get(p.project_id);
-   if(!project)return;
-   const box=document.createElement("div"),heading=document.createElement("strong");
-   heading.textContent=project.name;box.append(heading);
-   detail(box,"Проектна турбина"+(p.turbine_id?" "+p.turbine_id:"")+(p.local_id?" · "+p.local_id:""));
-   if(p.settlement)detail(box,p.settlement);
-   if(p.parcel_id)detail(box,"ПИ "+p.parcel_id);
-   detail(box,project.procedure);
-   reference(box,"Преписка в регистъра на МОСВ",project.registry);
-   if(project.decision)reference(box,"Решение на компетентния орган",project.decision);
-   if(project.notice)reference(box,"Координатна таблица в уведомлението",project.notice);
+   if(window.wxRulerOn)return;
+   // One click handler, priority to project features when they overlap.
+   const layers=[...MARKER_LAYERS,...EXISTING_LAYERS].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
+   if(!layers.length)return;
+   const hits=m.queryRenderedFeatures(event.point,{layers});
+   const point=hits.find(f=>MARKER_LAYERS.includes(f.layer.id))||hits[0];
+   if(!point)return;
+   const p=point.properties,box=document.createElement("div"),heading=document.createElement("strong");
+   box.className="ve-wind-turbine-popup";
+   if(MARKER_LAYERS.includes(point.layer.id)){
+     const project=projects.get(p.project_id);if(!project)return;
+     heading.textContent=project.name;box.append(heading);
+     detail(box,"Проектна турбина"+(p.turbine_id?" "+p.turbine_id:"")+(p.local_id?" · "+p.local_id:""));
+     if(p.settlement)detail(box,p.settlement);
+     if(p.parcel_id)detail(box,"ПИ "+p.parcel_id);
+     detail(box,project.procedure);
+     reference(box,"Преписка в регистъра на МОСВ",project.registry);
+     if(project.decision)reference(box,"Решение на компетентния орган",project.decision);
+     if(project.notice)reference(box,"Координатна таблица в уведомлението",project.notice);
+   }else{
+     heading.textContent=p.farm_name||p.name||"Съществуващ ветрогенератор";box.append(heading);
+     if(p.name&&p.name!==heading.textContent)detail(box,p.name);
+     if(p.farm_model)detail(box,"Тип за парка (по източника): "+p.farm_model);
+     if(Number(p.height_m)>0)detail(box,(p.height_typical?"Типична височина (ориентировъчна): ~":"Височина по източника: ")+p.height_m+" м");
+     detail(box,"Картографиран съществуващ ветрогенератор; статусът не е официално потвърден.");
+     if(existingMeta.source_date)detail(box,"Данни от "+dateLabel(existingMeta.source_date));
+     reference(box,"OpenStreetMap · източник и лиценз","https://www.openstreetmap.org/copyright");
+   }
    popup?.remove();
-   popup=new maplibregl.Popup({maxWidth:"285px"}).setLngLat(point.geometry.coordinates).setDOMContent(box).addTo(m);
+   popup=new maplibregl.Popup({maxWidth:"300px"}).setLngLat(point.geometry.coordinates).setDOMContent(box).addTo(m);
  }
- for(const id of MARKER_LAYERS){
-   m.on("click",id,showTurbine);
+ m.on("click",showTurbine);
+ for(const id of [...MARKER_LAYERS,...EXISTING_LAYERS]){
    m.on("mouseenter",id,()=>{if(!window.wxRulerOn)m.getCanvas().style.cursor="pointer";});
    m.on("mouseleave",id,()=>{if(!window.wxRulerOn)m.getCanvas().style.cursor="";});
  }
-
- loadTurbineStyle().then(style=>{turbineStyle=style;applyNativeTurbineStyle();addToMap();}).catch(error=>{
-   styleFailed=true;
-   if(data)status.textContent="Изображението на турбината не се зареди.";
-   console.error("Via Eolica turbine marker",error);
+ function dateLabel(date){
+   return /^\d{4}-\d{2}-\d{2}$/.test(date)?date.split("-").reverse().join(".")+" г.":date;
+ }
+ function prepareFeatures(features){
+   for(const feature of features){
+     const location=maplibregl.MercatorCoordinate.fromLngLat(feature.geometry.coordinates);
+     feature.properties.mercator_units_per_metre=location.meterInMercatorCoordinateUnits();
+   }
+   return {type:"FeatureCollection",features};
+ }
+ function loadJson(url){
+   return fetch(url).then(response=>{if(!response.ok)throw Error("HTTP "+response.status);return response.json();});
+ }
+ loadTurbineStyle().then(style=>{turbineStyle=style;restore();}).catch(error=>{
+   styleFailed=true;restore();console.error("Via Eolica turbine marker",error);
  });
-
- fetch(DATA).then(response=>{
-   if(!response.ok)throw Error("HTTP "+response.status);
-   return response.json();
- }).then(catalog=>{
+ loadJson(EXISTING_DATA).then(catalog=>{
+   if(catalog.type!=="FeatureCollection"||!catalog.features?.length)throw Error("Невалидни данни за съществуващите ветрогенератори.");
+   existingMeta=catalog.metadata||{};
+   existingData=prepareFeatures(catalog.features);
+   existingToggle.label.textContent="Съществуващи ветрогенератори · "+catalog.features.length;
+   if(existingMeta.source_date)note.textContent+=" Данни от "+dateLabel(existingMeta.source_date)+".";
+   restore();
+ }).catch(error=>{existing.status.textContent="Данните за съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);});
+ loadJson(DATA).then(catalog=>{
    if(catalog.type!=="FeatureCollection"||!catalog.projects?.length||!catalog.features?.length)
      throw Error("Невалидни данни за вятърните паркове.");
    for(const project of catalog.projects){
      projects.set(project.id,{...project,bounds:new maplibregl.LngLatBounds(),count:0});
-     visible.add(project.id);
+     if(projectToggle.box.checked)visible.add(project.id);
    }
    for(const feature of catalog.features){
      const project=projects.get(feature.properties.project_id);
      project.bounds.extend(feature.geometry.coordinates);
      project.count++;
-     const location=maplibregl.MercatorCoordinate.fromLngLat(feature.geometry.coordinates);
-     feature.properties.mercator_units_per_metre=location.meterInMercatorCoordinateUnits();
    }
    for(const project of projects.values())showProject(project);
-   data={type:"FeatureCollection",features:catalog.features};
-   addToMap();
- }).catch(error=>{
-   status.textContent="Данните за вятърните паркове не се заредиха.";
-   console.error("Via Eolica wind projects",error);
- });
+   data=prepareFeatures(catalog.features);
+   projectToggle.box.disabled=false;
+   syncProjectVisibility();restore();
+ }).catch(error=>{projectsPanel.status.textContent="Данните за вятърните паркове не се заредиха.";console.error("Via Eolica wind projects",error);});
 }
 // Original supplied WebP, embedded so the marker loads with this script.
 const TURBINE_WEBP=[
