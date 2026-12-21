@@ -5,6 +5,8 @@ on:
       - 'eso-grid-layers.*'
       - 'flh-overlays.js'
       - 'wind-projects.js'
+      - 'scripts/extract_existing_wind.py'
+      - 'tests/check_existing_wind.py'
       - 'tests/wind-existing-style.cjs'
       - 'tests/flh-hover.cjs'
       - 'thematic-layer-order.js'
@@ -14,7 +16,7 @@ on:
       - 'build_map_mosv.py'
       - '.github/workflows/test-eso-grid-layers.yml'
   push:
-    branches: ['feature/eso-grid-integration','feature/eso-layer-order','feature/flh-eso-hover','feature/existing-turbine-style']
+    branches: ['feature/eso-grid-integration','feature/eso-layer-order','feature/flh-eso-hover','feature/existing-turbine-style','feature/separate-wind-layers']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,8 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tests/check_eso_data.py
-      - run: python3 -m py_compile scripts/import_eso_har.py build_map_mosv.py
+      - run: python3 tests/check_eso_data.py && python3 tests/check_existing_wind.py
+      - run: python3 -m py_compile scripts/import_eso_har.py scripts/extract_existing_wind.py build_map_mosv.py
       - run: node --check eso-grid-layers.js && node --check thematic-layer-order.js && node --check flh-overlays.js && node --check wind-projects.js
       - name: Install browser test dependencies
         run: |

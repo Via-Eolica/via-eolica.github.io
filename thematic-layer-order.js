@@ -10,6 +10,7 @@ function getMap(){
 function panelSections(){
  const panel=document.getElementById("panel");
  if(!panel)return null;
+ const existingWind=panel.querySelector(":scope > #veWindExistingPanel");
  const windParks=panel.querySelector(":scope > #veWindProjectsPanel");
  const eso=panel.querySelector(":scope > #veEsoPanel");
  const theme=panel.querySelector(":scope > #veThemePanel");
@@ -19,7 +20,7 @@ function panelSections(){
  const priority=panel.querySelector(":scope > #mosvPanel");
  const water=panel.querySelector(":scope > #veJicaPanel");
  const physical=panel.querySelector(":scope > #vePhysicalPanel");
- return {panel,nodes:[windParks,eso,theme,grid,natura,protectedAreas,priority,water,physical]};
+ return {panel,nodes:[existingWind,windParks,eso,theme,grid,natura,protectedAreas,priority,water,physical]};
 }
 function alignMenu(){
  const found=panelSections();if(!found)return;
