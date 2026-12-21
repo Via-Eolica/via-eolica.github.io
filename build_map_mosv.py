@@ -42,8 +42,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert old_ids in s
     s = s.replace(old_ids, old_ids[:-2] + ", 've-wind-existing-turbines', 've-wind-existing-turbines-styled'];", 1)
     old_pick = "['obs-sym', 'obs-sym2', 'obs-3d', 'obs-sup', 'obs-line', 'obs-eso', 'obs-minor', 'obs-lift', 'obs-rail']"
-    assert s.count(old_pick) == 2
-    s = s.replace(old_pick, "['ve-wind-existing-turbines', 've-wind-existing-turbines-styled', " + old_pick[1:])
+    # The upstream click chooser uses a compact list; the hover handlers
+    # use a spaced list. Patch each exact occurrence.
+    for pick in (old_pick, old_pick.replace(", ", ",")):
+        assert s.count(pick) == 1
+        s = s.replace(pick, "['ve-wind-existing-turbines', 've-wind-existing-turbines-styled', " + pick[1:], 1)
     last_symbol = "  S('obs-sym2', small, OBS_Z_SMALL);"
     assert last_symbol in s
     s = s.replace(last_symbol, last_symbol + "\n  if (window.veApplyNativeTurbineStyle) window.veApplyNativeTurbineStyle();", 1)
