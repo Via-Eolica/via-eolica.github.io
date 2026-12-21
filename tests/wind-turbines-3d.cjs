@@ -50,6 +50,8 @@ const projects={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов
    assert.equal(await page.evaluate(()=>!!map.getLayer("ve-wind-3d-models")),false);
    await page.evaluate(()=>{window.wxMode="3d";map.jumpTo({pitch:60,bearing:20});map.triggerRepaint();});
    await page.waitForFunction(()=>window.veWind3DStatus?.().active&&window.veWind3DStatus().count===3);
+   await page.evaluate(()=>map.addLayer({id:"ve-eso-test",type:"background",paint:{"background-opacity":0}}));
+   await page.waitForFunction(()=>map.getLayersOrder().at(-1)==="ve-wind-3d-models");
    const status=await page.evaluate(()=>window.veWind3DStatus());
    console.log("models",status.models);
    assert.equal(status.models.find(x=>x.id==="existing-a").hub,80);

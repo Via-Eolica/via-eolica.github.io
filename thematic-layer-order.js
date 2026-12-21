@@ -39,7 +39,7 @@ function orderMap(){
  if(!map?.getStyle?.()||busy)return;
  const style=map.getStyle(),layers=style?.layers||[];
  if(!layers.length)return;
- const ids=layers.map(l=>l.id);
+ const ids=map.getLayersOrder?.()||layers.map(l=>l.id);
  const isExistingWind=id=>/^ve-wind-existing-turbines(?:-styled)?$/.test(id);
  const isProjectWind=id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id);
  const isModel=id=>id==="ve-wind-3d-models";
@@ -72,7 +72,7 @@ function orderMap(){
      for(let i=overlays.length-1;i>=0;i--){
        const id=overlays[i];
        if(!map.getLayer(id))continue;
-       const current=map.getStyle().layers.map(l=>l.id);
+       const current=map.getLayersOrder?.()||map.getStyle().layers.map(l=>l.id);
        if(current[current.indexOf(id)+1]!==next)map.moveLayer(id,next);
        next=id;
      }
@@ -81,7 +81,7 @@ function orderMap(){
    // groups in a contiguous suffix: ESO directly below all wind markers.
    // Re-read after the lower-group moves and preserve the relative order
    // within both groups, even if another overlay was added asynchronously.
-   const current=map.getStyle().layers.map(l=>l.id);
+   const current=map.getLayersOrder?.()||map.getStyle().layers.map(l=>l.id);
    const high=[...current.filter(isEso),...current.filter(isExistingWind),...current.filter(isProjectWind),...current.filter(isModel)];
    if(high.length){
      const top=current.slice(-high.length);
