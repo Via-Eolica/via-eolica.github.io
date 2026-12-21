@@ -358,7 +358,10 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
-    s=s.replace("</body>",'<script src="flh-overlays.js?v=1" defer></script>\n</body>',1)
+    shutil.copy2("flh-cell-values.mjs",dest/"flh-cell-values.mjs")
+    (dest/"vendor").mkdir(exist_ok=True)
+    shutil.copy2("vendor/flh-vector-tile.mjs",dest/"vendor/flh-vector-tile.mjs")
+    s=s.replace("</body>",'<script src="flh-overlays.js?v=2" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
 
 
