@@ -362,7 +362,7 @@ with tempfile.TemporaryDirectory() as tmp:
     data_dir=dest/"data"
     data_dir.mkdir(exist_ok=True)
     from scripts.extract_existing_wind import extract_turbines
-    extract_turbines(src/"obstacles",data_dir/"wind-existing.geojson")
+    extract_turbines(dest/"obstacles",data_dir/"wind-existing.geojson")
     shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
     s=s.replace("</body>",'<script src="wind-projects.js?v=3" defer></script>\n</body>',1)
