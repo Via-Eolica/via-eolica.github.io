@@ -1,0 +1,38 @@
+name: Test ESO public GIS layers
+on:
+  pull_request:
+    paths:
+      - 'eso-grid-layers.*'
+      - 'data/eso/**'
+      - 'scripts/import_eso_har.py'
+      - 'tests/*eso*'
+      - 'build_map_mosv.py'
+      - '.github/workflows/test-eso-grid-layers.yml'
+  push:
+    branches: ['feature/eso-grid-integration']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/check_eso_data.py
+      - run: python3 -m py_compile scripts/import_eso_har.py build_map_mosv.py
+      - run: node --check eso-grid-layers.js
+      - name: Install browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/eso-tests" --no-audit --no-fund playwright maplibre-gl@4.7.1
+          "$RUNNER_TEMP/eso-tests/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test controls and actual MapLibre rendering
+        env:
+          NODE_PATH: ${{ runner.temp }}/eso-tests/node_modules
+        run: |
+          node tests/eso-grid-layers.cjs
+          ESO_SCREENSHOT="$RUNNER_TEMP/eso-map.png" node tests/eso-grid-maplibre.cjs
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: eso-map-test
+          path: ${{ runner.temp }}/eso-map.png

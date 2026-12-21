@@ -362,6 +362,18 @@ with tempfile.TemporaryDirectory() as tmp:
     (dest/"vendor").mkdir(exist_ok=True)
     shutil.copy2("vendor/flh-vector-tile.mjs",dest/"vendor/flh-vector-tile.mjs")
     s=s.replace("</body>",'<script src="flh-overlays.js?v=2" defer></script>\n</body>',1)
+    # ESO: keep the two public map legends and data independent of native grid layers.
+    eso_dir = data_dir/"eso"
+    eso_dir.mkdir(exist_ok=True)
+    for name in ("capacity_points.geojson.gz", "capacity_lines.geojson.gz",
+                 "joining_points.geojson.gz", "joining_lines.geojson.gz", "metadata.json"):
+        shutil.copy2(Path("data")/"eso"/name, eso_dir/name)
+    shutil.copy2("eso-grid-layers.js",dest/"eso-grid-layers.js")
+    shutil.copy2("eso-grid-layers.css",dest/"eso-grid-layers.css")
+    assert "</head>" in s and "</body>" in s
+    s=s.replace("</head>",'<link rel="stylesheet" href="eso-grid-layers.css?v=1">\n</head>',1)
+    s=s.replace("</body>",'<script src="eso-grid-layers.js?v=1" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
+
 
 

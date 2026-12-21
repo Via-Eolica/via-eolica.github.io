@@ -1,0 +1,38 @@
+{
+  "scope": "Public map legend",
+  "datasets": {
+    "joining_points": {
+      "captured_at": "2026-12-21T11:05:05.091Z",
+      "source": "https://webapps.eso.bg/joining/public/map/api/get-points.php",
+      "features": 42,
+      "original_response_features": 474
+    },
+    "joining_lines": {
+      "captured_at": "2026-12-21T11:05:05.091Z",
+      "source": "https://webapps.eso.bg/joining/public/map/api/get-lines.php",
+      "features": 110,
+      "original_response_features": 810
+    },
+    "capacity_points": {
+      "captured_at": "2026-12-21T11:05:29.134Z",
+      "source": "https://webapps.eso.bg/capacity/DefaultMob",
+      "features": 447,
+      "coordinate_corrections": [
+        {
+          "pinID": "300",
+          "reason": "Swapped axes confirmed against matching ESO Joining point"
+        }
+      ]
+    },
+    "capacity_lines": {
+      "captured_at": "2026-12-21T11:05:29.134Z",
+      "source": "https://webapps.eso.bg/capacity/DefaultMob",
+      "features": 742,
+      "vertices": 14462,
+      "source_coordinate_array_length": 14776,
+      "ungrouped_coordinates": 314
+    }
+  },
+  "reuse_license": "Not verified; source attribution retained",
+  "snapshot": true
+}
