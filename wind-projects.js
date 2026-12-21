@@ -8,6 +8,7 @@ const MODEL_LAYER="ve-wind-turbines-3d";
 const MARKER_LAYERS=[LAYER,STYLED_LAYER];
 const IMAGE=SOURCE+"-qml-marker";
 const DETAIL_ZOOM=12.5;
+const ROTOR_RPM=7.5;
 // Cartographic rotor diameters, not factual turbine dimensions.
 const PROJECT_RD=185;
 const EXISTING_RD=90;
@@ -100,6 +101,11 @@ async function loadTurbineGeometry(three){
  const body=readTurbineMesh(three,view,6);
  const rotor=readTurbineMesh(three,view,body.nextOffset);
  if(rotor.nextOffset!==view.byteLength)throw Error("Invalid turbine model length");
+ rotor.geometry.computeBoundingSphere();
+ // Keep the sphere valid at every angle around the hub.
+ const sphere=rotor.geometry.boundingSphere;
+ sphere.radius+=sphere.center.length();
+ sphere.center.set(0,0,0);
  return {hub,body:body.geometry,rotor:rotor.geometry};
 }
 
@@ -116,7 +122,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const camera=new three.Camera();
  const instance=new three.Matrix4(),size=new three.Vector3(),ray=new three.Raycaster();
  const displayed=[];
- let renderer,scene,material,meshes=[],dirty=true,rendered=false;
+ const rotorSpeed=2*Math.PI*ROTOR_RPM/60000;
+ let renderer,scene,material,meshes=[],dirty=true,rendered=false,repaintTimer=0;
 
  function refreshInstances(){
    const bounds=map.getBounds();
@@ -134,18 +141,34 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.makeScale(scale,scale,scale);
      instance.setPosition(x,y,z);
      meshes[0].setMatrixAt(displayed.length,instance);
-     // Looking from the front, the up vector turns towards screen right.
-     instance.makeRotationY(-rotorAngle).scale(size.setScalar(scale));
-     instance.setPosition(x+geometry.hub.x*scale,y+geometry.hub.y*scale,z+geometry.hub.z*scale);
-     meshes[1].setMatrixAt(displayed.length,instance);
-     displayed.push(feature);
+     displayed.push({feature,scale,rotorAngle,
+       x:x+geometry.hub.x*scale,y:y+geometry.hub.y*scale,z:z+geometry.hub.z*scale});
    }
-   for(const mesh of meshes){
-     mesh.count=displayed.length;
-     mesh.instanceMatrix.needsUpdate=true;
-     mesh.computeBoundingSphere();
-   }
+   meshes[0].count=displayed.length;
+   meshes[0].instanceMatrix.needsUpdate=true;
+   meshes[0].computeBoundingSphere();
+   meshes[1].count=displayed.length;
    dirty=false;
+ }
+ function turnRotors(now){
+   const phase=(now*rotorSpeed)%(2*Math.PI);
+   const rotor=meshes[1];
+   for(let index=0;index<displayed.length;index++){
+     const {scale,rotorAngle,x,y,z}=displayed[index];
+     // Looking from the front, the up vector turns towards screen right.
+     instance.makeRotationY(-rotorAngle-phase).scale(size.setScalar(scale));
+     instance.setPosition(x,y,z);
+     rotor.setMatrixAt(index,instance);
+   }
+   rotor.instanceMatrix.needsUpdate=true;
+ }
+ function animateVisibleRotors(){
+   if(repaintTimer)return;
+   repaintTimer=window.setTimeout(()=>{
+     repaintTimer=0;
+     if(window.wxMode==="3d"&&map.getZoom()>=DETAIL_ZOOM&&displayed.length)
+       map.triggerRepaint();
+   },1000/30);
  }
  function invalidate(){
    dirty=true;
@@ -158,7 +181,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const start=ray.ray.origin.set(x,y,-1).applyMatrix4(inverse);
    ray.ray.direction.set(x,y,0).applyMatrix4(inverse).sub(start).normalize();
    const hit=ray.intersectObjects(meshes,false)[0];
-   return hit&&displayed[hit.instanceId];
+   return hit&&displayed[hit.instanceId]?.feature;
  }
  const layer={
    id:MODEL_LAYER,type:"custom",renderingMode:"3d",
@@ -182,15 +205,21 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    render(gl,matrix){
      rendered=false;
      if(!renderer||window.wxMode!=="3d"||map.getZoom()<DETAIL_ZOOM)return;
-     if(dirty)refreshInstances();
+     const updateBounds=dirty;
+     if(updateBounds)refreshInstances();
      if(!displayed.length)return;
+     turnRotors(performance.now());
+     if(updateBounds)meshes[1].computeBoundingSphere();
      camera.projectionMatrix.fromArray(matrix).multiply(originMatrix);
      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
      renderer.resetState();
      renderer.render(scene,camera);
      rendered=true;
+     animateVisibleRotors();
    },
    onRemove(){
+     window.clearTimeout(repaintTimer);
+     repaintTimer=0;
      for(const mesh of meshes)mesh.dispose();
      material?.dispose();
      geometry.body.dispose();
