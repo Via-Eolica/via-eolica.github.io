@@ -402,7 +402,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node","--check","canopy-height.js"],check=True)
     subprocess.run(["node","tests/canopy-height.cjs"],check=True)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=3" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=4" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
 
 

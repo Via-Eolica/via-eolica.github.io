@@ -60,4 +60,43 @@ for (const h of [2,10,30]){
  assert.equal(sparse.crownHeight,zoomedOut.crownHeight);
 }
 assert.equal(chm.MIN_3D_ZOOM,12.5);
-console.log("CHM geometry, native centroids, LOD coverage/density and heights OK");
+// Check procedural forms: deterministic variety, valid geometry and exact heights.
+const seen=new Set(),hues=new Set(),shrubKinds=new Set();
+for(let row=0;row<20;row++)for(let col=0;col<20;col++){
+ const p={coordinates:[23.31+col*.00091,42.68+row*.00083],height:18,spacing:.9,native:true};
+ const a=chm.vegetationAppearance(p);
+ assert.deepEqual(a,chm.vegetationAppearance(p));seen.add(a.kind);hues.add(a.foliage);
+ const nd=chm.modelDimensions(p.height,p.spacing,undefined,a);
+ assert.ok(Math.abs(nd.crownCenter+nd.crownHeight/2-p.height)<1e-10);
+ const shrub=chm.vegetationAppearance({...p,height:2});
+ shrubKinds.add(shrub.kind);
+ assert.ok(shrub.kind.startsWith("shrub"));
+ const aggregated={...p,spacing:22,coverage:.75,native:false};
+ const ag=chm.vegetationAppearance(aggregated);
+ assert.ok(ag.kind.startsWith("cluster"));
+ const base=chm.vegetationDimensions(18,22,.75);
+ const md=chm.modelDimensions(18,22,.75,ag);
+ assert.equal(md.crownWidth,base.crownWidth);assert.equal(md.crownCenter+md.crownHeight/2,18);
+}
+assert.ok(seen.size>=5&&hues.size>=8);assert.equal(shrubKinds.size,2);
+for(const kind of Object.keys(chm.FORMS)){
+ const crown=chm.crownMeshData(kind);
+ assert.ok(crown.positions.length>0&&crown.indices.length>0);
+ assert.equal(crown.positions.length,crown.colors.length);
+ assert.ok(crown.positions.every(Number.isFinite)&&crown.colors.every(Number.isFinite));
+ assert.ok(crown.indices.every(i=>Number.isInteger(i)&&i>=0&&i<crown.positions.length/3));
+ assert.equal(crown.indices.length%3,0);
+ assert.ok(crown.indices.length/3<=400,"mesh should stay inexpensive: "+kind);
+ for(let axis=0;axis<3;axis++){
+   const coords=crown.positions.filter((_,i)=>i%3===axis);
+   assert.ok(Math.abs(Math.max(...coords)-.5)<1e-10&&Math.abs(Math.min(...coords)+.5)<1e-10);
+ }
+ const wood=chm.woodyMeshData(kind);
+ assert.equal(wood.positions.length,wood.colors.length);
+ assert.ok(wood.positions.every(Number.isFinite));
+ assert.ok(wood.indices.every(i=>Number.isInteger(i)&&i>=0&&i<wood.positions.length/3));
+ assert.ok(wood.positions.filter((_,i)=>i%3===2).every(z=>z>=0&&z<=1));
+ if(kind.startsWith("cluster"))assert.equal(wood.positions.length,0);
+ else assert.ok(wood.positions.length>0);
+}
+console.log("CHM LOD, exact native centroids, height 1:1, deterministic natural forms and mesh geometry OK");
