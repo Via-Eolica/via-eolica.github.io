@@ -1,4 +1,4 @@
-/* A camera-oriented sunny hemisphere beneath the MapLibre terrain. */
+/* Atmospheric scattering and sunny clouds beneath the MapLibre terrain. */
 (function(){
 "use strict";
 const map=window.map;
@@ -25,6 +25,88 @@ function showFlatSky(){
   backdrop.style.background=`${horizonColor} url('${panorama}') center top / max(100%, 110vh) auto no-repeat`;
 }
 
+
+// Local spherical atmosphere, using the published CesiumJS SkyAtmosphere
+// Rayleigh/Mie coefficients, scale heights and anisotropy (converted to km).
+// https://cesium.com/learn/cesiumjs/ref-doc/SkyAtmosphere.html
+// Independent single-scattering approximation; no ion service or token.
+function atmosphericRGB(dx,dy,dz){
+  const earth=6371,top=earth+100,r=earth+0.3;
+  const rayleigh=[0.0055,0.013,0.0284],mie=0.021,g=0.9;
+  const sun=[0.5,Math.sqrt(0.66),-0.3];
+  const mu=dx*sun[0]+dy*sun[1]+dz*sun[2];
+  const phaseR=3/(16*Math.PI)*(1+mu*mu);
+  const phaseM=3/(8*Math.PI)*(1-g*g)*(1+mu*mu)/
+    ((2+g*g)*Math.pow(Math.max(0.01,1+g*g-2*g*mu),1.5));
+  const b=r*dy,length=-b+Math.sqrt(b*b+top*top-r*r);
+  let opticalR=0,opticalM=0;
+  const sum=[0,0,0],steps=20;
+  for(let i=0;i<steps;i++){
+    const a=length*(i/steps)**2,z=length*((i+1)/steps)**2;
+    const t=(a+z)/2,ds=z-a;
+    const px=dx*t,py=r+dy*t,pz=dz*t;
+    const radius=Math.hypot(px,py,pz),h=Math.max(0,radius-earth);
+    const densityR=Math.exp(-h/10),densityM=Math.exp(-h/3.2);
+    // Sun is above the horizon; local vertical optical depth with curvature.
+    const cosSun=Math.max(0.15,(px*sun[0]+py*sun[1]+pz*sun[2])/radius);
+    const sr=densityR*10/cosSun,sm=densityM*3.2/cosSun;
+    for(let c=0;c<3;c++){
+      const tau=rayleigh[c]*(opticalR+densityR*ds/2+sr)
+        +mie*(opticalM+densityM*ds/2+sm);
+      sum[c]+=Math.exp(-tau)*(rayleigh[c]*densityR*phaseR+mie*densityM*phaseM)*ds;
+    }
+    opticalR+=densityR*ds;
+    opticalM+=densityM*ds;
+  }
+  // Tone-map the daylight radiance into the existing sRGB sky texture.
+  return sum.map(v=>255*Math.pow(1-Math.exp(-50*v),1/2.2));
+}
+
+function makeAtmosphereTexture(three,image){
+  const width=2048,height=512;
+  const low=document.createElement("canvas");low.width=128;low.height=32;
+  const lc=low.getContext("2d"),sky=lc.createImageData(low.width,low.height);
+  for(let y=0;y<low.height;y++){
+    const elevation=(1-y/(low.height-1))*Math.PI/2;
+    for(let x=0;x<low.width;x++){
+      const azimuth=2*Math.PI*x/(low.width-1);
+      const rgb=atmosphericRGB(-Math.cos(azimuth)*Math.cos(elevation),
+        Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation));
+      const i=4*(y*low.width+x);
+      sky.data[i]=rgb[0];sky.data[i+1]=rgb[1];sky.data[i+2]=rgb[2];sky.data[i+3]=255;
+    }
+  }
+  lc.putImageData(sky,0,0);
+  const output=document.createElement("canvas");output.width=width;output.height=height;
+  const oc=output.getContext("2d");
+  oc.drawImage(low,0,0,width,height);
+  // Preserve the original sunny cloud panorama in the lower sky band.
+  // Desaturated bright pixels are clouds; the blue photo sky is replaced.
+  if(image){
+    const clouds=document.createElement("canvas");clouds.width=width;
+    clouds.height=Math.ceil(height*14/90);
+    const cc=clouds.getContext("2d",{willReadFrequently:true});
+    const band=clouds.height;
+    cc.drawImage(image,0,0,width/2,band);
+    cc.save();cc.translate(width,0);cc.scale(-1,1);
+    cc.drawImage(image,0,0,width/2,band);cc.restore();
+    const cloudy=cc.getImageData(0,0,width,band);
+    for(let y=0;y<band;y++)for(let x=0;x<width;x++){
+      const i=4*(y*width+x),r=cloudy.data[i],b=cloudy.data[i+2];
+      const neutral=1-Math.min(1,Math.max(0,(b-r-20)/95));
+      const light=Math.min(1,Math.max(0,(r-95)/100));
+      const fade=Math.min(1,y/Math.max(1,band*0.22));
+      // Preserve cloud luminance while avoiding a blue photographic tint.
+      cloudy.data[i]=250;cloudy.data[i+1]=250;cloudy.data[i+2]=255;
+      cloudy.data[i+3]=Math.round(255*neutral*light*fade);
+    }
+    cc.putImageData(cloudy,0,0);oc.drawImage(clouds,0,height-band);
+  }
+  const texture=new three.CanvasTexture(output);
+  texture.colorSpace=three.SRGBColorSpace;
+  return texture;
+}
+
 function createDome(three){
   const renderer=new three.WebGLRenderer({depth:false,powerPreference:"low-power"});
   renderer.setClearColor(horizonColor);
@@ -36,27 +118,26 @@ function createDome(three){
   const scene=new three.Scene();
   const camera=new three.PerspectiveCamera(36.87,1,0.01,2);
   const geometry=new three.SphereGeometry(1,72,36,0,2*Math.PI,0,Math.PI/2);
-  const coordinates=geometry.getAttribute("uv");
-  const positions=geometry.getAttribute("position");
-  // The panorama covers the band of sky visible above this map's horizon.
-  const photoElevation=three.MathUtils.degToRad(10);
-  for(let i=0;i<positions.count;i++){
-    const elevation=Math.asin(Math.min(1,positions.getY(i)));
-    coordinates.setY(i,Math.min(1,elevation/photoElevation));
-  }
-  const texture=new three.TextureLoader().load(panorama,draw,undefined,()=>{
-    canvas.remove();
-    showFlatSky();
-  });
-  texture.colorSpace=three.SRGBColorSpace;
-  texture.wrapS=three.MirroredRepeatWrapping;
-  texture.repeat.x=2;
+  let texture=makeAtmosphereTexture(three);
   const material=new three.MeshBasicMaterial({map:texture,side:three.BackSide,depthTest:false,depthWrite:false});
   scene.add(new three.Mesh(geometry,material));
+  let disposed=false;
+  new three.ImageLoader().load(panorama,image=>{
+    if(disposed)return;
+    try{
+      const blended=makeAtmosphereTexture(three,image);
+      texture.dispose();
+      texture=blended;
+      material.map=blended;
+      material.needsUpdate=true;
+      lastView="";
+      draw();
+    }catch(error){console.warn("Via Eolica cloud texture",error);}
+  });
 
   let lastView="",lastWidth=0,lastHeight=0;
   function draw(){
-    if(backdrop.hidden||!texture.image||flatSky)return;
+    if(disposed||backdrop.hidden||flatSky)return;
     const width=backdrop.clientWidth,height=backdrop.clientHeight;
     if(!width||!height)return;
     const pitch=map.getPitch(),bearing=map.getBearing(),fov=map.transform?.fov||36.87;
@@ -75,6 +156,7 @@ function createDome(three){
     renderer.render(scene,camera);
   }
   return {draw,dispose(){
+    disposed=true;
     geometry.dispose();
     material.dispose();
     texture.dispose();
@@ -97,7 +179,7 @@ function syncSky(){
   if(enabled&&!dome&&!flatSky){
     if(!window.THREE)showFlatSky();
     else try{dome=createDome(window.THREE);}
-    catch(error){showFlatSky();console.warn("Via Eolica sky dome",error);}
+    catch(error){backdrop.querySelector("canvas")?.remove();showFlatSky();console.warn("Via Eolica sky dome",error);}
   }
   dome?.draw();
 }

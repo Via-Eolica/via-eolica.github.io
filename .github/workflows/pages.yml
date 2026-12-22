@@ -112,12 +112,13 @@ jobs:
         run: |
           set -euo pipefail
           install -D -m 0644 assets/sky-sunny.webp _site/assets/sky-sunny.webp
+          node --check sky-3d.js
           cp sky-3d.js _site/sky-3d.js
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="sky-3d.js?v=2" defer></script>'
+          tag='<script src="sky-3d.js?v=3" defer></script>'
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
