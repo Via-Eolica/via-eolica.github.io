@@ -8,7 +8,9 @@ const MODEL_LAYER="ve-wind-turbines-3d";
 const MARKER_LAYERS=[LAYER,STYLED_LAYER];
 const IMAGE=SOURCE+"-qml-marker";
 const DETAIL_ZOOM=12.5;
-const ROTOR_RPM=7.5;
+const EXISTING_ROTOR_RPM=14;
+const PROJECT_ROTOR_RPM=8;
+const RADIANS_PER_RPM_MILLISECOND=2*Math.PI/60000;
 const ROTOR_TILT_DEGREES=5;
 const ROTOR_FRONT_CLEARANCE=1.15; // metres forward along the tilted shaft
 // Cartographic rotor diameters, not factual turbine dimensions.
@@ -204,8 +206,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const coordinates=feature.geometry.coordinates;
    const anchor=maplibregl.MercatorCoordinate.fromLngLat(coordinates);
    const groundScale=anchor.meterInMercatorCoordinateUnits();
+   const rotorRpm=feature.properties.k==="turbine"?EXISTING_ROTOR_RPM:PROJECT_ROTOR_RPM;
    return {feature,coordinates,anchor,groundScale,scale:groundScale*turbineModelScale(feature,tipHeight),
-     rotorAngle:((index+1)*goldenAngle)%(2*Math.PI)};
+     rotorAngle:((index+1)*goldenAngle)%(2*Math.PI),rotorSpeed:rotorRpm*RADIANS_PER_RPM_MILLISECOND};
  });
  const origin=locations[0].anchor;
  const originMatrix=new three.Matrix4().makeTranslation(origin.x,origin.y,0);
@@ -220,7 +223,6 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const frustum=new three.Frustum(),footprint=new three.Box3();
  const corner=new three.Vector3(),bounds=new three.Sphere();
  const displayed=[];
- const rotorSpeed=2*Math.PI*ROTOR_RPM/60000;
  let renderer,scene,material,shadowMesh,meshes=[],dirty=true,rendered=false,repaintTimer=0;
 
  function refreshInstances(){
@@ -230,7 +232,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      footprint.expandByPoint(corner.set(x,y,z).applyMatrix4(camera.projectionMatrixInverse));
    displayed.length=0;
    for(const location of locations){
-     const {feature,coordinates,anchor,groundScale,scale,rotorAngle}=location;
+     const {feature,coordinates,anchor,groundScale,scale,rotorAngle,rotorSpeed}=location;
      if(!isVisible(feature))continue;
      const x=anchor.x-origin.x,y=anchor.y-origin.y;
      bounds.radius=modelBounds.radius*scale;
@@ -251,7 +253,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.makeScale(12*scale,12*scale,scale);
      instance.setPosition(x,y,z+0.16*groundScale);
      shadowMesh.setMatrixAt(displayed.length,instance);
-     displayed.push({feature,scale,rotorAngle,
+     displayed.push({feature,scale,rotorAngle,rotorSpeed,
        x:x+rotorCenter.x*scale,y:y+rotorCenter.y*scale,z:z+rotorCenter.z*scale});
    }
    meshes[0].count=displayed.length;
@@ -264,10 +266,10 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    dirty=false;
  }
  function turnRotors(now){
-   const phase=(now*rotorSpeed)%(2*Math.PI);
    const rotor=meshes[1];
    for(let index=0;index<displayed.length;index++){
-     const {scale,rotorAngle,x,y,z}=displayed[index];
+     const {scale,rotorAngle,rotorSpeed,x,y,z}=displayed[index];
+     const phase=(now*rotorSpeed)%(2*Math.PI);
      // Looking from the front, the up vector turns towards screen right.
      instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);

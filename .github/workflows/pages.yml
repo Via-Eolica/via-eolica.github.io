@@ -124,7 +124,7 @@ jobs:
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
-          s=s.replace("wind-projects.js?v=4","wind-projects.js?v=12",1)
+          s=s.replace("wind-projects.js?v=4","wind-projects.js?v=13",1)
           p.write_text(s,encoding="utf-8")
           PY
       - name: Apply thematic menu and map layer order

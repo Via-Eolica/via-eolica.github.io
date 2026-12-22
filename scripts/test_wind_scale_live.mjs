@@ -16,7 +16,7 @@ try{
    const n=this.geometry.getAttribute("position").count;
    if(n===2267||n===5008){
     const type=n===2267?"body":"rotor",e=matrix.elements.slice();
-    const item={e,geometry:this.geometry};
+    const item={e,geometry:this.geometry,time:performance.now()};
     if(type==="body"){
      const coord=new maplibregl.MercatorCoordinate(origin.x+e[12],origin.y+e[13],0).toLngLat();
      item.coord=[coord.lng,coord.lat];
@@ -30,8 +30,8 @@ try{
   const pick=existing.find(f=>f.geometry.coordinates[0]===24.77242&&f.geometry.coordinates[1]===43.67792);
   if(!pick)throw Error("Somovit reference not found");
   const second=existing.find(f=>f.properties.height_m===99.7);
-  const target=f=>({coords:f.geometry.coordinates,height:f.properties.height_m});
-  return [target(pick),target(second),{coords:projects[0].geometry.coordinates,height:null}];
+  const target=f=>({coords:f.geometry.coordinates,height:f.properties.height_m,rpm:14});
+  return [target(pick),target(second),{coords:projects[0].geometry.coordinates,height:null,rpm:8}];
  });
  for(const target of targets){
   await page.evaluate(({coords})=>{
@@ -58,6 +58,36 @@ try{
   if(target.height===null ? Math.abs(result.bodyScale[0]-1)>1e-6 : Math.abs(result.modelHeight-target.height)>0.02)throw Error("Incorrect turbine height "+JSON.stringify(result));
   if(Number.isFinite(result.elevation)&&Math.abs(result.groundZ-result.elevation)>0.05)throw Error("Ground altitude unexpectedly scaled "+JSON.stringify(result));
   console.log("PASS live 3D turbine dimensions",JSON.stringify(result));
+
+  await page.evaluate(async({coords,rpm})=>{
+   const {body,rotor}=window.__windScaleTest;
+   const current=()=>{
+    const hit=[...body.entries()].find(([i,b])=>
+     Math.hypot(b.coord[0]-coords[0],b.coord[1]-coords[1])<1e-5&&rotor.has(i));
+    return hit&&rotor.get(hit[0]);
+   };
+   const start=current();
+   const end=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{
+     map.off("render",sample);
+     reject(Error("Timed out measuring rotor rotation"));
+    },10000);
+    function sample(){
+     const next=current();
+     if(!next||next.time-start.time<1100)return;
+     clearTimeout(timer);
+     map.off("render",sample);
+     resolve(next);
+    }
+    map.on("render",sample);
+   });
+   // The shaft tilt leaves the X row of the rotation matrix unchanged.
+   const angle=sample=>Math.atan2(sample.e[8],sample.e[0]);
+   const residual=angle(end)-angle(start)+rpm*(end.time-start.time)*2*Math.PI/60000;
+   if(Math.abs(Math.atan2(Math.sin(residual),Math.cos(residual)))>0.03)
+    throw Error("Rotor rotation does not match "+rpm+" rpm");
+  },target);
+  console.log("PASS live 3D rotor speed",target.rpm,"rpm");
  }
 
  // At this low angle a distant Suvorovo turbine is in the 3D view even
