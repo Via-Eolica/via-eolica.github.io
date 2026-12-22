@@ -33,3 +33,9 @@
 .ve-eso-hover {font:12px/1.45 system-ui,sans-serif;overflow-wrap:anywhere;}
 .ve-eso-hover strong {font-size:13px;}
 .ve-flh-values > div:not(:last-child) {margin-bottom:5px;}
+
+/* Keep every ESO popup label, note and link legible on dark popup backgrounds. */
+:root[data-theme="dark"] .ve-eso-popup,
+:root[data-theme="dark"] .ve-eso-popup *,
+:root[data-theme="dark"] .ve-eso-hover,
+:root[data-theme="dark"] .ve-eso-hover * { color:#fff; }

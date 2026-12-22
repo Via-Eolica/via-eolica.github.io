@@ -101,6 +101,10 @@ function server(){
     });
     assert.ok((await page.locator(".ve-eso-hover").textContent()).includes(expectedPoint));
     assert.equal(await page.locator(".ve-eso-popup").count(),0);
+    await page.evaluate(()=>document.documentElement.dataset.theme="dark");
+    assert.ok(await page.locator(".ve-eso-hover").evaluate(el=>[el,...el.querySelectorAll("*")].every(e=>getComputedStyle(e).color==="rgb(255, 255, 255)")));
+    await page.evaluate(()=>document.documentElement.dataset.theme="light");
+    assert.notEqual(await page.locator(".ve-eso-hover strong").evaluate(el=>getComputedStyle(el).color),"rgb(255, 255, 255)");
     await page.evaluate(()=>map.emit("mouseout",{}));
     assert.equal(await page.locator(".ve-eso-hover").count(),0);
     const expectedLine=await page.evaluate(()=>{
@@ -132,6 +136,13 @@ function server(){
     });
     assert.ok(await page.locator(".ve-eso-popup").textContent());
     assert.match(await page.locator(".ve-eso-popup").textContent(),/Параметри от източника/);
+    const popup=page.locator(".ve-eso-popup");
+    assert.equal(await popup.evaluate(el=>getComputedStyle(el).color),"rgb(23, 33, 43)");
+    assert.equal(await popup.locator("small").evaluate(el=>getComputedStyle(el).color),"rgb(82, 92, 105)");
+    await page.evaluate(()=>document.documentElement.dataset.theme="dark");
+    assert.ok(await popup.evaluate(el=>[el,...el.querySelectorAll("*")].every(e=>getComputedStyle(e).color==="rgb(255, 255, 255)")));
+    await page.evaluate(()=>document.documentElement.dataset.theme="light");
+    assert.equal(await popup.evaluate(el=>getComputedStyle(el).color),"rgb(23, 33, 43)");
     await page.locator('[data-eso-source="capacity"]').uncheck();
     assert.equal(await page.evaluate(()=>map.layers["ve-eso-capacity-point"].layout.visibility),"none");
     assert.equal(await page.evaluate(()=>map.layers["ve-eso-joining-point"].layout.visibility),"visible");

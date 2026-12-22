@@ -398,7 +398,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("eso-grid-layers.js",dest/"eso-grid-layers.js")
     shutil.copy2("eso-grid-layers.css",dest/"eso-grid-layers.css")
     assert "</head>" in s and "</body>" in s
-    s=s.replace("</head>",'<link rel="stylesheet" href="eso-grid-layers.css?v=3">\n</head>',1)
+    s=s.replace("</head>",'<link rel="stylesheet" href="eso-grid-layers.css?v=4">\n</head>',1)
     s=s.replace("</body>",'<script src="eso-grid-layers.js?v=4" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
 

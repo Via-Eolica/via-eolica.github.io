@@ -6,6 +6,18 @@ try {
  page.on("console",m=>{if(/geolog|match|branch labels|GeoJSON/i.test(m.text()))console.log("CONSOLE:",m.text().slice(0,800));});
  await page.goto("https://via-eolica.github.io/?geology-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:90000});
  await page.waitForFunction(()=>document.querySelector("#veGeologicalPanel")&&window.veGeologicalStatsSources?.().length===9,undefined,{timeout:90000});
+ const esoColors=await page.evaluate(()=>{
+  const root=document.documentElement,previous=root.getAttribute("data-theme"),box=document.createElement("div");
+  box.className="maplibregl-popup-content";
+  box.innerHTML='<div class="ve-eso-popup"><h3>ЕСО</h3><small>Capacity</small><div><strong>Напрежение</strong> 110 kV</div><details open><summary>Параметри</summary><div>Стойност</div></details><p class="ve-eso-note">Бележка</p><a href="#">Източник</a></div><div class="ve-eso-hover"><strong>ВЕЛ</strong></div>';
+  document.body.append(box);
+  const elements=[...box.querySelectorAll(".ve-eso-popup,.ve-eso-popup *,.ve-eso-hover,.ve-eso-hover *")];
+  const colors=()=>elements.map(e=>getComputedStyle(e).color);
+  try{root.dataset.theme="light";const light=colors();root.dataset.theme="dark";const dark=colors();return {light,dark};}
+  finally{box.remove();if(previous===null)root.removeAttribute("data-theme");else root.setAttribute("data-theme",previous);}
+ });
+ if(!esoColors.dark.every(c=>c==="rgb(255, 255, 255)")||esoColors.light[0]!=="rgb(23, 33, 43)"||esoColors.light[2]!=="rgb(82, 92, 105)")throw Error("ESO popup theme mismatch "+JSON.stringify(esoColors));
+ console.log("PASS ESO popup and hover text white in dark theme, light colors preserved");
  const state=await page.evaluate(()=>({placed:document.getElementById("soilPanel").nextElementSibling?.id==="veGeologicalPanel",count:document.querySelectorAll("#veGeologicalPanel input[type=checkbox]").length}));
  if(!state.placed||state.count!==10)throw Error("Wrong layer controls: "+JSON.stringify(state));
  const configs=await page.evaluate(async ()=>(await (await fetch("data/geological/manifest.json")).json()).layers.map(c=>({id:c.id,bounds:c.bounds,count:c.spatialCount})));
