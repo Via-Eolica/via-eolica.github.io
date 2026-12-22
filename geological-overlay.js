@@ -86,7 +86,7 @@ async function init(){
    status.textContent="Зареждане…";
    try{
     await ensureProtocol();if(token!==generation||!cb.checked)return;
-    if(!m.getSource(id))m.addSource(id,{type:"vector",url:"vegeology://"+url(c.id+".pmtiles"),attribution});
+    if(!m.getSource(id))m.addSource(id,{type:"vector",tiles:["vegeology://"+url(c.id+".pmtiles")+"/{z}/{x}/{y}"],minzoom:5,maxzoom:12,bounds:[c.bounds[0],c.bounds[2],c.bounds[1],c.bounds[3]],attribution});
     if(!m.getLayer(id)){
      const color=["match",["get",c.hazardField],...c.legend.flatMap(x=>[x.value,x.color]),"#888888"];
      const anchor=m.getLayer("soil-bg-fill")?"soil-bg-fill":m.getStyle().layers.find(l=>l.type==="symbol")?.id;
