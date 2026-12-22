@@ -84,9 +84,7 @@ function makeAtmosphereTexture(three,image){
   // Desaturated bright pixels are clouds; the blue photo sky is replaced.
   if(image){
     const clouds=document.createElement("canvas");clouds.width=width;
-    // Low cloud band: approximately 0.6°–8° above the geometric horizon.
-    const offset=Math.round(height*0.6/90);
-    clouds.height=Math.ceil(height*7.4/90);
+    clouds.height=Math.ceil(height*14/90);
     const cc=clouds.getContext("2d",{willReadFrequently:true});
     const band=clouds.height;
     cc.drawImage(image,0,0,width/2,band);
@@ -97,12 +95,12 @@ function makeAtmosphereTexture(three,image){
       const i=4*(y*width+x),r=cloudy.data[i],b=cloudy.data[i+2];
       const neutral=1-Math.min(1,Math.max(0,(b-r-20)/95));
       const light=Math.min(1,Math.max(0,(r-95)/100));
-      const fade=Math.min(1,y/Math.max(1,band*0.18),(band-1-y)/Math.max(1,band*0.12));
+      const fade=Math.min(1,y/Math.max(1,band*0.22));
       // Preserve cloud luminance while avoiding a blue photographic tint.
       cloudy.data[i]=250;cloudy.data[i+1]=250;cloudy.data[i+2]=255;
-      cloudy.data[i+3]=Math.round(255*Math.min(0.88,neutral*light*1.12)*fade);
+      cloudy.data[i+3]=Math.round(255*neutral*light*fade);
     }
-    cc.putImageData(cloudy,0,0);oc.drawImage(clouds,0,height-band-offset);
+    cc.putImageData(cloudy,0,0);oc.drawImage(clouds,0,height-band);
   }
   const texture=new three.CanvasTexture(output);
   texture.colorSpace=three.SRGBColorSpace;
