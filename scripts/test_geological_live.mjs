@@ -29,6 +29,15 @@ try {
   await page.evaluate(index=>{const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[index];cb.checked=false;cb.dispatchEvent(new Event("change"));},i);
  }
  await page.evaluate(()=>{const m=typeof map!=="undefined"?map:window.map;m.jumpTo({center:[25.3,42.7],zoom:7,pitch:0,bearing:0});const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[9];cb.checked=true;cb.dispatchEvent(new Event("change"));});
- await page.waitForFunction(()=>{const m=typeof map!=="undefined"?map:window.map;return !!m.getLayer("ve-geology-risk")&&m.isSourceLoaded("ve-geology-risk");},undefined,{timeout:45000});
- console.log("PASS raster and all nine vector layers");
+ try{
+  await page.waitForFunction(()=>{const m=typeof map!=="undefined"?map:window.map,s=m.getSource("ve-geology-risk");return !!m.getLayer("ve-geology-risk")&&m.isSourceLoaded("ve-geology-risk")&&!!s?.image&&!!s?.texture&&Object.values(s?.tiles||{}).some(t=>t.state==="loaded");},undefined,{timeout:45000});
+ }catch(e){
+  console.error("RISK RENDER FAIL",await page.evaluate(()=>{const m=typeof map!=="undefined"?map:window.map,id="ve-geology-risk",s=m.getSource(id);return {layer:!!m.getLayer(id),source:!!s,image:!!s?.image,texture:!!s?.texture,tiles:s?Object.values(s.tiles||{}).map(x=>x.state):[],status:[...document.querySelectorAll("#veGeologicalPanel [role=status]")].map(x=>x.textContent)};}));throw e;
+ }
+ const raster=await page.evaluate(async()=>{const m=typeof map!=="undefined"?map:window.map,id="ve-geology-risk",s=m.getStyle().sources[id],r=(await (await fetch("data/geological/manifest.json")).json()).raster;
+  const image=await createImageBitmap(await (await fetch(s.url)).blob());const canvas=document.createElement("canvas");canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext("2d");ctx.drawImage(image,0,0);
+  return {type:s.type,clipped:r.clippedToNationalBoundary,filename:r.image,alphaOutside:ctx.getImageData(0,0,1,1).data[3],alphaInside:ctx.getImageData(Math.floor(image.width/2),Math.floor(image.height/2),1,1).data[3],visibility:m.getLayoutProperty(id,"visibility")};
+ });
+ if(raster.type!=="image"||raster.clipped!==true||raster.filename!=="geological-risk-bg.png"||raster.alphaOutside!==0||raster.alphaInside!==255||raster.visibility!=="visible")throw Error("Wrong clipped risk image: "+JSON.stringify(raster));
+ console.log("PASS clipped risk raster and all nine vector layers",raster);
 } finally{await browser.close();}

@@ -100,12 +100,41 @@ async function init(){
   m.on("sourcedata",e=>{if(cb.checked&&e.sourceId===id&&m.getSource(id)&&m.isSourceLoaded(id))status.textContent="";});
   m.on("error",e=>{if(cb.checked&&e.sourceId===id)status.textContent="Грешка при зареждане: "+(e.error?.message||"GeoJSON");});
  }
- // Reference map, not a statistically analyzable vector layer.
- if(manifest.raster?.enabled===true){
-  const r=manifest.raster,id=prefix+"risk",label=mk("label"),cb=mk("input");cb.type="checkbox";label.append(cb,document.createTextNode(" Обща карта на геоложкия риск (PDF)"));detail.append(label);
-  const opacity=mk("input");opacity.type="range";opacity.min="0";opacity.max="100";opacity.value="50";opacity.setAttribute("aria-label","Непрозрачност на растера");detail.append(opacity);
-  const toggle=()=>{if(cb.checked&&!m.getSource(id)){m.addSource(id,{type:"image",url:url(r.image),coordinates:r.coordinates,attribution});m.addLayer({id,type:"raster",source:id,paint:{"raster-opacity":Number(opacity.value)/100}},m.getLayer("soil-bg-fill")?"soil-bg-fill":undefined);}if(m.getLayer(id))m.setLayoutProperty(id,"visibility",cb.checked?"visible":"none");order(m);};
-  cb.onchange=toggle;opacity.oninput=()=>{if(m.getLayer(id))m.setPaintProperty(id,"raster-opacity",Number(opacity.value)/100);};m.on("style.load",()=>{if(cb.checked)toggle();});
+ // Cropped reference map, not a statistically analyzable vector layer.
+ if(manifest.raster?.enabled===true&&manifest.raster.clippedToNationalBoundary===true){
+  const r=manifest.raster,id=prefix+"risk",row=mk("div"),label=mk("label"),cb=mk("input");cb.type="checkbox";
+  row.style.cssText="margin:10px 0";label.append(cb,document.createTextNode(" Обща карта на геоложкия риск – 2025"));row.append(label);
+  const opacity=mk("input");opacity.type="range";opacity.min="0";opacity.max="100";opacity.value="70";opacity.setAttribute("aria-label","Непрозрачност на общата карта");
+  const opLabel=mk("label","Непрозрачност ");opLabel.append(opacity);row.append(opLabel);
+  const legend=mk("div");legend.style.cssText="font-size:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px";
+  for(const entry of r.legend){
+   const item=mk("span"),sw=mk("span");sw.style.cssText="display:inline-block;width:12px;height:12px;border:1px solid #777;margin-right:5px;background:"+entry.color;
+   item.append(sw,document.createTextNode(entry.label));legend.append(item);
+  }
+  row.append(mk("small","Ниво на геоложкия риск"),legend);
+  row.append(mk("small","МРРБ · Геологически институт – БАН · М 1:1 300 000. Изрязан растер по границата на България (geoBoundaries, 2019)."));
+  const status=mk("small");status.setAttribute("role","status");row.append(status);detail.append(row);
+  const anchor=()=>m.getStyle()?.layers?.find(l=>l.id!==id&&l.id.startsWith(prefix))?.id||
+    (m.getLayer("soil-bg-fill")?"soil-bg-fill":m.getLayer("bg-danube")?"bg-danube":undefined);
+  function toggle(){
+   try{
+    if(!cb.checked){if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");status.textContent="";return;}
+    status.textContent="Зареждане…";
+    // MapLibre 4.7.1 image sources reject the attribution option. Credit is in the legend above.
+    if(!m.getSource(id))m.addSource(id,{type:"image",url:url(r.image),coordinates:r.coordinates});
+    if(!m.getSource(id))throw Error("Източникът на обзорната карта не е създаден.");
+    if(!m.getLayer(id))m.addLayer({id,type:"raster",source:id,paint:{"raster-opacity":Number(opacity.value)/100,"raster-fade-duration":0}},anchor());
+    if(!m.getLayer(id))throw Error("Обзорният слой не е създаден.");
+    m.setLayoutProperty(id,"visibility","visible");
+    order(m);
+    if(m.isSourceLoaded(id))status.textContent="";
+   }catch(e){status.textContent="Грешка при зареждане: "+e.message;console.warn("Geological reference image",e);}
+  }
+  cb.addEventListener("change",toggle);
+  opacity.addEventListener("input",()=>{if(m.getLayer(id))m.setPaintProperty(id,"raster-opacity",Number(opacity.value)/100);});
+  m.on("style.load",()=>{if(cb.checked)toggle();});
+  m.on("sourcedata",e=>{if(cb.checked&&e.sourceId===id&&m.getSource(id)&&m.isSourceLoaded(id))status.textContent="";});
+  m.on("error",e=>{if(cb.checked&&e.sourceId===id)status.textContent="Грешка при зареждане: "+(e.error?.message||"PNG");});
  }
  const source=mk("a","Източник и ограничения · МРРБ");source.href="https://gis.mrrb.government.bg/KGR/";source.target="_blank";source.rel="noopener";detail.append(source);section.append(detail);soil.after(section);
  let pending=false;
