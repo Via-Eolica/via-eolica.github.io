@@ -62,6 +62,18 @@ function atmosphericRGB(dx,dy,dz){
   return sum.map(v=>255*Math.pow(1-Math.exp(-50*v),1/2.2));
 }
 
+// Keep the low-angle aerosol colours intact while enriching the clear
+// sky above them. This is a gradual colour grade of the scattered light,
+// not a new cloud layer; retain the directional variation of the atmosphere.
+function upperSkyRGB(rgb,elevation){
+  const degrees=elevation*180/Math.PI;
+  const t=Math.max(0,Math.min(1,(degrees-3)/12));
+  const strength=0.76*t*t*(3-2*t);
+  const height=Math.max(0,Math.min(1,(degrees-12)/78));
+  const blue=[100-48*height,160-43*height,214-18*height];
+  return rgb.map((v,c)=>v+(blue[c]-v)*strength);
+}
+
 function makeAtmosphereTexture(three,image){
   const width=2048,height=512;
   const low=document.createElement("canvas");low.width=128;low.height=32;
@@ -70,8 +82,8 @@ function makeAtmosphereTexture(three,image){
     const elevation=(1-y/(low.height-1))*Math.PI/2;
     for(let x=0;x<low.width;x++){
       const azimuth=2*Math.PI*x/(low.width-1);
-      const rgb=atmosphericRGB(-Math.cos(azimuth)*Math.cos(elevation),
-        Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation));
+      const rgb=upperSkyRGB(atmosphericRGB(-Math.cos(azimuth)*Math.cos(elevation),
+        Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation)),elevation);
       const i=4*(y*low.width+x);
       sky.data[i]=rgb[0];sky.data[i+1]=rgb[1];sky.data[i+2]=rgb[2];sky.data[i+3]=255;
     }
