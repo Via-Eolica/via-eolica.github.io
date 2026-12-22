@@ -33,11 +33,24 @@ for layer in m["layers"]:
     features=data["features"]
     assert data["type"]=="FeatureCollection" and len(features)==layer["spatialCount"],name
     assert all(f["geometry"] and f["geometry"]["type"] in ("Polygon","MultiPolygon") for f in features),name
-    assert all(set(f["properties"])==set(layer["fields"]) for f in features),name
-    counts=Counter(str(f["properties"][layer["hazardField"]]) for f in features)
-    expected=layer["hazardCounts"]
+    # Older GDAL writers omit unset nullable fields rather than writing null.
+    # Restore the declared schema, preserving populated values.
+    fields=set(layer["fields"])
+    missing=Counter()
+    for feature in features:
+        props=feature["properties"]
+        assert set(props)<=fields,(name,set(props)-fields)
+        missing.update(fields-set(props))
+        for field in layer["fields"]:
+            props.setdefault(field,None)
+    if missing:
+        print(name,"nullable fields restored:",dict(missing),flush=True)
+    counts=Counter(str(round(float(f["properties"][layer["hazardField"]]),12)) for f in features)
+    expected={str(round(float(k),12)):v for k,v in layer["hazardCounts"].items()}
     assert set(counts)<=set(expected) and all(counts[k]<=v for k,v in expected.items()),name
     assert sum(expected.values())-sum(counts.values())==layer["count"]-layer["spatialCount"],name
+    # Write strict GeoJSON with complete attribute keys.
+    dst.write_text(json.dumps(data,ensure_ascii=False,separators=(",",":"),allow_nan=False)+"\n",encoding="utf-8")
     layer["originalGeometryFile"]=original
     layer["displayFile"]=name
     layer["statisticsFile"]=name
