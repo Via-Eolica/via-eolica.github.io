@@ -3,6 +3,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/u
 try {
  const page=await browser.newPage({viewport:{width:1420,height:900}});
  page.on("pageerror",e=>console.log("PAGE:",e.message));
+ page.on("console",m=>{if(/geolog|match|branch labels|GeoJSON/i.test(m.text()))console.log("CONSOLE:",m.text().slice(0,800));});
  await page.goto("https://via-eolica.github.io/?geology-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:90000});
  await page.waitForFunction(()=>document.querySelector("#veGeologicalPanel")&&window.veGeologicalStatsSources?.().length===9,undefined,{timeout:90000});
  const state=await page.evaluate(()=>({placed:document.getElementById("soilPanel").nextElementSibling?.id==="veGeologicalPanel",count:document.querySelectorAll("#veGeologicalPanel input[type=checkbox]").length}));
@@ -21,7 +22,7 @@ try {
    m.jumpTo({center:point,zoom:9,pitch:0,bearing:0});
    const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[index];cb.checked=true;cb.dispatchEvent(new Event("change"));
   },{index:i,point:data.point});
-  await page.waitForFunction(id=>{const m=typeof map!=="undefined"?map:window.map;return !!m.getLayer(id)&&m.queryRenderedFeatures({layers:[id]}).length>0;},layer,{timeout:45000});
+  try{await page.waitForFunction(id=>{const m=typeof map!=="undefined"?map:window.map;return !!m.getLayer(id)&&m.queryRenderedFeatures({layers:[id]}).length>0;},layer,{timeout:45000});}catch(e){console.error("RENDER FAIL",c.id,await page.evaluate(id=>{const m=typeof map!=="undefined"?map:window.map;return {layer:!!m.getLayer(id),source:!!m.getSource(id),center:m.getCenter(),zoom:m.getZoom(),status:[...document.querySelectorAll("#veGeologicalPanel [role=status]")].map(x=>x.textContent),sourceFeatures:m.getSource(id)?m.querySourceFeatures(id).length:0};},layer));throw e;}
   const source=await page.evaluate(id=>{const m=typeof map!=="undefined"?map:window.map;return {type:m.getStyle().sources[id].type,rendered:m.queryRenderedFeatures({layers:[id]}).length};},layer);
   if(source.type!=="geojson")throw Error("Expected direct GeoJSON source: "+c.id);
   console.log("PASS",c.id,data.count,source);

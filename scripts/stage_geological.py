@@ -65,9 +65,9 @@ if m.get("raster",{}).get("enabled") is True:
 shutil.copy2("geological-overlay.js","_site/geological-overlay.js")
 p=Path("_site/index.html")
 s=p.read_text(encoding="utf-8")
-tag='<script src="geological-overlay.js?v=4" defer></script>'
+tag='<script src="geological-overlay.js?v=5" defer></script>'
 if tag not in s:
     assert "</body>" in s
-    s=s.replace('<script src="geological-overlay.js?v=3" defer></script>',"")
+    s=s.replace('<script src="geological-overlay.js?v=3" defer></script>',"").replace('<script src="geological-overlay.js?v=4" defer></script>',"")
     p.write_text(s.replace("</body>",tag+"\n</body>",1),encoding="utf-8")
 print("Verified and staged nine full geological GeoJSON vector layers and reference raster")

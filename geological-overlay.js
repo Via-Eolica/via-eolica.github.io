@@ -66,7 +66,10 @@ async function init(){
   row.append(mk("small",c.hazardField+" · "+(c.legendSource==="QML"?"оригинална QGIS легенда":"работна неофициална легенда")),legend);
   const status=mk("small");status.setAttribute("role","status");row.append(status);detail.append(row);
   controls.set(c.id,{cb,opacity,status});let clickBound=false,generation=0;
-  const color=["match",["get",c.hazardField],...c.legend.flatMap(x=>[x.value,x.color]),"#888888"];
+  // MapLibre match branch labels must be integers; MRRB hazard values are decimals.
+  // Match thousandths without changing source properties or statistical values.
+  const scaled=["round",["*",["to-number",["get",c.hazardField],-999],1000]];
+  const color=["match",scaled,...c.legend.flatMap(x=>[Math.round(Number(x.value)*1000),x.color]),"#888888"];
   const anchor=()=>m.getLayer("soil-bg-fill")?"soil-bg-fill":m.getStyle()?.layers?.find(l=>l.type==="symbol")?.id;
   async function toggle(){
    const token=++generation;
@@ -84,6 +87,7 @@ async function init(){
     if(!m.getLayer(id)){
      m.addLayer({id,type:"fill",source:id,paint:{"fill-color":color,"fill-opacity":Number(opacity.value)/100,"fill-outline-color":"#696969"}},anchor());
     }
+    if(!m.getLayer(id))throw Error("Картният слой не е създаден.");
     if(!clickBound){m.on("click",id,e=>popup(m,e,c));clickBound=true;}
     m.setLayoutProperty(id,"visibility","visible");
     order(m);
