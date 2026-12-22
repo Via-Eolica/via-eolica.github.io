@@ -108,6 +108,19 @@ jobs:
               s=s.replace("</head>",tag+"\n</head>",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Vendor the original CesiumJS atmosphere renderer
+        run: |
+          set -euo pipefail
+          CESIUM_TMP="$RUNNER_TEMP/ve-cesium"
+          mkdir -p "$CESIUM_TMP" _site/vendor/cesium
+          npm pack cesium@1.127.0 --pack-destination "$CESIUM_TMP" --silent
+          tar -xzf "$CESIUM_TMP/cesium-1.127.0.tgz" -C "$CESIUM_TMP"
+          cp -a "$CESIUM_TMP/package/Build/Cesium/." _site/vendor/cesium/
+          cp "$CESIUM_TMP/package/LICENSE.md" _site/vendor/cesium/LICENSE.md
+          if test -f "$CESIUM_TMP/package/ThirdParty.json"; then
+            cp "$CESIUM_TMP/package/ThirdParty.json" _site/vendor/cesium/
+          fi
+          test -s _site/vendor/cesium/Cesium.js
       - name: Publish the 3D sky background
         run: |
           set -euo pipefail
@@ -118,13 +131,23 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="sky-3d.js?v=5" defer></script>'
+          tag='<script src="sky-3d.js?v=6" defer></script>'
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
           s=s.replace("wind-projects.js?v=4","wind-projects.js?v=9",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Test original Cesium atmosphere in a real WebGL browser
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          TEST_DIR="$RUNNER_TEMP/ve-sky-test"
+          mkdir -p "$TEST_DIR"
+          npm install --prefix "$TEST_DIR" --no-audit --no-fund playwright@1.51.1 pngjs@7.0.0
+          "$TEST_DIR/node_modules/.bin/playwright" install --with-deps chromium
+          cp tests/cesium-sky-browser.cjs "$TEST_DIR/"
+          node "$TEST_DIR/cesium-sky-browser.cjs" "$PWD/_site"
       - name: Apply thematic menu and map layer order
         run: |
           set -euo pipefail
