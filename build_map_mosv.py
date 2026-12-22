@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess, tempfile, shutil
+from upstream_services import remove_inherited_services
 with tempfile.TemporaryDirectory() as tmp:
     src=Path(tmp)/"upstream"
     subprocess.run(["git","clone","https://github.com/MartinovEm/drone-zones-bg.git",str(src)],check=True)
@@ -10,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (dest/"index.html").is_file() and (dest/"LICENSE").is_file()
     p=dest/"index.html"
     import re
-    s=p.read_text(encoding="utf-8")
+    s=remove_inherited_services(p.read_text(encoding="utf-8"))
     s=re.sub(r"<title>.*?</title>","<title>Via Eolica – Interactive RES GIS and Environmental Map of Bulgaria</title>",s,count=1,flags=re.S)
     # Replace inherited social preview metadata without altering license attribution.
     def keep_preview_meta(match):
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory() as tmp:
     #panel .psec:has([data-i18n="secAir"]),
     #panel .psec:has([data-i18n="secNotam"]),
     #cbFire,[data-i18n="fireNote"],#wxfirefresh,#wxfiremsg,
-    #flsec,#wxgj,#plnbtn,#ognbtn,#rulesbtn,#info,
+    #flsec,#wxwarn,#wxgj,#plnbtn,#ognbtn,#rulesbtn,#info,
     #panel a[href="bgr_drone_zones.kml"] {display:none!important}
     </style>"""
     s = s.replace("</head>", css+"</head>", 1)
@@ -59,11 +60,11 @@ with tempfile.TemporaryDirectory() as tmp:
     s = s.replace("\nwxLoadZones();", "\nwxZoneCounts();", 1)
     # Empty the aviation zone dataset, keeping the expected GeoJSON schema.
     (dest/"zones.json").write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
-    # Prevent aviation switches from being restored from saved or shared views.
+    # Keep hidden overlay switches off in saved or shared views.
     marker = "// ---- restore the saved layer switches"
     assert marker in s
     guard = """(function(){
-      var keys=['gj','airc','airs','act','aero','notam','pln','ogn','fire'];
+      var keys=['warn','gj','airc','airs','act','aero','notam','pln','ogn','fire'];
       var get=ST.get;
       ST.get=function(k,d){return keys.indexOf(k)>=0 ? false : get.call(ST,k,d);};
     })();
@@ -177,10 +178,6 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("window.wxApplyBasemap = function(id){", "window.wxApplyBasemap = function(id){\n  if(id==='google_satellite') id='sat';",1)
     # Restore a previously selected satellite/hybrid view as the new clean Esri imagery.
     s=s.replace("window.wxApplyBasemap(ST.get('basemap', 'osm'))", "window.wxApplyBasemap(ST.get('basemap', 'osm')==='google_hybrid'?'sat':ST.get('basemap', 'osm'))",1)
-    # Retire MapTiler basemap choices; saved retired choices fall back to OSM.
-    anchor = "var BM_ORDER = ['osm', 'sat', 'dark', 'topo', 'winter', 'landscape'];"
-    assert anchor in s
-    s = s.replace(anchor, "delete BM.topo; delete BM.winter; delete BM.landscape;\nvar BM_ORDER = ['osm', 'sat', 'dark'];", 1)
     # Replace browser favicon with a three-bladed wind turbine.
     (dest/"via-eolica.svg").write_text("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#eaf5f2"/><path d="M29 29L27 57H37L34 29" fill="#527b80"/><g fill="#167d78"><path id="blade" d="M32 27C26 19 29 6 33 3C37 10 36 20 34 27Z"/><use href="#blade" transform="rotate(120 32 28)"/><use href="#blade" transform="rotate(240 32 28)"/></g><circle cx="32" cy="28" r="4" fill="#164e63"/></svg>""",encoding="utf-8")
     s = re.sub(r'<link\\b[^>]*\\brel=["\\\'][^"\\\']*\\bicon\\b[^"\\\']*["\\\'][^>]*>', '', s, flags=re.I)
@@ -249,7 +246,7 @@ with tempfile.TemporaryDirectory() as tmp:
             var d=datasets[k],id='gwa-'+k,b=d.b;
             if(!map.getSource(id))map.addSource(id,{type:'image',url:d.url,coordinates:[[b[0],b[3]],[b[2],b[3]],[b[2],b[1]],[b[0],b[1]]]});
             if(!map.getLayer(id)){
-              var ls=map.getStyle().layers, before=ls.find(function(l){return ['osm','sat','lbl','dg','mt_topo','mt_winter','mt_landscape'].indexOf(l.id)<0 && l.type!=='background' && l.type!=='raster';});
+              var ls=map.getStyle().layers, before=ls.find(function(l){return ['osm','sat','lbl','dg'].indexOf(l.id)<0 && l.type!=='background' && l.type!=='raster';});
               map.addLayer({id:id,type:'raster',source:id,paint:{'raster-opacity':Number(opacity.value)/100}},before?before.id:undefined);
             }
             map.setLayoutProperty(id,'visibility','visible');map.setPaintProperty(id,'raster-opacity',Number(opacity.value)/100);status.textContent='';
@@ -265,8 +262,9 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",gwa+"</body>",1)
     cadastre = "<script>\n(function(){\nconst endpoint='https://inspire.cadastre.bg/arcgis/services/Cadastral_Parcel/MapServer/WmsServer';\nconst id='via-cadastre';\nconst lat=(y,n)=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;\nmaplibregl.addProtocol('viacad',async function(req,controller){\n const [z,x,y]=req.url.slice('viacad://'.length).split('/').map(Number),n=2**z;\n const w=x/n*360-180,e=(x+1)/n*360-180,s=lat(y+1,n),north=lat(y,n);\n const q=new URLSearchParams({SERVICE:'WMS',VERSION:'1.3.0',REQUEST:'GetMap',CRS:'CRS:84',BBOX:[w,s,e,north].join(','),WIDTH:'256',HEIGHT:'256',LAYERS:'0',STYLES:'default',FORMAT:'image/png32',TRANSPARENT:'TRUE'});\n const res=await fetch(endpoint+'?'+q,{signal:controller.signal});\n if(!res.ok||!(res.headers.get('content-type')||'').startsWith('image/'))throw Error('INSPIRE WMS '+res.status);\n const im=await createImageBitmap(await res.blob()),c=document.createElement('canvas');c.width=c.height=256;\n const ctx=c.getContext('2d');\n for(let j=0;j<256;j++){const a=(north-lat(y+j/256,n))/(north-s)*im.height,b=(north-lat(y+(j+1)/256,n))/(north-s)*im.height;ctx.drawImage(im,0,a,im.width,b-a,0,j,256,1);}\n im.close();const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));return {data:await blob.arrayBuffer()};\n});\nfunction init(){\n const panel=document.getElementById('panel');if(!panel||document.getElementById('cadPanel'))return;\n const el=document.createElement('div');el.className='psec';el.id='cadPanel';\n el.innerHTML='<details><summary style=\"cursor:pointer\">КАДАСТЪР · INSPIRE</summary><label><input type=\"checkbox\" id=\"cadToggle\"> Поземлени имоти</label><div>Непрозрачност <input type=\"range\" min=\"0\" max=\"100\" value=\"100\" id=\"cadOpacity\"></div><small id=\"cadStatus\"></small><div><a target=\"_blank\" rel=\"noopener\" href=\"https://inspireportal.egov.bg/geonetwork/srv/bul/catalog.search#/metadata/dff067ef-3f35-4921-8f3f-040a745550ae\">АГКК / INSPIRE</a></div></details>';\n panel.appendChild(el);\n const cb=el.querySelector('#cadToggle'),op=el.querySelector('#cadOpacity'),status=el.querySelector('#cadStatus');\n function note(){status.textContent=cb.checked&&map.getZoom()<15?'Увеличете картата (zoom 15+)':'';}\n cb.onchange=function(){try{if(cb.checked&&!map.getSource(id)){map.addSource(id,{type:'raster',tiles:['viacad://{z}/{x}/{y}'],tileSize:256,minzoom:15,maxzoom:21,bounds:[22,40,29,45],attribution:'АГКК / INSPIRE'});map.addLayer({id,type:'raster',source:id,minzoom:15,paint:{'raster-opacity':Number(op.value)/100}});}if(map.getLayer(id))map.setLayoutProperty(id,'visibility',cb.checked?'visible':'none');note();}catch(e){status.textContent=e.message;}};\n op.oninput=function(){if(map.getLayer(id))map.setPaintProperty(id,'raster-opacity',Number(op.value)/100);};\n map.on('zoomend',note);\n map.on('error',function(e){if(cb.checked&&e.sourceId===id)status.textContent='Грешка при INSPIRE WMS (проверете Network).';});\n}\nif(typeof map!=='undefined'){if(map.loaded())init();else map.once('load',init);}\n})();\n</script>"
     s=s.replace("</body>",cadastre+"</body>",1)
-    # Publish project-specific information page and replace only the footer link.
+    # Publish the project's information page and license.
     shutil.copy2("about.html",dest/"about.html")
+    shutil.copy2("LICENSE",dest/"LICENSE")
     anchor = 'href="https://github.com/MartinovEm/drone-zones-bg" target="_blank" rel="noopener" data-i18n="moreinfo"'
     assert anchor in s
     s=s.replace(anchor,'href="about.html" target="_blank" rel="noopener" data-i18n="moreinfo"',1)
