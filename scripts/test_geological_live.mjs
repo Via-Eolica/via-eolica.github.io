@@ -15,14 +15,16 @@ try {
    const coords=geo.features[0].geometry.coordinates;
    let p=coords;while(Array.isArray(p[0]))p=p[0];return {count:geo.features.length,point:p};
   },i);
-  if(data.count!==c.count)throw Error("FGB count mismatch "+c.id);
+  if(data.count!==c.count)throw Error("GeoJSON count mismatch "+c.id);
   await page.evaluate(({index,point})=>{
    const m=typeof map!=="undefined"?map:window.map;
    m.jumpTo({center:point,zoom:9,pitch:0,bearing:0});
    const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[index];cb.checked=true;cb.dispatchEvent(new Event("change"));
   },{index:i,point:data.point});
   await page.waitForFunction(id=>{const m=typeof map!=="undefined"?map:window.map;return !!m.getLayer(id)&&m.queryRenderedFeatures({layers:[id]}).length>0;},layer,{timeout:45000});
-  console.log("PASS",c.id,data.count,await page.evaluate(id=>{const m=typeof map!=="undefined"?map:window.map;return {type:m.getStyle().sources[id].type,rendered:m.queryRenderedFeatures({layers:[id]}).length};},layer));
+  const source=await page.evaluate(id=>{const m=typeof map!=="undefined"?map:window.map;return {type:m.getStyle().sources[id].type,rendered:m.queryRenderedFeatures({layers:[id]}).length};},layer);
+  if(source.type!=="geojson")throw Error("Expected direct GeoJSON source: "+c.id);
+  console.log("PASS",c.id,data.count,source);
   await page.evaluate(index=>{const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[index];cb.checked=false;cb.dispatchEvent(new Event("change"));},i);
  }
  await page.evaluate(()=>{const m=typeof map!=="undefined"?map:window.map;m.jumpTo({center:[25.3,42.7],zoom:7,pitch:0,bearing:0});const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[9];cb.checked=true;cb.dispatchEvent(new Event("change"));});
