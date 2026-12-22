@@ -400,6 +400,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "</head>" in s and "</body>" in s
     s=s.replace("</head>",'<link rel="stylesheet" href="eso-grid-layers.css?v=4">\n</head>',1)
     s=s.replace("</body>",'<script src="eso-grid-layers.js?v=4" defer></script>\n</body>',1)
+    # Meta/WRI CHMv2 is streamed from CORS-enabled COGs; no nationwide raster archive is needed.
+    subprocess.run(["node","--check","canopy-height.js"],check=True)
+    subprocess.run(["node","tests/canopy-height.cjs"],check=True)
+    shutil.copy2("canopy-height.js",dest/"canopy-height.js")
+    s=s.replace("</body>",'<script src="canopy-height.js?v=1" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
 
 

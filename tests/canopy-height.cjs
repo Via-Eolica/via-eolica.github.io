@@ -1,0 +1,16 @@
+const assert=require("node:assert/strict");
+const chm=require("../canopy-height.js");
+assert.equal(chm.quad(3,5,3),"213");
+assert.equal(chm.urlFor(10,3,5),"https://data.source.coop/tge-labs/meta-chm-v2/chm/0000000213.tif");
+assert.equal(chm.urlFor(17,3*128,5*128),chm.urlFor(10,3,5));
+assert.match(chm.urlFor(9,0,0),/overview/);
+assert.equal(chm.valid(0),false);assert.equal(chm.valid(255),false);assert.equal(chm.valid(14),true);
+assert.equal(chm.color(1),"#b8d78a");assert.equal(chm.color(35),"#103d32");
+const list=chm.tilesFor([23.31,42.68,23.32,42.69],19);
+assert.ok(list.length>0&&list.length<=16);
+assert.deepEqual(chm.tilesFor([0,0,1,1],19),[]);
+const [z,x,y]=list[0],features=chm.cells([0,2,12,255],z,x,y,2);
+assert.equal(features.length,2);
+assert.deepEqual(features.map(f=>f.properties.height),[2,12]);
+for(const f of features)assert.deepEqual(f.geometry.coordinates[0][0],f.geometry.coordinates[0][4]);
+console.log("CHM quadkeys, tile selection, NoData, and extrusion heights OK");
