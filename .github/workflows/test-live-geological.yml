@@ -1,0 +1,18 @@
+name: Test live geology overlays in Chromium
+on:
+  workflow_run:
+    workflows: ['Publish Via Eolica GIS']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright-core@1.58.2
+      - run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node scripts/test_geological_live.mjs

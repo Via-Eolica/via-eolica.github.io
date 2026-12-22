@@ -1,0 +1,31 @@
+import { chromium } from "playwright-core";
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/google-chrome",headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+try {
+ const page=await browser.newPage({viewport:{width:1420,height:900}});
+ page.on("pageerror",e=>console.log("PAGE:",e.message));
+ await page.goto("https://via-eolica.github.io/?geology-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:90000});
+ await page.waitForFunction(()=>document.querySelector("#veGeologicalPanel")&&window.veGeologicalStatsSources?.().length===9,undefined,{timeout:90000});
+ const state=await page.evaluate(()=>({placed:document.getElementById("soilPanel").nextElementSibling?.id==="veGeologicalPanel",count:document.querySelectorAll("#veGeologicalPanel input[type=checkbox]").length}));
+ if(!state.placed||state.count!==10)throw Error("Wrong layer controls: "+JSON.stringify(state));
+ const configs=await page.evaluate(async ()=>(await (await fetch("data/geological/manifest.json")).json()).layers.map(c=>({id:c.id,bounds:c.bounds,count:c.spatialCount})));
+ for(let i=0;i<configs.length;i++){
+  const c=configs[i],layer="ve-geology-"+c.id;
+  const data=await page.evaluate(async (index)=>{
+   const src=window.veGeologicalStatsSources()[index],geo=await src.fetchData();
+   const coords=geo.features[0].geometry.coordinates;
+   let p=coords;while(Array.isArray(p[0]))p=p[0];return {count:geo.features.length,point:p};
+  },i);
+  if(data.count!==c.count)throw Error("FGB count mismatch "+c.id);
+  await page.evaluate(({index,point})=>{
+   const m=typeof map!=="undefined"?map:window.map;
+   m.jumpTo({center:point,zoom:9,pitch:0,bearing:0});
+   const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[index];cb.checked=true;cb.dispatchEvent(new Event("change"));
+  },{index:i,point:data.point});
+  await page.waitForFunction(id=>{const m=typeof map!=="undefined"?map:window.map;return !!m.getLayer(id)&&m.queryRenderedFeatures({layers:[id]}).length>0;},layer,{timeout:45000});
+  console.log("PASS",c.id,data.count,await page.evaluate(id=>{const m=typeof map!=="undefined"?map:window.map;return {type:m.getStyle().sources[id].type,rendered:m.queryRenderedFeatures({layers:[id]}).length};},layer));
+  await page.evaluate(index=>{const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[index];cb.checked=false;cb.dispatchEvent(new Event("change"));},i);
+ }
+ await page.evaluate(()=>{const m=typeof map!=="undefined"?map:window.map;m.jumpTo({center:[25.3,42.7],zoom:7,pitch:0,bearing:0});const cb=document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")[9];cb.checked=true;cb.dispatchEvent(new Event("change"));});
+ await page.waitForFunction(()=>{const m=typeof map!=="undefined"?map:window.map;return !!m.getLayer("ve-geology-risk")&&m.isSourceLoaded("ve-geology-risk");},undefined,{timeout:45000});
+ console.log("PASS raster and all nine vector layers");
+} finally{await browser.close();}

@@ -21,8 +21,9 @@ if m.get("raster",{}).get("enabled") is True:
 shutil.copy2(manifest,out/"manifest.json")
 shutil.copy2("geological-overlay.js","_site/geological-overlay.js")
 p=Path("_site/index.html");s=p.read_text()
-tag='<script src="geological-overlay.js?v=2" defer></script>'
+tag='<script src="geological-overlay.js?v=3" defer></script>'
 if tag not in s:
  assert "</body>" in s
  p.write_text(s.replace("</body>",tag+"\n</body>",1))
 print("Verified and staged nine geological PMTiles/FGB layers and georeferenced raster")
+
