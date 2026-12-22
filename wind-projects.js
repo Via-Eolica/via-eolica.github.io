@@ -10,6 +10,7 @@ const IMAGE=SOURCE+"-qml-marker";
 const DETAIL_ZOOM=12.5;
 const ROTOR_RPM=7.5;
 const ROTOR_TILT_DEGREES=5;
+const ROTOR_FRONT_CLEARANCE=1.15; // metres forward along the tilted shaft
 // Cartographic rotor diameters, not factual turbine dimensions.
 const PROJECT_RD=185;
 const EXISTING_RD=90;
@@ -28,7 +29,7 @@ function turbineLayout({pixels,metres},rd=PROJECT_RD){
  // together so its ground diameter is exactly rd, in either map view.
  const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width*(rd/PROJECT_RD),["get","mercator_units_per_metre"]];
  return {"icon-image":IMAGE,
-   "icon-size":["interpolate",["exponential",2],["zoom"],DETAIL_ZOOM,iconSize(DETAIL_ZOOM),22,iconSize(22)],
+   "icon-size":["interpolate",["exponential",2],["zoom"],DETAIL_ZOOM,iconSize(DETAIL_ZOOM),24,iconSize(24)],
    "icon-allow-overlap":true,"icon-ignore-placement":true,
    "icon-rotation-alignment":"map","icon-pitch-alignment":"map"};
 }
@@ -94,6 +95,67 @@ function readTurbineMesh(three,view,offset){
  return {geometry,nextOffset};
 }
 
+// Refine the original airfoil without replacing the authored hub or paint bands.
+// The three blades are radial around the Y axis. Preserve their span and
+// leading edge; widen the mid chord subtly and smooth the vertex normals
+// across tessellation and stripe boundaries.
+function refineBladeProfiles(three,geometry){
+ const pos=geometry.getAttribute("position"),normal=geometry.getAttribute("normal");
+ const originalNormals=normal.array.slice(),blade=new Uint8Array(pos.count);
+ const keys=[],smooth=new Map();
+ for(let i=0;i<pos.count;i++){
+   const x=pos.getX(i),z=pos.getZ(i);
+   const angle=Math.round(Math.atan2(x,z)/(2*Math.PI/3))*(2*Math.PI/3);
+   const sin=Math.sin(angle),cos=Math.cos(angle);
+   const span=x*sin+z*cos,chord=x*cos-z*sin;
+   if(span<2.875)continue;
+   blade[i]=1;
+   // Rounded blend at both ends leaves the root connection and tip intact.
+   const t=Math.max(0,Math.min(1,(span-2.88)/(50.31-2.88)));
+   const gain=1+0.12*Math.pow(Math.sin(Math.PI*t),2);
+   const c=-0.53+(chord+0.53)*gain;
+   keys[i]=[Math.round(x*200),Math.round(pos.getY(i)*200),Math.round(z*200)].join(",");
+   pos.setX(i,span*sin+c*cos);pos.setZ(i,span*cos-c*sin);
+ }
+ pos.needsUpdate=true;
+ geometry.computeVertexNormals();
+ const v=new three.Vector3();
+ for(let i=0;i<pos.count;i++)if(blade[i]){
+   if(!smooth.has(keys[i]))smooth.set(keys[i],new three.Vector3());
+   smooth.get(keys[i]).add(v.fromBufferAttribute(normal,i));
+ }
+ for(let i=0;i<pos.count;i++){
+   if(blade[i]){
+     v.copy(smooth.get(keys[i])).normalize();
+     if(v.lengthSq()>0)normal.setXYZ(i,v.x,v.y,v.z);
+     else {
+       v.fromArray(originalNormals,i*3).normalize();
+       normal.setXYZ(i,v.x,v.y,v.z);
+     }
+   }else {
+     v.fromArray(originalNormals,i*3).normalize();
+     normal.setXYZ(i,v.x,v.y,v.z);
+   }
+ }
+ normal.needsUpdate=true;
+}
+
+function makeContactShadow(three,count){
+ const canvas=document.createElement("canvas");canvas.width=canvas.height=64;
+ const ctx=canvas.getContext("2d");
+ const g=ctx.createRadialGradient(32,32,1,32,32,31.5);
+ g.addColorStop(0,"rgba(25,28,30,0.52)");
+ g.addColorStop(0.35,"rgba(25,28,30,0.36)");
+ g.addColorStop(1,"rgba(25,28,30,0)");
+ ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+ const texture=new three.CanvasTexture(canvas);
+ const material=new three.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,
+   polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:three.DoubleSide});
+ const mesh=new three.InstancedMesh(new three.PlaneGeometry(1,1),material,count);
+ mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);mesh.count=0;
+ return mesh;
+}
+
 async function loadTurbineGeometry(three){
  const compressed=Uint8Array.from(atob(TURBINE_MODEL),character=>character.charCodeAt(0));
  const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
@@ -102,6 +164,7 @@ async function loadTurbineGeometry(three){
  const body=readTurbineMesh(three,view,6);
  const rotor=readTurbineMesh(three,view,body.nextOffset);
  if(rotor.nextOffset!==view.byteLength)throw Error("Invalid turbine model length");
+ refineBladeProfiles(three,rotor.geometry);
  rotor.geometry.computeBoundingSphere();
  // Keep the sphere valid at every angle around the hub.
  const sphere=rotor.geometry.boundingSphere;
@@ -123,9 +186,10 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const camera=new three.Camera();
  const instance=new three.Matrix4(),size=new three.Vector3(),ray=new three.Raycaster();
  const rotorTilt=new three.Matrix4().makeRotationX(-three.MathUtils.degToRad(ROTOR_TILT_DEGREES));
+ const rotorOffset=new three.Vector3(0,-ROTOR_FRONT_CLEARANCE,0).applyMatrix4(rotorTilt);
  const displayed=[];
  const rotorSpeed=2*Math.PI*ROTOR_RPM/60000;
- let renderer,scene,material,meshes=[],dirty=true,rendered=false,repaintTimer=0;
+ let renderer,scene,material,shadowMesh,meshes=[],dirty=true,rendered=false,repaintTimer=0;
 
  function refreshInstances(){
    const bounds=map.getBounds();
@@ -143,13 +207,22 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.makeScale(scale,scale,scale);
      instance.setPosition(x,y,z);
      meshes[0].setMatrixAt(displayed.length,instance);
+     // The soft contact shadow sits at the terrain height, not on the turbine.
+     instance.makeScale(12*scale,12*scale,scale);
+     instance.setPosition(x,y,z+0.16*scale);
+     shadowMesh.setMatrixAt(displayed.length,instance);
      displayed.push({feature,scale,rotorAngle,
-       x:x+geometry.hub.x*scale,y:y+geometry.hub.y*scale,z:z+geometry.hub.z*scale});
+       x:x+(geometry.hub.x+rotorOffset.x)*scale,
+       y:y+(geometry.hub.y+rotorOffset.y)*scale,
+       z:z+(geometry.hub.z+rotorOffset.z)*scale});
    }
    meshes[0].count=displayed.length;
    meshes[0].instanceMatrix.needsUpdate=true;
    meshes[0].computeBoundingSphere();
    meshes[1].count=displayed.length;
+   shadowMesh.count=displayed.length;
+   shadowMesh.instanceMatrix.needsUpdate=true;
+   shadowMesh.computeBoundingSphere();
    dirty=false;
  }
  function turnRotors(now){
@@ -191,11 +264,16 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      renderer=new three.WebGLRenderer({canvas:map.getCanvas(),context:gl});
      renderer.autoClear=false;
      scene=new three.Scene();
-     scene.add(new three.AmbientLight(0xffffff,1.55));
-     const daylight=new three.DirectionalLight(0xffffff,1.6);
+     // Daylight and muted ground bounce give the white composite a shaded,
+     // satin finish instead of uniformly white, flat surfaces.
+     scene.add(new three.HemisphereLight(0xe4efff,0x939184,0.95));
+     const daylight=new three.DirectionalLight(0xfff5e6,1.65);
      daylight.position.set(-1,1,2);
      scene.add(daylight);
-     material=new three.MeshLambertMaterial({vertexColors:true,side:three.DoubleSide});
+     material=new three.MeshPhongMaterial({vertexColors:true,side:three.DoubleSide,
+       specular:0x282828,shininess:24});
+     shadowMesh=makeContactShadow(three,locations.length);
+     scene.add(shadowMesh);
      meshes=[geometry.body,geometry.rotor].map(part=>new three.InstancedMesh(part,material,locations.length));
      for(const mesh of meshes){
        mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);
@@ -224,6 +302,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      repaintTimer=0;
      for(const mesh of meshes)mesh.dispose();
      material?.dispose();
+     if(shadowMesh){shadowMesh.material.map.dispose();shadowMesh.material.dispose();shadowMesh.geometry.dispose();shadowMesh.dispose();shadowMesh=null;}
      geometry.body.dispose();
      geometry.rotor.dispose();
      renderer?.dispose();

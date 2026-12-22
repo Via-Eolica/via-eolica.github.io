@@ -161,6 +161,22 @@ with tempfile.TemporaryDirectory() as tmp:
     html += '</details>';
     """+anchor,1)
     s=s.replace("</head>","<style>#bmpanel{max-height:75vh;overflow-y:auto}#kadesub .bmopt{padding-left:20px}</style></head>",1)
+    # Esri World Imagery without the separate place-name layer. Request only
+    # published cache levels; missing tiles return 404 rather than a blank image,
+    # allowing MapLibre's parent tile fallback. Permit digital zoom to level 24.
+    s, count = re.subn(r"(?m)^(\s*)sat:\s*\{type:\s*'raster',.*?\},\s*$",
+        lambda m: m.group(1)+"sat: {type: 'raster', tiles: ['https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false'], tileSize: 256, maxzoom: 23, attribution: 'Imagery &copy; Esri, Vantor, Earthstar Geographics, and the GIS User Community'},", s, count=1)
+    assert count == 1, "Satellite source not found"
+    assert "var map = new maplibregl.Map({" in s
+    s=s.replace("var map = new maplibregl.Map({", "var map = new maplibregl.Map({\n  maxZoom: 24,", 1)
+    assert "var BM_ORDER = " in s
+    s=s.replace("var BM_ORDER = ", "BM.sat.layers=['sat']; BM.sat.name='Esri World Imagery';\nvar BM_ORDER = ",1)
+    # Migrate the old Google Satellite selection while retaining the separate
+    # Google Hybrid option for users who explicitly want that labelled layer.
+    assert "window.wxApplyBasemap = function(id){" in s
+    s=s.replace("window.wxApplyBasemap = function(id){", "window.wxApplyBasemap = function(id){\n  if(id==='google_satellite') id='sat';",1)
+    # Restore a previously selected satellite/hybrid view as the new clean Esri imagery.
+    s=s.replace("window.wxApplyBasemap(ST.get('basemap', 'osm'))", "window.wxApplyBasemap(ST.get('basemap', 'osm')==='google_hybrid'?'sat':ST.get('basemap', 'osm'))",1)
     # Retire MapTiler basemap choices; saved retired choices fall back to OSM.
     anchor = "var BM_ORDER = ['osm', 'sat', 'dark', 'topo', 'winter', 'landscape'];"
     assert anchor in s
@@ -171,7 +187,7 @@ with tempfile.TemporaryDirectory() as tmp:
     s = s.replace("</head>", '<link rel="icon" type="image/svg+xml" href="via-eolica.svg?v=1"></head>', 1)
     # User-supplied unofficial XYZ endpoints; availability and usage rights unverified.
     anchor = "var wxBasemap = '';"
-    google = """var GOOGLE_XYZ = {google_hybrid:'y',google_satellite:'s'};
+    google = """var GOOGLE_XYZ = {google_hybrid:'y'};
     Object.keys(GOOGLE_XYZ).forEach(function(id){
       BM[id]={layers:[id],dark:true,name:id==='google_hybrid'?'Google Hybrid':'Google Satellite',border:'#ee2b2b'};
       BM_ORDER.push(id); BM_ALL.push(id);
