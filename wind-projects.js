@@ -14,6 +14,8 @@ const ROTOR_FRONT_CLEARANCE=1.15; // metres forward along the tilted shaft
 // Cartographic rotor diameters, not factual turbine dimensions.
 const PROJECT_RD=185;
 const EXISTING_RD=90;
+// Upstream obstacles/index.json defines the typical total height as 125 m.
+const DEFAULT_EXISTING_TIP_HEIGHT=125;
 const EXISTING_SOURCE="ve-wind-existing";
 const EXISTING_LAYER=EXISTING_SOURCE+"-turbines";
 const EXISTING_STYLED=EXISTING_LAYER+"-styled";
@@ -173,12 +175,36 @@ async function loadTurbineGeometry(three){
  return {hub,body:body.geometry,rotor:rotor.geometry};
 }
 
+// Total height above the model's base when a blade is at its highest point.
+// Measure the actual mesh, including shaft offset and rotor tilt, rather than
+// treating the hub height as the blade-tip height.
+function modelTipHeight(geometry){
+ const tilt=-ROTOR_TILT_DEGREES*Math.PI/180,sin=Math.sin(tilt),cos=Math.cos(tilt);
+ const body=geometry.body.getAttribute("position"),rotor=geometry.rotor.getAttribute("position");
+ let top=0;
+ for(let i=0;i<body.count;i++)top=Math.max(top,body.getZ(i));
+ const hubZ=geometry.hub.z-ROTOR_FRONT_CLEARANCE*sin;
+ for(let i=0;i<rotor.count;i++){
+   const radius=Math.hypot(rotor.getX(i),rotor.getZ(i));
+   top=Math.max(top,hubZ+rotor.getY(i)*sin+radius*cos);
+ }
+ return top;
+}
+function turbineModelScale(feature,tipHeight){
+ // Project models retain their authored dimensions. Existing OSM turbines
+ // have total (blade-tip) heights, many of which are explicitly typical.
+ if(feature.properties.k!=="turbine")return 1;
+ const h=Number(feature.properties.height_m);
+ return (Number.isFinite(h)&&h>0?h:DEFAULT_EXISTING_TIP_HEIGHT)/tipHeight;
+}
 function createTurbineModels(map,features,isVisible,geometry,three){
+ const tipHeight=modelTipHeight(geometry);
  const goldenAngle=Math.PI*(3-Math.sqrt(5));
  const locations=features.map((feature,index)=>{
    const coordinates=feature.geometry.coordinates;
    const anchor=maplibregl.MercatorCoordinate.fromLngLat(coordinates);
-   return {feature,coordinates,anchor,scale:anchor.meterInMercatorCoordinateUnits(),
+   const groundScale=anchor.meterInMercatorCoordinateUnits();
+   return {feature,coordinates,anchor,groundScale,scale:groundScale*turbineModelScale(feature,tipHeight),
      rotorAngle:((index+1)*goldenAngle)%(2*Math.PI)};
  });
  const origin=locations[0].anchor;
@@ -199,17 +225,17 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const south=bounds.getSouth()-margin,north=bounds.getNorth()+margin;
    displayed.length=0;
    for(const location of locations){
-     const {feature,coordinates,anchor,scale,rotorAngle}=location;
+     const {feature,coordinates,anchor,groundScale,scale,rotorAngle}=location;
      const [longitude,latitude]=coordinates;
      if(!isVisible(feature)||longitude<west||longitude>east||latitude<south||latitude>north)continue;
      const elevation=map.queryTerrainElevation(coordinates);
-     const x=anchor.x-origin.x,y=anchor.y-origin.y,z=Number.isFinite(elevation)?elevation*scale:0;
+     const x=anchor.x-origin.x,y=anchor.y-origin.y,z=Number.isFinite(elevation)?elevation*groundScale:0;
      instance.makeScale(scale,scale,scale);
      instance.setPosition(x,y,z);
      meshes[0].setMatrixAt(displayed.length,instance);
      // The soft contact shadow sits at the terrain height, not on the turbine.
      instance.makeScale(12*scale,12*scale,scale);
-     instance.setPosition(x,y,z+0.16*scale);
+     instance.setPosition(x,y,z+0.16*groundScale);
      shadowMesh.setMatrixAt(displayed.length,instance);
      displayed.push({feature,scale,rotorAngle,
        x:x+(geometry.hub.x+rotorOffset.x)*scale,
@@ -506,7 +532,8 @@ function init(){
      heading.textContent=p.farm_name||p.name||"Съществуващ ветрогенератор";box.append(heading);
      if(p.name&&p.name!==heading.textContent)detail(box,p.name);
      if(p.farm_model)detail(box,"Тип за парка (по източника): "+p.farm_model);
-     if(Number(p.height_m)>0)detail(box,(p.height_typical?"Типична височина (ориентировъчна): ~":"Височина по източника: ")+p.height_m+" м");
+     if(Number(p.height_m)>0)detail(box,(p.height_typical?"Височина до върха на перката (ориентировъчна): ~":"Височина до върха на перката (по източника): ")+p.height_m+" м");
+     else detail(box,"Няма височина по източника; 3D моделът използва типична височина 125 м.");
      detail(box,"Картографиран съществуващ ветрогенератор; статусът не е официално потвърден.");
      if(existingMeta.source_date)detail(box,"Данни от "+dateLabel(existingMeta.source_date));
      reference(box,"OpenStreetMap · източник и лиценз","https://www.openstreetmap.org/copyright");

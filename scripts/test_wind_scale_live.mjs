@@ -1,0 +1,62 @@
+import { chromium } from "playwright-core";
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/google-chrome",headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+try{
+ const page=await browser.newPage({viewport:{width:1000,height:800}});
+ page.on("pageerror",error=>console.log("PAGE:",error.message));
+ await page.goto("https://via-eolica.github.io/?wind-scale-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:90000});
+ await page.waitForFunction(()=>window.THREE&&window.map?.getSource("ve-wind-existing")&&window.map?.getSource("ve-wind-projects")&&window.wxSetMode,undefined,{timeout:90000});
+ const targets=await page.evaluate(async()=>{
+  const existing=(await (await fetch("data/wind-existing.geojson?v=1")).json()).features;
+  const projects=(await (await fetch("data/wind-projects.geojson?v=1")).json()).features;
+  const origin=maplibregl.MercatorCoordinate.fromLngLat(projects[0].geometry.coordinates);
+  const patches={body:new Map(),rotor:new Map(),origin};
+  window.__windScaleTest=patches;
+  const original=THREE.InstancedMesh.prototype.setMatrixAt;
+  THREE.InstancedMesh.prototype.setMatrixAt=function(i,matrix){
+   const n=this.geometry.getAttribute("position").count;
+   if(n===2267||n===5008){
+    const type=n===2267?"body":"rotor",e=matrix.elements.slice();
+    const item={e,geometry:this.geometry};
+    if(type==="body"){
+     const coord=new maplibregl.MercatorCoordinate(origin.x+e[12],origin.y+e[13],0).toLngLat();
+     item.coord=[coord.lng,coord.lat];
+     item.groundScale=maplibregl.MercatorCoordinate.fromLngLat(item.coord).meterInMercatorCoordinateUnits();
+     item.elevation=map.queryTerrainElevation(item.coord);
+    }
+    patches[type].set(i,item);
+   }
+   return original.call(this,i,matrix);
+  };
+  const pick=existing.find(f=>f.geometry.coordinates[0]===24.77242&&f.geometry.coordinates[1]===43.67792);
+  if(!pick)throw Error("Somovit reference not found");
+  const second=existing.find(f=>f.properties.height_m===99.7);
+  const target=f=>({coords:f.geometry.coordinates,height:f.properties.height_m});
+  return [target(pick),target(second),{coords:projects[0].geometry.coordinates,height:null}];
+ });
+ for(const target of targets){
+  await page.evaluate(({coords})=>{
+   const t=window.__windScaleTest;t.body.clear();t.rotor.clear();
+   window.wxSetMode("3d");
+   map.jumpTo({center:coords,zoom:15.5,pitch:55,bearing:0});
+  },target);
+  await page.waitForFunction(({coords})=>{
+   const t=window.__windScaleTest;
+   return [...t.body.entries()].some(([i,b])=>Math.hypot(b.coord[0]-coords[0],b.coord[1]-coords[1])<1e-5&&t.rotor.has(i));
+  },target,{timeout:60000});
+  const result=await page.evaluate(({coords,height})=>{
+   const t=window.__windScaleTest;
+   const hit=[...t.body.entries()].find(([i,b])=>Math.hypot(b.coord[0]-coords[0],b.coord[1]-coords[1])<1e-5&&t.rotor.has(i));
+   const [i,b]=hit,r=t.rotor.get(i),rotor=r.geometry.getAttribute("position");
+   const scale=m=>[Math.hypot(m[0],m[1],m[2]),Math.hypot(m[4],m[5],m[6]),Math.hypot(m[8],m[9],m[10])].map(v=>v/b.groundScale);
+   const bodyScale=scale(b.e),rotorScale=scale(r.e);
+   const hubHeight=(r.e[14]-b.e[14])/b.groundScale/bodyScale[0],tilt=-5*Math.PI/180;
+   let top=0;
+   for(let j=0;j<rotor.count;j++)top=Math.max(top,hubHeight+rotor.getY(j)*Math.sin(tilt)+Math.hypot(rotor.getX(j),rotor.getZ(j))*Math.cos(tilt));
+   return {height,modelHeight:top*bodyScale[0],bodyScale,rotorScale,groundZ:b.e[14]/b.groundScale,elevation:b.elevation};
+  },target);
+  if(!result.bodyScale.every(x=>Math.abs(x-result.bodyScale[0])<1e-6)||!result.rotorScale.every(x=>Math.abs(x-result.bodyScale[0])<1e-6))throw Error("Unequal body/rotor scale "+JSON.stringify(result));
+  if(target.height===null ? Math.abs(result.bodyScale[0]-1)>1e-6 : Math.abs(result.modelHeight-target.height)>0.02)throw Error("Incorrect turbine height "+JSON.stringify(result));
+  if(Number.isFinite(result.elevation)&&Math.abs(result.groundZ-result.elevation)>0.05)throw Error("Ground altitude unexpectedly scaled "+JSON.stringify(result));
+  console.log("PASS live 3D turbine dimensions",JSON.stringify(result));
+ }
+}finally{await browser.close();}
