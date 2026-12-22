@@ -229,6 +229,9 @@ jobs:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Enable geological hazards only after rights verification
+        run: |
+          python3 scripts/stage_geological.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -241,3 +244,4 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+
