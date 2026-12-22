@@ -209,27 +209,41 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  });
  const origin=locations[0].anchor;
  const originMatrix=new three.Matrix4().makeTranslation(origin.x,origin.y,0);
- const camera=new three.Camera();
+ const camera=new three.Camera(),projection=new three.Matrix4();
  const instance=new three.Matrix4(),size=new three.Vector3(),ray=new three.Raycaster();
  const rotorTilt=new three.Matrix4().makeRotationX(-three.MathUtils.degToRad(ROTOR_TILT_DEGREES));
  const rotorOffset=new three.Vector3(0,-ROTOR_FRONT_CLEARANCE,0).applyMatrix4(rotorTilt);
+ const rotorCenter=geometry.hub.clone().add(rotorOffset);
+ geometry.body.computeBoundingSphere();
+ const modelBounds=geometry.body.boundingSphere.clone()
+   .union(geometry.rotor.boundingSphere.clone().translate(rotorCenter));
+ const frustum=new three.Frustum(),footprint=new three.Box3();
+ const corner=new three.Vector3(),bounds=new three.Sphere();
  const displayed=[];
  const rotorSpeed=2*Math.PI*ROTOR_RPM/60000;
  let renderer,scene,material,shadowMesh,meshes=[],dirty=true,rendered=false,repaintTimer=0;
 
  function refreshInstances(){
-   const bounds=map.getBounds();
-   // Include turbines just outside the ground bounds whose blades can enter the view.
-   const margin=0.005;
-   const west=bounds.getWest()-margin,east=bounds.getEast()+margin;
-   const south=bounds.getSouth()-margin,north=bounds.getNorth()+margin;
+   frustum.setFromProjectionMatrix(camera.projectionMatrix);
+   footprint.makeEmpty();
+   for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1])
+     footprint.expandByPoint(corner.set(x,y,z).applyMatrix4(camera.projectionMatrixInverse));
    displayed.length=0;
    for(const location of locations){
      const {feature,coordinates,anchor,groundScale,scale,rotorAngle}=location;
-     const [longitude,latitude]=coordinates;
-     if(!isVisible(feature)||longitude<west||longitude>east||latitude<south||latitude>north)continue;
+     if(!isVisible(feature))continue;
+     const x=anchor.x-origin.x,y=anchor.y-origin.y;
+     bounds.radius=modelBounds.radius*scale;
+     bounds.center.copy(modelBounds.center).multiplyScalar(scale);
+     bounds.center.x+=x;
+     bounds.center.y+=y;
+     // Reject distant bases before sampling terrain, using the full 3D view.
+     if(bounds.center.x+bounds.radius<footprint.min.x||bounds.center.x-bounds.radius>footprint.max.x||
+        bounds.center.y+bounds.radius<footprint.min.y||bounds.center.y-bounds.radius>footprint.max.y)continue;
      const elevation=map.queryTerrainElevation(coordinates);
-     const x=anchor.x-origin.x,y=anchor.y-origin.y,z=Number.isFinite(elevation)?elevation*groundScale:0;
+     const z=Number.isFinite(elevation)?elevation*groundScale:0;
+     bounds.center.z+=z;
+     if(!frustum.intersectsSphere(bounds))continue;
      instance.makeScale(scale,scale,scale);
      instance.setPosition(x,y,z);
      meshes[0].setMatrixAt(displayed.length,instance);
@@ -238,9 +252,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.setPosition(x,y,z+0.16*groundScale);
      shadowMesh.setMatrixAt(displayed.length,instance);
      displayed.push({feature,scale,rotorAngle,
-       x:x+(geometry.hub.x+rotorOffset.x)*scale,
-       y:y+(geometry.hub.y+rotorOffset.y)*scale,
-       z:z+(geometry.hub.z+rotorOffset.z)*scale});
+       x:x+rotorCenter.x*scale,y:y+rotorCenter.y*scale,z:z+rotorCenter.z*scale});
    }
    meshes[0].count=displayed.length;
    meshes[0].instanceMatrix.needsUpdate=true;
@@ -311,13 +323,17 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    render(gl,matrix){
      rendered=false;
      if(!renderer||window.wxMode!=="3d"||map.getZoom()<DETAIL_ZOOM)return;
+     projection.fromArray(matrix).multiply(originMatrix);
+     if(!camera.projectionMatrix.equals(projection)){
+       camera.projectionMatrix.copy(projection);
+       camera.projectionMatrixInverse.copy(projection).invert();
+       invalidate();
+     }
      const updateBounds=dirty;
      if(updateBounds)refreshInstances();
      if(!displayed.length)return;
      turnRotors(performance.now());
      if(updateBounds)meshes[1].computeBoundingSphere();
-     camera.projectionMatrix.fromArray(matrix).multiply(originMatrix);
-     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
      renderer.resetState();
      renderer.render(scene,camera);
      rendered=true;
