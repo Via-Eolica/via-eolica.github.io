@@ -96,9 +96,11 @@ function makeAtmosphereTexture(three,image){
       const neutral=1-Math.min(1,Math.max(0,(b-r-20)/95));
       const light=Math.min(1,Math.max(0,(r-95)/100));
       const fade=Math.min(1,y/Math.max(1,band*0.22));
-      // Preserve cloud luminance while avoiding a blue photographic tint.
-      cloudy.data[i]=250;cloudy.data[i+1]=250;cloudy.data[i+2]=255;
-      cloudy.data[i+3]=Math.round(255*neutral*light*fade);
+      // Keep the original blue sky and cloud detail instead of bleaching the photo.
+      // Its gradual transition leaves the computed atmosphere visible above it.
+      const lowerFade=Math.min(1,(band-1-y)/Math.max(1,band*0.10));
+      const opacity=(0.60+0.38*neutral*light)*fade*lowerFade;
+      cloudy.data[i+3]=Math.round(255*opacity);
     }
     cc.putImageData(cloudy,0,0);oc.drawImage(clouds,0,height-band);
   }
@@ -117,7 +119,12 @@ function createDome(three){
 
   const scene=new three.Scene();
   const camera=new three.PerspectiveCamera(36.87,1,0.01,2);
-  const geometry=new three.SphereGeometry(1,72,36,0,2*Math.PI,0,Math.PI/2);
+  // Extend the dome below the geometric horizon so a low-pitch map view
+  // never exposes a horizontal strip of the renderer's clear color.
+  const geometry=new three.SphereGeometry(1,72,48);
+  const uv=geometry.getAttribute("uv");
+  for(let i=0;i<uv.count;i++)uv.setY(i,Math.max(0,2*uv.getY(i)-1));
+  uv.needsUpdate=true;
   let texture=makeAtmosphereTexture(three);
   const material=new three.MeshBasicMaterial({map:texture,side:three.BackSide,depthTest:false,depthWrite:false});
   scene.add(new three.Mesh(geometry,material));
