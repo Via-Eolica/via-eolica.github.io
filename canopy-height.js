@@ -5,7 +5,7 @@
 const ROOT="https://data.source.coop/tge-labs/meta-chm-v2/";
 const R=20037508.342789244, WORLD=2*R, LIMIT=[22.2,41.0,28.8,44.4];
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0';
-const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=32, NATIVE_ZOOM=20;
+const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=32, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function tileBounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
@@ -40,6 +40,30 @@ function samplePoints(data,z,x,y,size){
  }
  return points;
 }
+// An LOD cell represents all positive sub-samples, not one nearest-neighbour pixel.
+// The share of positive CHM values controls the horizontal canopy footprint.
+function aggregatePoints(data,z,x,y,size,factor){
+ if(factor===1)return samplePoints(data,z,x,y,size);
+ const fine=size*factor;
+ if(data.length!==fine*fine)throw Error("Invalid CHM aggregation grid");
+ const [w,,e,n]=tileBounds(z,x,y),d=(e-w)/size,sub=d/factor,points=[];
+ for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+   const heights=[];let sx=0,sy=0;
+   for(let b=0;b<factor;b++)for(let a=0;a<factor;a++){
+     const h=Number(data[(j*factor+b)*fine+i*factor+a]);
+     if(!valid(h))continue;
+     heights.push(h);sx+=a+.5;sy+=b+.5;
+   }
+   if(!heights.length)continue;
+   heights.sort((a,b)=>a-b);
+   // Choose the observed middle positive height; never multiply the vertical dimension.
+   const h=heights[Math.floor((heights.length-1)/2)];
+   const count=heights.length;
+   const p=sample(h,w+i*d+sx/count*sub,n-j*d-sy/count*sub,d,false);
+   if(p){p.coverage=count/(factor*factor);points.push(p);}
+ }
+ return points;
+}
 // Derive native pixel centroids from the TIFF georeferencing, not a resampled map tile.
 function nativeWindow(bbox,origin,resolution,width,height,offset=.5){
  const [ox,oy]=origin,[dx,dy]=resolution,[w,s,e,n]=bbox;
@@ -57,19 +81,25 @@ function nativePoints(values,window,origin,resolution,offset=.5){
  }
  return points;
 }
-function vegetationDimensions(h,spacing){
+function vegetationDimensions(h,spacing,coverage){
  const shrub=h<5;
  // Crown diameter is illustrative and limited to avoid excessive overdraw on the dense grid.
- const crownWidth=Math.min(Math.max(shrub ? .65 : 1.0,h*(shrub ? .85 : .30)),Math.max(1.8,spacing*2.15));
+ const nativeWidth=Math.min(Math.max(shrub ? .65 : 1.0,h*(shrub ? .85 : .30)),Math.max(1.8,spacing*2.15));
+ // At coarse LOD, the area of each representative crown scales with the
+ // area of its occupied cell. A fully covered square needs overlapping
+ // circular crowns (diameter sqrt(2) times cell pitch) to avoid grid gaps.
+ const f=Number.isFinite(coverage)?Math.max(0,Math.min(1,coverage)):null;
+ const circleFactor=2/Math.sqrt(Math.PI);
+ const crownWidth=f===null?nativeWidth:spacing*Math.sqrt(f)*(circleFactor+(Math.SQRT2-circleFactor)*f);
  const crownHeight=h*(shrub?1:.69);
  return {shrub,crownWidth,crownHeight,crownCenter:h-crownHeight/2,
          trunkHeight:shrub?0:h*.43,trunkWidth:shrub?0:Math.min(crownWidth*.22,Math.max(.09,h*.028))};
 }
 if(typeof module==="object"&&module.exports){
- module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions};return;
+ module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM};return;
 }
 if(!window.maplibregl)return;
-const ml=window.maplibregl, cache=new Map();
+const ml=window.maplibregl, cache=new Map(), populationCache=new Map();
 let readCount=0, failedCount=0, mounted=false, refreshUI=()=>{};
 function getTiff(url){
  if(!cache.has(url)){
@@ -87,8 +117,11 @@ async function read(z,x,y,size,signal){
  if(values.length!==size*size)throw Error("Невалиден CHM растер.");
  return values;
 }
-async function readPopulation(z,x,y,signal){
- if(z<NATIVE_ZOOM)return samplePoints(await read(z,x,y,SIZE,signal),z,x,y,SIZE);
+async function readPopulationUncached(z,x,y,signal){
+ if(z<NATIVE_ZOOM){
+   const factor=Math.min(4,2**(NATIVE_ZOOM-z));
+   return aggregatePoints(await read(z,x,y,SIZE*factor,signal),z,x,y,SIZE,factor);
+ }
  if(!window.GeoTIFF)throw Error("GeoTIFF.js не е зареден.");
  const tiff=await getTiff(urlFor(z,x,y));
  const image=await tiff.getImage(0);
@@ -101,6 +134,20 @@ async function readPopulation(z,x,y,signal){
  const values=await image.readRasters({window:pixelWindow,samples:[0],interleave:true,signal});
  if(values.length!==width*height)throw Error("Невалиден изходен CHM прозорец.");
  return nativePoints(values,pixelWindow,origin,resolution,offset);
+}
+async function readPopulation(z,x,y,signal){
+ const key=z+"/"+x+"/"+y;
+ if(populationCache.has(key)){
+   const cached=populationCache.get(key);
+   populationCache.delete(key);populationCache.set(key,cached);
+   return cached;
+ }
+ const points=await readPopulationUncached(z,x,y,signal);
+ if(!signal.aborted){
+   populationCache.set(key,points);
+   if(populationCache.size>64)populationCache.delete(populationCache.keys().next().value);
+ }
+ return points;
 }
 function png(data,z,x,y){
  const c=document.createElement("canvas");c.width=c.height=256;
@@ -170,7 +217,7 @@ function createVegetationModels(map,visible){
      // queryTerrainElevation includes map terrain exaggeration, but vegetation height remains 1:1.
      const z=Number.isFinite(el)?el*scale:0;
      const x=anchor.x-origin.x,y=anchor.y-origin.y;
-     const d=vegetationDimensions(p.height,p.spacing);
+     const d=vegetationDimensions(p.height,p.spacing,p.coverage);
      transform.makeScale(d.crownWidth*scale,d.crownWidth*scale,d.crownHeight*scale);
      transform.setPosition(x,y,z+d.crownCenter*scale);
      crowns.setMatrixAt(crownCount,transform);
@@ -233,7 +280,7 @@ function init(){
    const p=document.getElementById("panel");if(!p)return;
    if(p.querySelector("#veChmPanel"))return;
    ui=document.createElement("div");ui.id="veChmPanel";ui.className="psec";
-   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Непрозрачност <input type="range" id="veChmOpacity" min="0" max="100" value="75" aria-label="Непрозрачност на CHM"></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D дървета и храсти при приближение</label><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Под 5 m: стилизиран храст; от 5 m: дърво.</small></div>';
+   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Непрозрачност <input type="range" id="veChmOpacity" min="0" max="100" value="75" aria-label="Непрозрачност на CHM"></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност със запазена гъстота</label><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Под 5 m: стилизиран храст; от 5 m: дърво.</small></div>';
    const legend=ui.querySelector("#veChmLegend");
    for(let i=0;i<STOPS.length;i++){
      const [lo,col]=STOPS[i],hi=STOPS[i+1]?.[0],row=document.createElement("div"),sw=document.createElement("span");
@@ -279,12 +326,12 @@ function init(){
  async function updateVolume(){
    if(!enabled)return;
    if(!m.getSource(ID)){try{install();}catch(e){volumeNote=e.message;syncText();return;}}
-   if(!detail||!in3d()||m.getZoom()<15.5){
+   if(!detail||!in3d()||m.getZoom()<MIN_3D_ZOOM){
      clearVolume();
-     volumeNote="2D височини. За 3D включете релеф и приближете (zoom 15.5+).";syncText();return;
+     volumeNote="2D височини. За 3D включете релеф и приближете (zoom 12.5+).";syncText();return;
    }
    try{
-     if(!models)models=createVegetationModels(m,()=>enabled&&detail&&in3d()&&m.getZoom()>=15.5);
+     if(!models)models=createVegetationModels(m,()=>enabled&&detail&&in3d()&&m.getZoom()>=MIN_3D_ZOOM);
      if(!m.getLayer(VOLUME))m.addLayer(models.layer);
      models.setOpacity(opacity/100);
    }catch(e){volumeNote="3D CHM: "+e.message;syncText();return;}
@@ -293,8 +340,7 @@ function init(){
    const key=JSON.stringify(list);
    if(key===signature)return;
    if(abort)abort.abort();const ctl=new AbortController();abort=ctl;signature=key;
-   // Do not display stale 3D models from a previous viewport.
-   models.setPoints([]);
+   // Keep the previous models during the asynchronous LOD transition; swap atomically.
    volumeNote="Зареждане на 3D растителност…";syncText();
    const points=[];let errors=0;
    // Bound concurrent COG reads and total geometry.
@@ -304,11 +350,11 @@ function init(){
      for(const r of result){if(r.status==="fulfilled")points.push(...r.value);else errors++;}
    }
    if(ctl.signal.aborted||!enabled||!m.getLayer(VOLUME))return;
-   models.setPoints(points);
+   if(points.length||errors<list.length)models.setPoints(points);
    const native=list[0][0]===NATIVE_ZOOM;
    lastCount=points.length;
    const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" символа, "+(native?"1 на валиден изходен пиксел":"опростен изглед, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":"Няма положителни CHM стойности в този изглед.";
+   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" символа, "+(native?"1 на валиден изходен пиксел":"обобщено покритие със запазена гъстота, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
    if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
    syncText();
  }

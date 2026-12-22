@@ -38,4 +38,26 @@ for (const h of [1,2,4,5,10,20,45,254]){
  assert.ok(d.trunkHeight<=h&&d.crownWidth>0);
  assert.equal(d.trunkHeight===0,h<5);
 }
-console.log("CHM quadkeys, source pixel centroids, NoData, LOD and vegetation height 1:1 OK");
+// Coarse LOD estimates cover from its subpixels, not only the middle pixel.
+// One fully vegetated cell, one quarter-covered cell, half-covered cell, one empty cell.
+const cover=chm.aggregatePoints([
+  5,10,0,0,
+  15,20,0,8,
+  1,0,0,255,
+  3,0,0,0
+],z,x,y,2,2);
+assert.deepEqual(cover.map(p=>p.coverage),[1,.25,.5]);
+assert.deepEqual(cover.map(p=>p.height),[10,8,1]);
+assert.equal(chm.aggregatePoints(Array(16).fill(0),z,x,y,2,2).length,0);
+assert.throws(()=>chm.aggregatePoints([1],z,x,y,2,2),/grid/);
+for (const h of [2,10,30]){
+ const dense=chm.vegetationDimensions(h,8,1),zoomedOut=chm.vegetationDimensions(h,32,1);
+ assert.ok(Math.abs(dense.crownWidth/8-Math.SQRT2)<1e-10);
+ assert.ok(Math.abs(zoomedOut.crownWidth/dense.crownWidth-4)<1e-10);
+ const sparse=chm.vegetationDimensions(h,32,.25);
+ assert.ok(sparse.crownWidth<zoomedOut.crownWidth);
+ assert.equal(zoomedOut.crownCenter+zoomedOut.crownHeight/2,h);
+ assert.equal(sparse.crownHeight,zoomedOut.crownHeight);
+}
+assert.equal(chm.MIN_3D_ZOOM,12.5);
+console.log("CHM geometry, native centroids, LOD coverage/density and heights OK");
