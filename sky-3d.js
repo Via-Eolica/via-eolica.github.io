@@ -104,6 +104,18 @@ function makeAtmosphereTexture(three,image){
     }
     cc.putImageData(cloudy,0,0);oc.drawImage(clouds,0,height-band);
   }
+  // A soft grey-blue aerosol veil behind the terrain, for contrast with
+  // white turbines at near-horizontal viewing angles. Fade over 12 degrees
+  // and composite after the clouds so the horizon blends without a seam.
+  const hazeTop=height*(1-12/90);
+  const haze=oc.createLinearGradient(0,hazeTop,0,height);
+  for(let i=0;i<=8;i++){
+    const t=i/8;
+    const alpha=0.64*t*t*(3-2*t);
+    haze.addColorStop(t,`rgba(132,145,154,${alpha})`);
+  }
+  oc.fillStyle=haze;
+  oc.fillRect(0,hazeTop,width,height-hazeTop);
   const texture=new three.CanvasTexture(output);
   texture.colorSpace=three.SRGBColorSpace;
   return texture;
