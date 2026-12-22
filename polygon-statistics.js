@@ -165,6 +165,7 @@ function init(){
      group:p=>String(p.FAOSMU||p.soilGroup||p.BG_LEGENDE||"Без код"),
      attribute:"FAOSMU",attributes:["FAOSMU","soilGroup","BG_LEGENDE","TEXTURE"]
    });
+   for(const cfg of (window.veGeologicalStatsSources?.()||[]))add(cfg);
    for(const cfg of (window.veJicaStatsSources?.()||[])){
      const prefix="ve-jica-"+cfg.id;
      if(["-fill","-line","-circle"].some(s=>active(m,prefix+s))){
@@ -471,3 +472,4 @@ function init(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
+

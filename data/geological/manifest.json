@@ -1,0 +1,783 @@
+{
+  "source": "https://gis.mrrb.government.bg/KGR/",
+  "sourceDate": "2025-10-31",
+  "redistribution": "unverified",
+  "layers": [
+    {
+      "id": "abrasion",
+      "name": "Абразия",
+      "archive": "Abrazia_2025.rar",
+      "source": "abrasion2buffered.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 902,
+      "spatialCount": 902,
+      "fields": [
+        "id",
+        "abrasion",
+        "note",
+        "Class_AB",
+        "I_AB",
+        "H_AB",
+        "Dobrich",
+        "Varna",
+        "Burgas"
+      ],
+      "hazardField": "H_AB",
+      "hazardCounts": {
+        "0.089": 152,
+        "0.053": 170,
+        "0.018": 407,
+        "0.071": 72,
+        "0.036": 101
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        27.442501179045,
+        28.608393281,
+        41.982303136911,
+        43.738722057931
+      ],
+      "legend": [
+        {
+          "value": 0.018,
+          "label": "0,018",
+          "color": "#def5e5"
+        },
+        {
+          "value": 0.036,
+          "label": "0,036",
+          "color": "#62cfac"
+        },
+        {
+          "value": 0.053,
+          "label": "0,053",
+          "color": "#3498a9"
+        },
+        {
+          "value": 0.071,
+          "label": "0,071",
+          "color": "#395d9c"
+        },
+        {
+          "value": 0.089,
+          "label": "0,089",
+          "color": "#382a54"
+        }
+      ],
+      "legendSource": "QML",
+      "statisticsFile": "abrasion.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "4f863cb9fdf201dca48e0d27b4d6294bbc82b7d19dcbb4174e1c4d61ea404dcb",
+      "files": {
+        "abrasion.fgb": {
+          "bytes": 1529632,
+          "sha256": "89fb8df212e30695a78eb7202be641d6ab5ccb26e0a3d991986ba5145f0c7289"
+        },
+        "abrasion.pmtiles": {
+          "bytes": 457521,
+          "sha256": "8d24bbacf1291862c9c0e553e89e3ca4894010d97ad95cf0d3b7aa36f7010066"
+        },
+        "abrasion.geojson": {
+          "bytes": 3383597,
+          "sha256": "826673fe986f4b131d8650c2ea99bd225513146d11838f165bb5b33d94591462"
+        }
+      }
+    },
+    {
+      "id": "debrisflow",
+      "name": "Кално-каменни порои",
+      "archive": "Debrisflow_2025.rar",
+      "source": "debrisflow2.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 33,
+      "spatialCount": 33,
+      "fields": [
+        "id",
+        "debris",
+        "score_df",
+        "I_DF",
+        "H_DF",
+        "A_DF"
+      ],
+      "hazardField": "H_DF",
+      "hazardCounts": {
+        "0.089": 6,
+        "0.222": 2,
+        "0.133": 15,
+        "0.178": 7,
+        "0.044": 3
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        22.772663376059,
+        27.905380061123,
+        41.405049620219,
+        43.173454321815
+      ],
+      "legend": [
+        {
+          "value": 0.044,
+          "label": "0,044",
+          "color": "#feebe2"
+        },
+        {
+          "value": 0.089,
+          "label": "0,089",
+          "color": "#fcbfc1"
+        },
+        {
+          "value": 0.133,
+          "label": "0,133",
+          "color": "#f986ab"
+        },
+        {
+          "value": 0.178,
+          "label": "0,178",
+          "color": "#e34998"
+        },
+        {
+          "value": 0.222,
+          "label": "0,222",
+          "color": "#b61686"
+        }
+      ],
+      "legendSource": "QML",
+      "statisticsFile": "debrisflow.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "6e04410ab60dd0bd03a9b98a5d310c7cebff154cc4a5f6d938c6fe0034e3bd08",
+      "files": {
+        "debrisflow.fgb": {
+          "bytes": 45304,
+          "sha256": "1c59bf6612488bb072a9c6793c0b99fe0c688d943fc1fedef781a794e95834ba"
+        },
+        "debrisflow.pmtiles": {
+          "bytes": 41998,
+          "sha256": "5aca91568644ce80bde328f4a9df5546bd94ccd1e4e66baf1007372f74c3c7ae"
+        },
+        "debrisflow.geojson": {
+          "bytes": 95349,
+          "sha256": "b59d6d70cfe1594ecbdc12a5354d27a8f14a5c7a5cf575cbc9233199f1dd9646"
+        }
+      }
+    },
+    {
+      "id": "erosion",
+      "name": "Ерозия",
+      "archive": "Erosion_2025.rar",
+      "source": "erosion2.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 171,
+      "spatialCount": 171,
+      "fields": [
+        "FID",
+        "CLASS_ER",
+        "I_ER",
+        "H_ER",
+        "Area_dka"
+      ],
+      "hazardField": "H_ER",
+      "hazardCounts": {
+        "0.027": 40,
+        "0.013": 64,
+        "0.04": 36,
+        "0.054": 6,
+        "0.067": 25
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        22.364587305338,
+        28.274564559739,
+        41.240223896913,
+        44.213564043917
+      ],
+      "legend": [
+        {
+          "value": 0.013,
+          "label": "0,013",
+          "color": "#f7fcf5"
+        },
+        {
+          "value": 0.027,
+          "label": "0,027",
+          "color": "#d5efcf"
+        },
+        {
+          "value": 0.04,
+          "label": "0,04",
+          "color": "#9ed798"
+        },
+        {
+          "value": 0.054,
+          "label": "0,054",
+          "color": "#55b567"
+        },
+        {
+          "value": 0.067,
+          "label": "0,067",
+          "color": "#1d8641"
+        }
+      ],
+      "legendSource": "QML",
+      "statisticsFile": "erosion.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "8f5e0962e73b5d41aae5ef3cc1c2f2d9c6706116481aff5f3deda3c5a74de5c9",
+      "files": {
+        "erosion.fgb": {
+          "bytes": 1854488,
+          "sha256": "e232cf3190d6aff3d5937a72239beea91f5dea031b85082e3f4fea5462f7d47d"
+        },
+        "erosion.pmtiles": {
+          "bytes": 1766839,
+          "sha256": "5bc371c76a5c05bb9789652b77cee4f1c917451643847509dcb56fcce19056cb"
+        },
+        "erosion.geojson": {
+          "bytes": 4325990,
+          "sha256": "c2ec72ffc1ae2140ca052f139b6f91cddffafe4508387705d146053eff13daf9"
+        }
+      }
+    },
+    {
+      "id": "faults",
+      "name": "Активни разломи",
+      "archive": "Faults_2025.rar",
+      "source": "faults2_buffered.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 132,
+      "spatialCount": 132,
+      "fields": [
+        "id",
+        "Descriptio",
+        "lenght",
+        "number",
+        "I_AF",
+        "H_AF",
+        "A_AF"
+      ],
+      "hazardField": "H_AF",
+      "hazardCounts": {
+        "0.009": 28,
+        "0.018": 44,
+        "0.044": 10,
+        "0.036": 4,
+        "0.027": 46
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        22.448820930744,
+        28.680778792596,
+        41.359435061089,
+        43.921144631608
+      ],
+      "legend": [
+        {
+          "value": 0.009,
+          "label": "0,009",
+          "color": "#fdeb99"
+        },
+        {
+          "value": 0.018,
+          "label": "0,018",
+          "color": "#fe9f6d"
+        },
+        {
+          "value": 0.027,
+          "label": "0,027",
+          "color": "#dd4a69"
+        },
+        {
+          "value": 0.036,
+          "label": "0,036",
+          "color": "#8c2981"
+        },
+        {
+          "value": 0.044,
+          "label": "0,044",
+          "color": "#3b0f6f"
+        }
+      ],
+      "legendSource": "QML",
+      "statisticsFile": "faults.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "d9be449c9fdeb6db9057e4cfe0fbec38fa9d29396df92d889fa6ead8a7a93715",
+      "files": {
+        "faults.fgb": {
+          "bytes": 136720,
+          "sha256": "aaa106c2136731d159391e57b155f122d7112acd15ab3498ce93a001d1f934a9"
+        },
+        "faults.pmtiles": {
+          "bytes": 313835,
+          "sha256": "ebf9416bfb876ed8acb1108d1574e175b7b509816142e4f8b037c27c84c3a544"
+        },
+        "faults.geojson": {
+          "bytes": 282524,
+          "sha256": "4e828eb3ad26c8a6dece04d6ff09b8b248772647c379edbd2068f0e9e55c42b8"
+        }
+      }
+    },
+    {
+      "id": "landslides",
+      "name": "Свлачища",
+      "archive": "Landslides_2025.rar",
+      "source": "Ls_Varna_Pleven_Pernik.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 2305,
+      "spatialCount": 2304,
+      "fields": [
+        "nomer",
+        "I_LS",
+        "H_LS",
+        "selishte",
+        "sastoianie",
+        "S1",
+        "Area_dka",
+        "S2",
+        "S",
+        "Class_LS",
+        "A_LS"
+      ],
+      "hazardField": "H_LS",
+      "hazardCounts": {
+        "0.071": 181,
+        "0.107": 664,
+        "0.142": 398,
+        "0.16": 243,
+        "0.089": 411,
+        "0.178": 185,
+        "0.036": 223
+      },
+      "invalidSourceFids": [
+        1446,
+        1451,
+        1457,
+        2288
+      ],
+      "bounds": [
+        22.52588031142,
+        28.587256355648,
+        41.314120533176,
+        44.147869908176
+      ],
+      "legend": [
+        {
+          "value": 0.036,
+          "label": "0.036",
+          "color": "#e7e7e7"
+        },
+        {
+          "value": 0.071,
+          "label": "0.071",
+          "color": "#c8c8c8"
+        },
+        {
+          "value": 0.089,
+          "label": "0.089",
+          "color": "#aaaaaa"
+        },
+        {
+          "value": 0.107,
+          "label": "0.107",
+          "color": "#888888"
+        },
+        {
+          "value": 0.142,
+          "label": "0.142",
+          "color": "#666666"
+        },
+        {
+          "value": 0.16,
+          "label": "0.16",
+          "color": "#444444"
+        },
+        {
+          "value": 0.178,
+          "label": "0.178",
+          "color": "#222222"
+        }
+      ],
+      "legendSource": "provisional; original QML not supplied",
+      "statisticsFile": "landslides.fgb",
+      "repairs": [
+        1446,
+        1451,
+        1457,
+        98
+      ],
+      "nullGeometry": [
+        2288
+      ],
+      "archiveSha256": "925db4bb486f9c95af8fad96163d13b152b76a406565117805ee5373dddab665",
+      "files": {
+        "landslides.fgb": {
+          "bytes": 4435776,
+          "sha256": "e0ddcd3114c8b21650d10f0fbba99b5be66af90c6ee82219b57b13395c47404c"
+        },
+        "landslides.pmtiles": {
+          "bytes": 1347918,
+          "sha256": "5e13b7bccf15d1ef95c216348d9c44e5f008671032c7baf7c2f7b39dadde3018"
+        },
+        "landslides.geojson": {
+          "bytes": 9610764,
+          "sha256": "9a6cb4c125464380e27a37ba3829e6e2d71ed353dca895c09b65d5190a33af14"
+        }
+      }
+    },
+    {
+      "id": "liquefaction",
+      "name": "Втечняване на слаби почви",
+      "archive": "Liquefaction_2025.rar",
+      "source": "liquefaction2.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 809,
+      "spatialCount": 809,
+      "fields": [
+        "id",
+        "age",
+        "lithology",
+        "seism",
+        "Note",
+        "Geology",
+        "Class",
+        "I_LQ",
+        "H_LQ",
+        "A"
+      ],
+      "hazardField": "H_LQ",
+      "hazardCounts": {
+        "0.054": 116,
+        "0.027": 209,
+        "0.04": 184,
+        "0.013": 269,
+        "0.067": 31
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        22.434691640947,
+        28.606021841384,
+        41.363875670199,
+        44.213379007916
+      ],
+      "legend": [
+        {
+          "value": 0.013,
+          "label": "0,013",
+          "color": "#f7fbff"
+        },
+        {
+          "value": 0.027,
+          "label": "0,027",
+          "color": "#d1e2f3"
+        },
+        {
+          "value": 0.04,
+          "label": "0,04",
+          "color": "#9ac8e0"
+        },
+        {
+          "value": 0.054,
+          "label": "0,054",
+          "color": "#529dcc"
+        },
+        {
+          "value": 0.067,
+          "label": "0,067",
+          "color": "#1d6cb1"
+        }
+      ],
+      "legendSource": "QML",
+      "statisticsFile": "liquefaction.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "7b592175f5ec332fab86dfc4390b1d190a0649cae786772bc29c9dc150e6519d",
+      "files": {
+        "liquefaction.fgb": {
+          "bytes": 3079216,
+          "sha256": "dfd0db38ebeaded9fecef1a714397ff2ea0cddeaa4e12db350188daeed1b06d7"
+        },
+        "liquefaction.pmtiles": {
+          "bytes": 2502762,
+          "sha256": "a3b417991173af13ad6b185716725709ee65616e3dc43bcf9f746bada6e32fd9"
+        },
+        "liquefaction.geojson": {
+          "bytes": 6078578,
+          "sha256": "831adc9e9377d20ea4ce21252b6b9d192a07e16225281badd32d3a41fd7d9501"
+        }
+      }
+    },
+    {
+      "id": "loess",
+      "name": "Пропадане на льос",
+      "archive": "Loess_2025.rar",
+      "source": "loess2.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 496,
+      "spatialCount": 496,
+      "fields": [
+        "ID",
+        "Descript",
+        "System",
+        "Group",
+        "Litol",
+        "Age",
+        "Class_CL",
+        "I_CL",
+        "H_CL",
+        "A_CL",
+        "A",
+        "A_obl"
+      ],
+      "hazardField": "H_CL",
+      "hazardCounts": {
+        "0.018": 246,
+        "0.053": 85,
+        "0.071": 72,
+        "0.036": 85,
+        "0.089": 8
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        22.360399,
+        28.60440663913,
+        43.0238,
+        44.200364328767
+      ],
+      "legend": [
+        {
+          "value": 0.018,
+          "label": "0,018",
+          "color": "#ffffd4"
+        },
+        {
+          "value": 0.036,
+          "label": "0,036",
+          "color": "#fee19c"
+        },
+        {
+          "value": 0.053,
+          "label": "0,053",
+          "color": "#feb351"
+        },
+        {
+          "value": 0.071,
+          "label": "0,071",
+          "color": "#ef821e"
+        },
+        {
+          "value": 0.089,
+          "label": "0,089",
+          "color": "#cc560c"
+        }
+      ],
+      "legendSource": "QML",
+      "statisticsFile": "loess.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "424aae908f842010c233d72e2b972842165f8fbb77fc492be883be979ea6af59",
+      "files": {
+        "loess.fgb": {
+          "bytes": 3301376,
+          "sha256": "df4364969d8a22b759841e17222f9415268b7a58f0fb2d3314b1ffe81c727f55"
+        },
+        "loess.pmtiles": {
+          "bytes": 2473144,
+          "sha256": "f75cb548f7f7322532fcc74e0b5b76bd335fbf71d372c9b741510434b76a1a9b"
+        },
+        "loess.geojson": {
+          "bytes": 5403310,
+          "sha256": "cbb2f187468df4375264aced6b9211b535a8f2734645accb1a2402215aa791c0"
+        }
+      }
+    },
+    {
+      "id": "rockfall",
+      "name": "Срутища",
+      "archive": "Rockfall_2025.rar",
+      "source": "rockfall2.shp",
+      "sourceWkt": "PROJCS[\"BGS2005 / UTM zone 35N (N-E)\",GEOGCS[\"BGS2005\",DATUM[\"Bulgaria_Geodetic_System_2005\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1167\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"7798\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",27],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Northing\",NORTH],AXIS[\"Easting\",EAST],AUTHORITY[\"EPSG\",\"7800\"]]",
+      "sourceEPSG": "7800",
+      "count": 8508,
+      "spatialCount": 8508,
+      "fields": [
+        "ID",
+        "CLASS_RF",
+        "I_RF",
+        "H_RF",
+        "A_RF"
+      ],
+      "hazardField": "H_RF",
+      "hazardCounts": {
+        "0.222": 1610,
+        "0.133": 3485,
+        "0.178": 1980,
+        "0.089": 1090,
+        "0.044": 343
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        22.491957089862,
+        28.603221211515,
+        41.3176959316,
+        43.918995198466
+      ],
+      "legend": [
+        {
+          "value": 0.044,
+          "label": "0,044",
+          "color": "#fff5f0"
+        },
+        {
+          "value": 0.089,
+          "label": "0,089",
+          "color": "#fdccb8"
+        },
+        {
+          "value": 0.133,
+          "label": "0,133",
+          "color": "#fc8f6f"
+        },
+        {
+          "value": 0.178,
+          "label": "0,178",
+          "color": "#f44d38"
+        },
+        {
+          "value": 0.222,
+          "label": "0,222",
+          "color": "#c5161c"
+        }
+      ],
+      "legendSource": "QML",
+      "statisticsFile": "rockfall.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "6db730055ddfe033a2555ea35c3ebcf023dc58d9b1b82d6359d39200d6610bda",
+      "files": {
+        "rockfall.fgb": {
+          "bytes": 7313144,
+          "sha256": "8fd683e1db199647041a4830a32e2082be5b8e2b679d7664709d9f9d6e628b95"
+        },
+        "rockfall.pmtiles": {
+          "bytes": 3853364,
+          "sha256": "099cc26e1e5cc80cdfd3946606769b3902db1254db663b88d291d3016b7ef7aa"
+        },
+        "rockfall.geojson": {
+          "bytes": 14762184,
+          "sha256": "a4563a53f4cb2a8b9ed874a85b547bdbc062058329db491b897d13c9ce980c2f"
+        }
+      }
+    },
+    {
+      "id": "swelling",
+      "name": "Набъбване на строителни почви",
+      "archive": "Swelling.rar",
+      "source": "swelling.shp",
+      "sourceWkt": "PROJCS[\"Lambert_Conformal_Conic\",GEOGCS[\"WGS 84\",DATUM[\"unknown\",SPHEROID[\"WGS84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"Degree\",0.0174532925199433]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",42.66787568333],PARAMETER[\"central_meridian\",25.5],PARAMETER[\"standard_parallel_1\",42],PARAMETER[\"standard_parallel_2\",43.33333333333],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",4725824.3591],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]",
+      "sourceEPSG": null,
+      "count": 208,
+      "spatialCount": 208,
+      "fields": [
+        "id",
+        "Age",
+        "Lithology",
+        "Geology",
+        "Class_SW",
+        "I_SW",
+        "H_SW"
+      ],
+      "hazardField": "H_SW",
+      "hazardCounts": {
+        "0.009": 123,
+        "0.004": 43,
+        "0.018": 12,
+        "0.013": 30
+      },
+      "invalidSourceFids": [],
+      "bounds": [
+        22.406401,
+        27.624313413705,
+        41.998234104622,
+        44.1334
+      ],
+      "legend": [
+        {
+          "value": 0.004,
+          "label": "0.004",
+          "color": "#e7e7e7"
+        },
+        {
+          "value": 0.009,
+          "label": "0.009",
+          "color": "#c8c8c8"
+        },
+        {
+          "value": 0.013,
+          "label": "0.013",
+          "color": "#aaaaaa"
+        },
+        {
+          "value": 0.018,
+          "label": "0.018",
+          "color": "#888888"
+        }
+      ],
+      "legendSource": "provisional; original QML not supplied",
+      "statisticsFile": "swelling.fgb",
+      "repairs": [],
+      "nullGeometry": [],
+      "archiveSha256": "ddd326c84e43702feeb0b45c5118f3c7c8c38c68bd2fa2a4eb2d7bf70226c590",
+      "files": {
+        "swelling.fgb": {
+          "bytes": 745272,
+          "sha256": "5de73c97ae2d56ad610f2b2c6a3dcaf6192c5e42b696aba0a5a30aef27a20b23"
+        },
+        "swelling.pmtiles": {
+          "bytes": 570643,
+          "sha256": "49cd0a9787ee90450d5f868513ee6f5cfa6dbd684656e6c6fb0407280a1e8b1e"
+        },
+        "swelling.geojson": {
+          "bytes": 1183740,
+          "sha256": "5cc56412f35824ed6a84a287f1b86e33df32ce2b370584f48cd15695eb235360"
+        }
+      }
+    }
+  ],
+  "raster": {
+    "image": "geological-risk-reference.png",
+    "geotiff": "geological-risk-reference.tif",
+    "sourceEPSG": 7800,
+    "displayEPSG": 3857,
+    "coordinates": [
+      [
+        21.9497614,
+        44.5101914
+      ],
+      [
+        28.8116453,
+        44.5101914
+      ],
+      [
+        28.8116453,
+        40.9341461
+      ],
+      [
+        21.9497614,
+        40.9341461
+      ]
+    ],
+    "note": "Full reference map including cartographic frame and legend; not a quantitative raster. Map source date not inferred from vector data.",
+    "enabled": true,
+    "sha256": "ee95461de3953144b4dad5224b0e07535842dd0a964364944d048e0e40d5d329",
+    "bytes": 2565781
+  },
+  "ready": true
+}
