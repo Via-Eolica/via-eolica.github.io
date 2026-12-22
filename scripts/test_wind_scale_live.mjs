@@ -59,4 +59,26 @@ try{
   if(Number.isFinite(result.elevation)&&Math.abs(result.groundZ-result.elevation)>0.05)throw Error("Ground altitude unexpectedly scaled "+JSON.stringify(result));
   console.log("PASS live 3D turbine dimensions",JSON.stringify(result));
  }
+
+ // At this low angle a distant Suvorovo turbine is in the 3D view even
+ // though its base is beyond the ground bounds and their former margin.
+ await page.setViewportSize({width:414,height:850});
+ const distant=[27.59873,43.36749];
+ await page.evaluate(()=>{
+  map.resize();
+  map.jumpTo({center:[27.599,43.352],zoom:16.5,pitch:80,bearing:0});
+ });
+ await page.waitForFunction(()=>map.getTerrain()&&map.transform.elevation>50,undefined,{timeout:60000});
+ await page.evaluate(()=>{
+  window.__windScaleTest.body.clear();
+  window.__windScaleTest.rotor.clear();
+  map.jumpTo({zoom:19});
+ });
+ await page.waitForFunction(([lng,lat])=>{
+  if(!map.getTerrain()||lat<=map.getBounds().getNorth()+0.005)return false;
+  const {body,rotor}=window.__windScaleTest;
+  return [...body.entries()].some(([i,b])=>
+   Math.hypot(b.coord[0]-lng,b.coord[1]-lat)<1e-5&&rotor.has(i));
+ },distant,{timeout:60000});
+ console.log("PASS distant turbine remains in the low-angle 3D view");
 }finally{await browser.close();}
