@@ -56,6 +56,19 @@ async function init(){
  const section=mk("div");section.id="veGeologicalPanel";section.className="psec";
  const detail=mk("details"),title=mk("summary","ГЕОЛОЖКИ ОПАСНОСТИ – 2025");title.style.cursor="pointer";detail.open=true;detail.append(title);
  const note=mk("small","МРРБ · 31.10.2025. Картите имат неопределеност и не заменят инженерно-геоложко проучване.");detail.append(note);
+ const actions=mk("div");actions.className="ve-bulk-actions";
+ const all=mk("button","Всички"),none=mk("button","Нито един");
+ all.type=none.type="button";
+ for(const [button,enabled] of [[all,true],[none,false]]){
+  button.addEventListener("click",event=>{
+   event.preventDefault();event.stopPropagation();
+   // Includes each of the nine hazards and the overview risk image.
+   for(const input of detail.querySelectorAll('input[type="checkbox"]')){
+    if(input.checked!==enabled)input.click();
+   }
+  });
+ }
+ actions.append(all,none);detail.append(actions);
  for(const c of manifest.layers){
   const id=prefix+c.id, row=mk("div");row.style.cssText="margin:8px 0";
   const label=mk("label"),cb=mk("input");cb.type="checkbox";label.append(cb,document.createTextNode(" "+c.name));row.append(label);
@@ -63,7 +76,7 @@ async function init(){
   const opacityLabel=mk("label","Непрозрачност ");opacityLabel.append(opacity);row.append(opacityLabel);
   const legend=mk("div");legend.style.cssText="font-size:11px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px";
   for(const entry of c.legend){const item=mk("span"),sw=mk("span");sw.style.cssText="display:inline-block;width:12px;height:12px;border:1px solid #777;margin-right:5px;background:"+entry.color;item.append(sw,document.createTextNode(entry.label));legend.append(item);}
-  row.append(mk("small",c.hazardField+" · "+(c.legendSource==="QML"?"оригинална QGIS легенда":"работна неофициална легенда")),legend);
+  row.append(mk("small",c.hazardField),legend);
   const status=mk("small");status.setAttribute("role","status");row.append(status);detail.append(row);
   controls.set(c.id,{cb,opacity,status});let clickBound=false,generation=0;
   // MapLibre match branch labels must be integers; MRRB hazard values are decimals.

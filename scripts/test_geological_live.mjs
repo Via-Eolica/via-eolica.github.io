@@ -40,4 +40,11 @@ try {
  });
  if(raster.type!=="image"||raster.clipped!==true||raster.filename!=="geological-risk-bg.png"||raster.alphaOutside!==0||raster.alphaInside!==255||raster.visibility!=="visible")throw Error("Wrong clipped risk image: "+JSON.stringify(raster));
  console.log("PASS clipped risk raster and all nine vector layers",raster);
+ const labels=await page.evaluate(()=>document.querySelector("#veGeologicalPanel").textContent);
+ if(/оригинална QGIS|работна неофициална/i.test(labels))throw Error("Unwanted legend notes remain");
+ await page.evaluate(()=>{const panel=document.querySelector("#veGeologicalPanel"),buttons=panel.querySelectorAll(".ve-bulk-actions button");if(buttons.length!==2||buttons[0].textContent!=="Всички"||buttons[1].textContent!=="Нито един")throw Error("Bulk controls missing");buttons[0].click();});
+ await page.waitForFunction(()=>{const m=typeof map!=="undefined"?map:window.map,inputs=[...document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")];const ids=[...window.veGeologicalStatsSources().map(x=>x.id),"ve-geology-risk"];return inputs.length===10&&inputs.every(x=>x.checked)&&ids.every(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")==="visible")&&window.veGeologicalStatsSources().every(x=>x.selected);},undefined,{timeout:45000});
+ await page.evaluate(()=>document.querySelectorAll("#veGeologicalPanel .ve-bulk-actions button")[1].click());
+ await page.waitForFunction(()=>{const m=typeof map!=="undefined"?map:window.map,inputs=[...document.querySelectorAll("#veGeologicalPanel input[type=checkbox]")];const ids=[...window.veGeologicalStatsSources().map(x=>x.id),"ve-geology-risk"];return inputs.length===10&&inputs.every(x=>!x.checked)&&ids.every(id=>m.getLayoutProperty(id,"visibility")==="none")&&window.veGeologicalStatsSources().every(x=>!x.selected);},undefined,{timeout:15000});
+ console.log("PASS all/none controls toggle all nine vector layers and the overview raster");
 } finally{await browser.close();}
