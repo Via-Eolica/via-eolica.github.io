@@ -401,8 +401,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # Meta/WRI CHMv2 is streamed from CORS-enabled COGs; no nationwide raster archive is needed.
     subprocess.run(["node","--check","canopy-height.js"],check=True)
     subprocess.run(["node","tests/canopy-height.cjs"],check=True)
+    from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
+    stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=4" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=5" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
 
 

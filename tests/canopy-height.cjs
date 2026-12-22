@@ -65,6 +65,11 @@ const seen=new Set(),hues=new Set(),shrubKinds=new Set();
 for(let row=0;row<20;row++)for(let col=0;col<20;col++){
  const p={coordinates:[23.31+col*.00091,42.68+row*.00083],height:18,spacing:.9,native:true};
  const a=chm.vegetationAppearance(p);
+ assert.ok(["broad","open","upright"].includes(a.kind));
+ assert.ok(["broad","open","upright"].includes(chm.vegetationAppearance({...p,leafType:1}).kind));
+ assert.ok(["conical","spire"].includes(chm.vegetationAppearance({...p,leafType:2}).kind));
+ assert.equal(chm.vegetationAppearance({...p,height:2,leafType:2}).kind,"shrub-conifer");
+ assert.equal(chm.vegetationAppearance({...p,spacing:22,coverage:.75,leafType:2}).kind,"cluster-conifer");
  assert.deepEqual(a,chm.vegetationAppearance(p));seen.add(a.kind);hues.add(a.foliage);
  const nd=chm.modelDimensions(p.height,p.spacing,undefined,a);
  assert.ok(Math.abs(nd.crownCenter+nd.crownHeight/2-p.height)<1e-10);
@@ -78,7 +83,7 @@ for(let row=0;row<20;row++)for(let col=0;col<20;col++){
  const md=chm.modelDimensions(18,22,.75,ag);
  assert.equal(md.crownWidth,base.crownWidth);assert.equal(md.crownCenter+md.crownHeight/2,18);
 }
-assert.ok(seen.size>=5&&hues.size>=8);assert.equal(shrubKinds.size,2);
+assert.ok(seen.size===3&&hues.size>=8);assert.equal(shrubKinds.size,2);
 for(const kind of Object.keys(chm.FORMS)){
  const crown=chm.crownMeshData(kind);
  assert.ok(crown.positions.length>0&&crown.indices.length>0);
@@ -99,4 +104,22 @@ for(const kind of Object.keys(chm.FORMS)){
  if(kind.startsWith("cluster"))assert.equal(wood.positions.length,0);
  else assert.ok(wood.positions.length>0);
 }
-console.log("CHM LOD, exact native centroids, height 1:1, deterministic natural forms and mesh geometry OK");
+// DLT parent grid and coordinate-to-class mapping (including unknown values).
+const leaf=chm.leafTile(20,592128,387200);
+assert.deepEqual(leaf,[15,18504,12100,128]);
+assert.deepEqual(chm.leafTile(14,123,321),[14,123,321,256]);
+const request=new URL(chm.leafUrl(...leaf));
+assert.equal(request.searchParams.get("bbox"),chm.tileBounds(...leaf).join(","));
+assert.equal(request.searchParams.get("interpolation"),"RSP_NearestNeighbor");
+assert.equal(request.searchParams.get("format"),"tiff");
+const grid={tile:[z,x,y,2],values:[1,2,255,0]};
+const [gw,gs,ge,gn]=chm.tileBounds(z,x,y);
+const inv=(x,y)=>[x/R*180,180/Math.PI*Math.atan(Math.sinh(y/R*Math.PI))];
+const coord=(u,v)=>inv(gw+(ge-gw)*u,gn-(gn-gs)*v);
+assert.equal(chm.leafTypeAt(grid,coord(.25,.25)),1);
+assert.equal(chm.leafTypeAt(grid,coord(.75,.25)),2);
+assert.equal(chm.leafTypeAt(grid,coord(.25,.75)),0);
+assert.equal(chm.leafTypeAt(grid,coord(.75,.75)),0);
+assert.equal(chm.leafTypeAt(grid,coord(1.25,.25)),0);
+assert.equal(chm.leafTypeAt(null,coord(.25,.25)),0);
+console.log("CHM centroids, coverage, height 1:1, classified natural forms, DLT grid join and mesh geometry OK");
