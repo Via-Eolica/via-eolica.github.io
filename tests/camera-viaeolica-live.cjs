@@ -66,7 +66,7 @@ function responseRange(route,buf,type){
     let x=c.getContext("2d");x.fillStyle="rgb(128,0,0)";x.fillRect(0,0,256,256);
     return c.toDataURL("image/png").split(",")[1];
   });
-  await page.route("**/*",route=>{
+  const routeHandler=route=>{
     const url=route.request().url();
     if(url.startsWith(base))return route.continue();
     if(url.startsWith("https://data.source.coop/tge-labs/meta-chm-v2/chm/1203230220.tif")){
@@ -82,7 +82,8 @@ function responseRange(route,buf,type){
       return responseRange(route,Buffer.from(neutral,"base64"),"image/png");
     if(url.endsWith(".pbf"))return route.fulfill({body:Buffer.alloc(0),contentType:"application/x-protobuf"});
     return route.abort();
-  });
+  };
+  await page.route("**/*",routeHandler);
   await page.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>window.map&&map.loaded()&&window.THREE&&window.GeoTIFF&&document.getElementById("veWindExistingToggle")&&document.getElementById("veChmToggle"),undefined,{timeout:45000});
   await page.evaluate(()=>{
@@ -106,17 +107,22 @@ function responseRange(route,buf,type){
             if(integrationDraws.yaw===null){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
             integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
           }
-          if((m.material?.isMeshBasicMaterial||m.material?.isMeshLambertMaterial)&&m.geometry?.getAttribute("color"))integrationDraws.plants=Math.max(integrationDraws.plants,m.count);
+          if(m.material?.isMeshLambertMaterial&&m.instanceColor&&m.geometry?.type==="SphereGeometry")integrationDraws.plants=Math.max(integrationDraws.plants,m.count);
         }
         return draw(scene,camera);
       };return r;
     };THREE.WebGLRenderer.prototype=R.prototype;
     window.wxSetMode("3d");
     map.jumpTo({center:[28.45,43.4],zoom:17,pitch:40,bearing:0});
+    if(document.querySelector('script[src*="camera-look.js"]'))throw Error("Experimental camera still loaded");
+    if(map.getMaxPitch()!==80)throw Error("Original pitch limit was not restored");
+    const toast=document.getElementById("veChmLoadingNotice");
+    window.loadingSeen=false;
+    new MutationObserver(()=>{if(toast.style.display==="block")loadingSeen=true;}).observe(toast,{attributes:true,attributeFilter:["style"]});
     const cb=document.getElementById("veChmToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
-    if(document.getElementById("veChmLoadingNotice").style.display!=="block")throw Error("Missing vegetation loading notice");
   });
   await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
+  assert.ok(await page.evaluate(()=>loadingSeen),"restored layer loading notice was displayed");
   assert.ok(actualChmReads>0&&actualDemReads>0,"real CHM and local DEM fixtures must be used");
   const counts=await page.evaluate(()=>integrationDraws);
   console.log("PASS full Via Eolica actual catalog/geometry and CHM/DEM fixtures rendered",JSON.stringify(counts));
@@ -133,7 +139,7 @@ function responseRange(route,buf,type){
     map.on("moveend",()=>lifecycle.end++);
   });
   const cdp=await page.context().newCDPSession(page);
-  async function pose(){return page.evaluate(()=>({p:map.getPitch(),z:map.getZoom(),b:map.getBearing(),c:map.getCenter().toArray(),eye:map.transform.getCameraLngLat().toArray()}));}
+  async function pose(){return page.evaluate(()=>({p:map.getPitch(),z:map.getZoom(),b:map.getBearing(),c:map.getCenter().toArray()}));}
   async function idle(){await page.waitForFunction(()=>!map.isMoving(),undefined,{timeout:20000});}
   async function touch(from,to){
     const pts=positions=>positions.map(([x,y],id)=>({x,y,id,radiusX:2,radiusY:2,force:1}));
@@ -153,22 +159,46 @@ function responseRange(route,buf,type){
   q=await pose();assert.ok(q.z<p.z-.2);
   p=q;await touch([[195,470]],[[265,480]]);
   q=await pose();assert.ok(Math.hypot(q.c[0]-p.c[0],q.c[1]-p.c[1])>1e-6);
-  // Same native MapLibre tilt gesture, from 40° through the horizon to sky.
-  await page.evaluate(()=>{window.lifecycle={start:0,move:0,end:0};});
-  await touch([[165,640],[265,640]],[[165,430],[265,430]]);
-  q=await pose();assert.ok(q.p>105,"view must pass the geometric horizon: "+JSON.stringify(q));
+  // The approved release used native MapLibre 4.7.1 gestures and a safe
+  // maximum tilt of 80 degrees; do not reintroduce a free-eye controller.
+  await page.evaluate(()=>{map.jumpTo({pitch:40});window.lifecycle={start:0,move:0,end:0};});
+  await touch([[165,640],[265,640]],[[165,510],[265,510]]);
+  q=await pose();assert.ok(q.p>50&&q.p<=80,"native upward tilt: "+JSON.stringify(q));
   const events=await page.evaluate(()=>lifecycle);
-  assert.ok(events.move>=3&&events.end<=2,"actual app refreshes once per tilt, not once per frame: "+JSON.stringify(events));
-  console.log("PASS actual app tilt crosses horizon",JSON.stringify({pitch:q.p,events}));
-  p=q;await touch([[165,455],[265,455]],[[115,455],[315,455]]);
-  q=await pose();assert.ok(q.z>p.z+.2&&q.p>105);
-  p=q;await touch([[115,455],[315,455]],[[165,455],[265,455]]);
-  q=await pose();assert.ok(q.z<p.z-.2&&q.p>105);
-  await touch([[165,390],[265,390]],[[165,630],[265,630]]);
-  q=await pose();assert.ok(q.p<60,"look down again using the same two fingers");
+  assert.ok(events.move>=1&&events.end<=2,"native tilt lifecycle: "+JSON.stringify(events));
+  console.log("PASS restored native upward tilt",JSON.stringify({pitch:q.p,events}));
+  const highPitch=q.p;
+  await touch([[165,410],[265,410]],[[165,530],[265,530]]);
+  q=await pose();assert.ok(q.p<highPitch-5,"same two fingers lower the camera");
   assert.ok(await page.evaluate(()=>map.dragPan.isEnabled()&&map.dragRotate.isEnabled()&&map.scrollZoom.isEnabled()&&map.touchPitch.isEnabled()&&map.touchZoomRotate.isEnabled()));
   assert.deepEqual(errors,[]);
-  console.log("PASS complete generated page mobile pan, pinch both directions, upward/downward tilt; actual layer models active");
+  console.log("PASS restored generated page mobile pan, pinch both directions and tilt; real vegetation models drawn");
   await page.close();
+
+  const desktop=await browser.newPage({viewport:{width:1100,height:740}});
+  desktop.on("pageerror",e=>{errors.push(e.message);console.error("DESKTOP PAGE ERROR:",e.message);});
+  await desktop.route("**/*",routeHandler);
+  await desktop.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
+  await desktop.waitForFunction(()=>window.map&&map.loaded()&&window.THREE,undefined,{timeout:45000});
+  await desktop.evaluate(()=>{window.wxSetMode("3d");map.jumpTo({center:[28.45,43.4],zoom:16.5,pitch:40,bearing:0});});
+  await desktop.waitForFunction(()=>map.getTerrain()&&!map.isMoving(),undefined,{timeout:20000});
+  const get=()=>desktop.evaluate(()=>({p:map.getPitch(),z:map.getZoom(),b:map.getBearing()}));
+  let a=await get();
+  await desktop.mouse.move(550,400);await desktop.mouse.wheel(0,-180);
+  await desktop.waitForFunction(z=>map.getZoom()>z+.1,a.z,{timeout:20000});
+  await desktop.waitForFunction(()=>!map.isMoving(),undefined,{timeout:20000});
+  a=await get();
+  await desktop.mouse.wheel(0,180);
+  await desktop.waitForFunction(z=>map.getZoom()<z-.1,a.z,{timeout:20000});
+  await desktop.waitForFunction(()=>!map.isMoving(),undefined,{timeout:20000});
+  a=await get();
+  await desktop.mouse.move(560,440);await desktop.mouse.down({button:"right"});
+  await desktop.mouse.move(590,345,{steps:10});await desktop.mouse.up({button:"right"});
+  await desktop.waitForFunction(()=>!map.isMoving(),undefined,{timeout:20000});
+  const end=await get();
+  assert.ok(end.p>a.p&&end.p<=80,"native mouse tilt: "+JSON.stringify({a,end}));
+  assert.deepEqual(errors,[]);
+  console.log("PASS restored desktop native mouse wheel both directions and right drag");
+  await desktop.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
 })().catch(err=>{console.error(err);process.exit(1);});

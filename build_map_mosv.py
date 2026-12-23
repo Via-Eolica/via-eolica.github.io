@@ -12,8 +12,8 @@ with tempfile.TemporaryDirectory() as tmp:
     p=dest/"index.html"
     import re
     s=remove_inherited_services(p.read_text(encoding="utf-8"))
-    # Keep the pinned engine; its 3D camera supports angles beyond the horizon.
-    maplibre_version = "5.24.2"
+    # Restore the original native camera engine from release 977de5e.
+    maplibre_version = "4.7.1"
     vendor_dir = dest/"vendor"
     vendor_dir.mkdir(exist_ok=True)
     for ext in ("js", "css"):
@@ -32,17 +32,11 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["curl","--fail","--location","--retry","3","--silent","--show-error",
                     "https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js",
                     "-o", str(vendor_dir/"geotiff-2.1.3.js")],check=True)
-    assert "maxPitch: 80, attributionControl: false" in s
-    assert "map.setMaxPitch(d2 ? 0 : 80);" in s
-    s=s.replace("maxPitch: 80, attributionControl: false","maxPitch: 150, attributionControl: false",1)
-    s=s.replace("map.setMaxPitch(d2 ? 0 : 80);","map.setMaxPitch(d2 ? 0 : 150);",1)
+    # The approved native 3D camera has maxPitch 80. Clamp only persisted
+    # state left by the newer experimental camera so reopening is safe.
     restore_pitch = "if (sm === '3d') map.jumpTo({pitch: ST.get('pitch', 0), bearing: ST.get('bearing', 0)}); });"
     assert restore_pitch in s
-    s=s.replace(restore_pitch, "if (sm === '3d') map.jumpTo({pitch: Math.min(77, ST.get('pitch', 0)), bearing: ST.get('bearing', 0)}); });",1)
-    # The country overview is constrained in 2D only. Native 3D panning must not hit a geographical lock.
-    bound_anchor = '  map.setMaxBounds([[cLng - lngHalf, invY(cy + yHalf)], [cLng + lngHalf, invY(cy - yHalf)]]);'
-    assert bound_anchor in s
-    s=s.replace(bound_anchor, "  if (window.wxMode === '3d') map.setMaxBounds(null); else "+bound_anchor.strip(),1)
+    s=s.replace(restore_pitch, "if (sm === '3d') map.jumpTo({pitch: Math.min(80, ST.get('pitch', 0)), bearing: ST.get('bearing', 0)}); });",1)
     s=re.sub(r"<title>.*?</title>","<title>Via Eolica – Interactive RES GIS and Environmental Map of Bulgaria</title>",s,count=1,flags=re.S)
     # Replace inherited social preview metadata without altering license attribution.
     def keep_preview_meta(match):
@@ -452,14 +446,11 @@ with tempfile.TemporaryDirectory() as tmp:
     # Meta/WRI CHMv2 is streamed from CORS-enabled COGs; no nationwide raster archive is needed.
     subprocess.run(["node","--check","canopy-height.js"],check=True)
     subprocess.run(["node","tests/canopy-height.cjs"],check=True)
-    from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
-    stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=17" defer></script>\n</body>',1)
-    subprocess.run(["node","--check","camera-look.js"],check=True)
-    subprocess.run(["node","tests/camera-look.cjs"],check=True)
-    shutil.copy2("camera-look.js",dest/"camera-look.js")
-    s=s.replace("</body>",'<script src="camera-look.js?v=9" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=18-restored" defer></script>\n</body>',1)
+    subprocess.run(["node","--check","canopy-loading.js"],check=True)
+    shutil.copy2("canopy-loading.js",dest/"canopy-loading.js")
+    s=s.replace("</body>",'<script src="canopy-loading.js?v=1" defer></script>\n</body>',1)
     # Include the sky in the browser gate, not only after tests pass.
     shutil.copy2("sky-3d.js",dest/"sky-3d.js")
     (dest/"assets").mkdir(exist_ok=True)
@@ -473,10 +464,9 @@ with tempfile.TemporaryDirectory() as tmp:
         with tempfile.TemporaryDirectory() as test_deps:
             subprocess.run(["npm","install","--prefix",test_deps,"--no-save","--no-audit","--no-fund","playwright-core@1.62.1"],check=True)
             test_env = dict(os.environ, NODE_PATH=str(Path(test_deps)/"node_modules"), CHROME_PATH=chrome)
-            subprocess.run(["node","tests/camera-maplibre-live.cjs",str(dest)],env=test_env,check=True)
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):
-        raise RuntimeError("Chrome required for the camera migration test")
+        raise RuntimeError("Chrome required for the restored native-camera test")
 
 
 
