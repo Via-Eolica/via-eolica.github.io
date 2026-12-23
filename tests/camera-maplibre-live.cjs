@@ -14,7 +14,7 @@ window.map=new maplibregl.Map({container:"map",center:[25.2,42.7],zoom:14.5,pitc
 map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
 window.wxSetMode=function(mode){window.wxMode=mode;map.setMaxPitch(mode==="2d"?0:80);map.setTerrain(mode==="3d"?{source:"dem",exaggeration:1}:null);};
 map.on("load",()=>{map.setTerrain({source:"dem",exaggeration:1});});
-window.nativeZoomTo=map.zoomTo;window.mapErrors=[];
+window.nativeZoomTo=map.zoomTo;window.mapErrors=[];window.cameraEvents={start:0,move:0,end:0};map.on("movestart",()=>cameraEvents.start++);map.on("move",()=>cameraEvents.move++);map.on("moveend",()=>cameraEvents.end++);
 map.on("error",event=>mapErrors.push(event.error?.message||String(event.error||event)));
 window.GeoTIFF={fromUrl:async url=>({readRasters:async({width,height})=>{
  const samples=new Uint8Array(width*height);
@@ -62,7 +62,7 @@ const server=http.createServer((req,res)=>{
     await page.route("https://image.discomap.eea.europa.eu/**",async route=>{await new Promise(r=>setTimeout(r,2000));await route.abort().catch(()=>{});});
     await page.goto(url);
     await page.waitForFunction(()=>window.map?.getTerrain()&&Number.isFinite(map.queryTerrainElevation(map.getCenter()))&&document.getElementById("veChmToggle"),undefined,{timeout:30000});
-    assert.ok(await page.evaluate(()=>!map.dragPan.isEnabled()&&!map.dragRotate.isEnabled()&&!map.touchZoomRotate.isEnabled()&&!map.touchPitch.isEnabled()&&!map.scrollZoom.isEnabled()));
+    assert.ok(await page.evaluate(()=>map.zoomTo===window.nativeZoomTo&&map.dragPan.isEnabled()&&map.dragRotate.isEnabled()&&map.touchZoomRotate.isEnabled()&&map.touchPitch.isEnabled()&&map.scrollZoom.isEnabled()));
     return page;
   }
   const pose=page=>page.evaluate(()=>({zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),center:map.getCenter().toArray(),eye:map.transform.getCameraLngLat().toArray(),alt:map.transform.getCameraAltitude()}));
@@ -87,7 +87,7 @@ const server=http.createServer((req,res)=>{
   };
   const page=await setup({viewport:{width:1050,height:680}});
   // Native mouse-wheel, right-drag and navigation buttons near the horizon.
-  await page.evaluate(()=>map.setPitch(78));
+  await page.evaluate(()=>map.jumpTo({pitch:78}));
   const start=await pose(page);
   await page.mouse.move(700,430);
   await page.mouse.wheel(0,-180);
@@ -102,13 +102,16 @@ const server=http.createServer((req,res)=>{
   await idle(page);const plus=await pose(page);
   await page.locator(".maplibregl-ctrl-zoom-out").click();
   await page.waitForFunction(z=>map.getZoom()<z-.8,plus.zoom);await idle(page);
+  await page.evaluate(()=>{window.cameraEvents={start:0,move:0,end:0};});
   await page.mouse.move(700,410);await page.mouse.down({button:"right"});
   await page.mouse.move(750,220,{steps:10});await page.mouse.up({button:"right"});await idle(page);
   const after=await pose(page);
+  const desktopEvents=await page.evaluate(()=>cameraEvents);
+  assert.ok(desktopEvents.move>=3&&desktopEvents.start===1&&desktopEvents.end===1,"one native lifecycle per drag: "+JSON.stringify(desktopEvents));
   assert.ok(after.pitch>110,"desktop right drag must look above horizon: "+JSON.stringify(after));
   assert.ok(Math.hypot(after.eye[0]-before.eye[0],after.eye[1]-before.eye[1])<.00002,"tilt should keep eye stationary");
   await page.mouse.move(720,440);await page.mouse.wheel(0,-120);await page.waitForFunction(z=>map.getZoom()>z+.2,after.zoom);
-  const skyNear=await pose(page);await page.mouse.wheel(0,120);await page.waitForFunction(z=>map.getZoom()<z-.2,skyNear.zoom);
+  await idle(page);const skyNear=await pose(page);await page.mouse.wheel(0,120);await page.waitForFunction(z=>map.getZoom()<z-.2,skyNear.zoom);
   assert.ok((await pose(page)).pitch>110,"wheel above horizon preserves direction");
   await page.evaluate(()=>window.wxSetMode("2d"));
   assert.equal(await page.evaluate(()=>map.getMaxPitch()),0);
@@ -136,7 +139,7 @@ const server=http.createServer((req,res)=>{
 
   // Exercise actual native touch handlers, not an emulated call to map.zoomTo.
   const phone=await setup({viewport:{width:420,height:740},deviceScaleFactor:1,isMobile:true,hasTouch:true});
-  await phone.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:76}));
+  await phone.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:40}));
   console.log("PASS mobile dense CHM triangles:",await canopy(phone,40000));
   const cdp=await phone.context().newCDPSession(phone);
   async function touch(from,to){
@@ -153,7 +156,9 @@ const server=http.createServer((req,res)=>{
   let p=await pose(phone);
   await touch([[165,420],[255,420]],[[110,420],[310,420]]);
   await phone.waitForFunction(z=>map.getZoom()>z+.25,p.zoom, {timeout:15000});
-  p=await pose(phone);
+  const pinchIn=await pose(phone);
+  assert.ok(Math.abs(pinchIn.pitch-p.pitch)<1&&Math.abs(pinchIn.bearing-p.bearing)<1,"pinch must not inadvertently tilt/rotate");
+  p=pinchIn;
   await touch([[110,420],[310,420]],[[165,420],[255,420]]);
   await phone.waitForFunction(z=>map.getZoom()<z-.25,p.zoom,{timeout:15000});
   p=await pose(phone);
@@ -176,7 +181,19 @@ const server=http.createServer((req,res)=>{
   await touch([[155,420],[265,420]],[[171,381],[249,459]]);
   const rotated=await pose(phone);
   assert.ok(Math.abs(rotated.bearing-p.bearing)>3,"two-finger rotation must still operate");
-  assert.ok(await phone.evaluate(()=>window.drawnTriangles<=40000&&!map.getCenterClampedToGround()));
+  assert.ok(await phone.evaluate(()=>window.drawnTriangles<=40000&&!map.getCenterClampedToGround()&&map.touchPitch.isEnabled()));
+  await phone.evaluate(()=>{window.cameraEvents={start:0,move:0,end:0};});
+  const sky=await pose(phone);
+  await touch([[155,315],[265,315]],[[155,550],[265,550]]);
+  const down=await pose(phone);
+  assert.ok(down.pitch<60,"same gesture returns from sky: "+JSON.stringify(down));
+  assert.ok(await phone.evaluate(()=>map.getCenterClampedToGround()),"ground anchor restored after looking down");
+  const life=await phone.evaluate(()=>cameraEvents);
+  assert.ok(life.move>=3&&life.end<=2,"a gesture does not refresh layers at each frame: "+JSON.stringify(life));
+  assert.ok(Math.hypot(sky.eye[0]-down.eye[0],sky.eye[1]-down.eye[1])<.0001,"downward tilt preserves the physical position at the transition");
+  await touch([[200,420]],[[260,445]]);
+  assert.ok(Math.hypot((await pose(phone)).center[0]-down.center[0],(await pose(phone)).center[1]-down.center[1])>1e-6);
+  assert.ok(await phone.evaluate(()=>map.dragPan.isEnabled()&&map.touchZoomRotate.isEnabled()));
   assert.deepEqual(errors,[]);
   console.log("PASS mobile pinch in/out including above horizon, pan, two-finger tilt and rotation with dense CHM enabled");
   await phone.close();

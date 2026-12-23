@@ -28,10 +28,17 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["curl","--fail","--location","--retry","3","--silent","--show-error",
                     "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js",
                     "-o", str(vendor_dir/"three-0.160.1.min.js")],check=True)
+    # GeoTIFF is a core runtime dependency, keep it local like MapLibre and Three.
+    subprocess.run(["curl","--fail","--location","--retry","3","--silent","--show-error",
+                    "https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js",
+                    "-o", str(vendor_dir/"geotiff-2.1.3.js")],check=True)
     assert "maxPitch: 80, attributionControl: false" in s
     assert "map.setMaxPitch(d2 ? 0 : 80);" in s
     s=s.replace("maxPitch: 80, attributionControl: false","maxPitch: 150, attributionControl: false",1)
     s=s.replace("map.setMaxPitch(d2 ? 0 : 80);","map.setMaxPitch(d2 ? 0 : 150);",1)
+    restore_pitch = "if (sm === '3d') map.jumpTo({pitch: ST.get('pitch', 0), bearing: ST.get('bearing', 0)}); });"
+    assert restore_pitch in s
+    s=s.replace(restore_pitch, "if (sm === '3d') map.jumpTo({pitch: Math.min(67, ST.get('pitch', 0)), bearing: ST.get('bearing', 0)}); });",1)
     # The country overview is constrained in 2D only. Native 3D panning must not hit a geographical lock.
     bound_anchor = '  map.setMaxBounds([[cLng - lngHalf, invY(cy + yHalf)], [cLng + lngHalf, invY(cy - yHalf)]]);'
     assert bound_anchor in s
@@ -244,7 +251,7 @@ with tempfile.TemporaryDirectory() as tmp:
             Image.fromarray(rgba).save(dest/("gwa-"+k+".png"))
             bounds=rasterio.transform.array_bounds(h,w,tr)
             metadata[k]=list(transform_bounds("EPSG:3857","EPSG:4326",*bounds))
-    gwa = """<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+    gwa = """<script src="vendor/geotiff-2.1.3.js"></script>
     <script>
     (function(){
       function init(){
@@ -428,11 +435,11 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
     stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=15" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=16" defer></script>\n</body>',1)
     subprocess.run(["node","--check","camera-look.js"],check=True)
     subprocess.run(["node","tests/camera-look.cjs"],check=True)
     shutil.copy2("camera-look.js",dest/"camera-look.js")
-    s=s.replace("</body>",'<script src="camera-look.js?v=7" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="camera-look.js?v=8" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
@@ -442,6 +449,7 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["npm","install","--prefix",test_deps,"--no-save","--no-audit","--no-fund","playwright-core@1.62.1"],check=True)
             test_env = dict(os.environ, NODE_PATH=str(Path(test_deps)/"node_modules"), CHROME_PATH=chrome)
             subprocess.run(["node","tests/camera-maplibre-live.cjs",str(dest)],env=test_env,check=True)
+            subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):
         raise RuntimeError("Chrome required for the camera migration test")
 

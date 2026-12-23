@@ -1,10 +1,9 @@
-/* One free camera in 3D; native MapLibre interactions in 2D.
-   The 3D camera has an eye (position), a direction and a local focus distance.
-   Tilting never intersects or snaps to the ground/horizon. Pinching is a dolly.
-   MapLibre still renders the terrain, GIS layers and custom 3D objects. */
+/* Native MapLibre 5.24.2 navigation, extended with a continuous eye pose
+   for near-horizontal / upward views. No DOM event interception, no
+   disabled gesture handlers, no jumpTo on each pointer event. */
 (function(){
 "use strict";
-const SKY_MAX=150, CLEARANCE_M=2;
+const SKY_MAX=150, FREE_START=68, FREE_END=58, CLEARANCE_M=2;
 const rad=v=>v*Math.PI/180;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function direction(pitch,bearing){
@@ -15,162 +14,229 @@ function offset(p,distance,pitch,bearing){
  const d=direction(pitch,bearing);
  return p.map((v,i)=>v+distance*d[i]);
 }
-function panEye(eye,dx,dy,pixel,bearing){
+function panEye(eye,dx,dy,pixel,bearing,pitch=0){
  const a=rad(bearing),right=[Math.cos(a),Math.sin(a)],forward=[Math.sin(a),-Math.cos(a)];
- return [eye[0]+(-dx*right[0]+dy*forward[0])*pixel,eye[1]+(-dx*right[1]+dy*forward[1])*pixel,eye[2]];
+ // A bounded ground-plane drag, with no division by a horizon ray.
+ const speed=1/Math.max(.38,Math.abs(Math.cos(rad(pitch))));
+ return [eye[0]+(-dx*right[0]+dy*forward[0]*speed)*pixel,
+         eye[1]+(-dx*right[1]+dy*forward[1]*speed)*pixel,eye[2]];
 }
 function dolly(eye,distance,delta,pitch,bearing){
  const next=distance*Math.pow(2,-delta);
  return {eye:offset(eye,distance-next,pitch,bearing),distance:next};
 }
-if(typeof module==="object"&&module.exports){module.exports={SKY_MAX,direction,offset,panEye,dolly};return;}
+function bearingDelta(from,to){return ((to-from+540)%360)-180;}
+function movePose(p,d,limits){
+ const pitch=clamp(p.pitch+(d.pitchDelta||0),0,SKY_MAX);
+ const bearing=p.bearing+(d.bearingDelta||0);
+ const zoom=clamp(p.zoom+(d.zoomDelta||0),limits.min,limits.max);
+ const pan=d.panDelta||{x:0,y:0};
+ const eye=panEye(p.eye,pan.x,pan.y,p.pixel,p.bearing,p.pitch);
+ const motion=dolly(eye,p.distance,zoom-p.zoom,pitch,bearing);
+ return {eye:motion.eye,distance:motion.distance,zoom,pitch,bearing,pixel:p.pixel*motion.distance/p.distance};
+}
+if(typeof module==="object"&&module.exports){
+ module.exports={SKY_MAX,FREE_START,FREE_END,direction,offset,panEye,dolly,movePose,bearingDelta};return;
+}
 const map=window.map, ML=window.maplibregl;
 if(!map||!ML)return;
-const canvas=map.getCanvas(),container=map.getCanvasContainer();
-const handlers=["dragPan","dragRotate","touchPitch","touchZoomRotate","scrollZoom","doubleClickZoom","keyboard","boxZoom"];
-const initial=new Map();
-const pointers=new Map();
-let active=false,frame=0,deltaZoom=0,dx=0,dy=0,dp=0,db=0,dragged=false,blockClickUntil=0,pose=null;
-const nativeZoomTo=map.zoomTo;
+const h=map.handlers;
+if(!h||typeof h._updateMapTransform!=="function"||typeof map._getTransformForUpdate!=="function"||
+   typeof map._applyUpdatedTransform!=="function"||!map.cameraHelper){
+ console.warn("Via Eolica: unsupported camera engine; using standard gestures.");
+ return;
+}
+const nativeUpdate=h._updateMapTransform;
+const nativeInertia=h._inertia._onMoveEnd;
+const helper=map.cameraHelper, nativeHelperEase=helper.handleEaseTo;
+const nativeEase=map.easeTo,nativeFly=map.flyTo,nativeJump=map.jumpTo,nativeBounds=map.getBounds;
+const originalSnap=h._bearingSnap;
+let free=false, freeEase=false;
 const threeD=()=>window.wxMode==="3d";
-function readPose(){
- const tr=map.transform,distance=tr.cameraToCenterDistance/tr.worldSize;
- const c=ML.MercatorCoordinate.fromLngLat(map.getCenter(),tr.elevation||0);
- const pitch=map.getPitch(),bearing=map.getBearing();
- return {eye:offset([c.x,c.y,c.z],-distance,pitch,bearing),distance,pitch,bearing,zoom:map.getZoom()};
+const limits=()=>({min:map.getMinZoom(),max:map.getMaxZoom()});
+function readPose(tr=map.transform){
+ const distance=tr.cameraToCenterDistance/tr.worldSize;
+ const c=ML.MercatorCoordinate.fromLngLat(tr.center,tr.elevation||0);
+ return {eye:offset([c.x,c.y,c.z],-distance,tr.pitch,tr.bearing),
+         distance,pitch:tr.pitch,bearing:tr.bearing,zoom:tr.zoom,pixel:1/tr.worldSize};
 }
-function applyPose(p){
- const eyeCoord=new ML.MercatorCoordinate(...p.eye),ll=eyeCoord.toLngLat();
- const ground=map.queryTerrainElevation(ll);
- if(Number.isFinite(ground))p.eye[2]=Math.max(p.eye[2],ML.MercatorCoordinate.fromLngLat(ll,ground+CLEARANCE_M).z);
- const c=new ML.MercatorCoordinate(...offset(p.eye,p.distance,p.pitch,p.bearing));
- // A floating target is allowed to be above the ground. Every gesture uses
- // the same local pose even when the look direction passes through 90°.
+function elevationAt(ll){const el=map.queryTerrainElevation(ll);return Number.isFinite(el)?el:null;}
+function clearTerrainMovement(){
+ h._terrainMovement=false;map._elevationFreeze=false;
+}
+function enterFree(){
+ if(free)return;
+ free=true;
+ clearTerrainMovement();
  map.setCenterClampedToGround(false);
- map.jumpTo({center:c.toLngLat(),elevation:c.toAltitude(),zoom:p.zoom,pitch:p.pitch,bearing:p.bearing},{veFreeCamera:true});
+ h._bearingSnap=0;
+ // Do not continue terrain-bound inertia into a sky-facing view.
+ h._inertia.clear();
 }
-function clearDeltas(){dx=dy=dp=db=deltaZoom=0;}
-function flush(){
- frame=0;if(!active||!threeD()){clearDeltas();return;}
- if(!dx&&!dy&&!dp&&!db&&!deltaZoom)return;
- const p=pose||readPose();pose=p;
- p.pitch=clamp(p.pitch+dp,0,SKY_MAX);p.bearing+=db;
- const pixel=p.distance/map.transform.cameraToCenterDistance;
- p.eye=panEye(p.eye,dx,dy,pixel,p.bearing);
- const z=clamp(p.zoom+deltaZoom,map.getMinZoom(),map.getMaxZoom());
- const movement=dolly(p.eye,p.distance,z-p.zoom,p.pitch,p.bearing);
- p.eye=movement.eye;p.distance=movement.distance;p.zoom=z;
- clearDeltas();
- applyPose(p);
- if(!pointers.size)pose=null;
+function resetFree(){
+ free=false;clearTerrainMovement();h._bearingSnap=originalSnap;
+ map.setCenterClampedToGround(true);
 }
-function queue(){if(!frame)frame=requestAnimationFrame(flush);}
-function finishPending(){if(frame){cancelAnimationFrame(frame);flush();}}
-function start(){if(!pose){map.stop();pose=readPose();}}
-function consume(e){e.preventDefault();e.stopPropagation();}
-function two(){
- const [a,b]=pointers.values();
- return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,gap:Math.hypot(b.x-a.x,b.y-a.y),angle:Math.atan2(b.y-a.y,b.x-a.x)};
+function clearance(p){
+ const eye=new ML.MercatorCoordinate(...p.eye),ll=eye.toLngLat();
+ const ground=elevationAt(ll);
+ if(ground!==null)p.eye[2]=Math.max(p.eye[2],ML.MercatorCoordinate.fromLngLat(ll,ground+CLEARANCE_M).z);
+ return p;
 }
-canvas.addEventListener("pointerdown",e=>{
- if(!active||!threeD()||(e.pointerType==="mouse"&&![0,1,2].includes(e.button)))return;
- if(!pointers.size){finishPending();pose=null;dragged=false;blockClickUntil=0;}
- if(pointers.size>=2)return;
- start();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,button:e.button,look:e.button!==0||e.ctrlKey});
- // Keep a simple tap available to MapLibre's separate feature-click handling.
- if(e.button!==0&&e.pointerType==="mouse")consume(e);
-},true);
-canvas.addEventListener("pointermove",e=>{
- const p=pointers.get(e.pointerId);if(!active||!p)return;
- const x=e.clientX,y=e.clientY;
- if(pointers.size===2){
-   const before=two();p.x=x;p.y=y;const after=two();
-   if(before.gap>8&&after.gap>8)deltaZoom+=Math.log2(after.gap/before.gap);
-   db-=Math.atan2(Math.sin(after.angle-before.angle),Math.cos(after.angle-before.angle))*180/Math.PI;
-   // Vertical movement of both fingers tilts at a stationary eye.
-   dp+=(before.y-after.y)*.45;
-   dx+=after.x-before.x;
- }else{
-   if(Math.hypot(x-p.x,y-p.y)<1&&!dragged)return;
-   if(p.look){db+=(x-p.x)*.35;dp+=(p.y-y)*.45;}
-   else{dx+=x-p.x;dy+=y-p.y;}
-   p.x=x;p.y=y;
+function writePose(tr,p){
+ clearance(p);
+ const c=new ML.MercatorCoordinate(...offset(p.eye,p.distance,p.pitch,p.bearing));
+ tr.setZoom(p.zoom);tr.setPitch(p.pitch);tr.setBearing(p.bearing);
+ tr.setCenter(c.toLngLat());tr.setElevation(c.toAltitude());
+}
+// Re-anchor to the ground only once the direction is comfortably downward.
+// Changing the local focus distance and zoom together keeps the physical eye
+// and projection unchanged; no zoom-to-horizon or jump to a previous center.
+function grounded(p){
+ if(p.pitch>FREE_END)return null;
+ const eye=new ML.MercatorCoordinate(...p.eye),ll=eye.toLngLat();
+ let el=elevationAt(ll);
+ if(el===null)return null;
+ let target,d=p.distance;
+ const dz=-direction(p.pitch,p.bearing)[2];
+ for(let i=0;i<6;i++){
+   const scale=ML.MercatorCoordinate.fromLngLat(target?.toLngLat()||ll,el).z;
+   d=(p.eye[2]-scale)/dz;
+   if(!Number.isFinite(d)||d<=0)return null;
+   target=new ML.MercatorCoordinate(...offset(p.eye,d,p.pitch,p.bearing));
+   const next=elevationAt(target.toLngLat());
+   if(next===null)return null;
+   if(Math.abs(next-el)<.1)break;
+   el=next;
  }
- dragged=true;consume(e);
- if(!canvas.hasPointerCapture(e.pointerId))try{canvas.setPointerCapture(e.pointerId);}catch(_){}
- queue();
-},true);
-function end(e){
- if(!pointers.has(e.pointerId))return;
- pointers.delete(e.pointerId);if(dragged)blockClickUntil=performance.now()+320;
- if(!pointers.size){finishPending();pose=null;dragged=false;}
+ const zoom=p.zoom+Math.log2(p.distance/d);
+ if(zoom<map.getMinZoom()||zoom>map.getMaxZoom())return null;
+ return {...p,distance:d,zoom,pixel:p.pixel*d/p.distance};
 }
-for(const type of ["pointerup","pointercancel","lostpointercapture"])window.addEventListener(type,end,true);
-canvas.addEventListener("click",e=>{if(active&&performance.now()<blockClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
-canvas.addEventListener("contextmenu",e=>{if(active)consume(e);},true);
-container.addEventListener("wheel",e=>{
- if(!active||!e.deltaY||e.target!==canvas)return;
- consume(e);start();
- const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?container.clientHeight:1);
- deltaZoom+=clamp(-pixels*.003,-1,1);queue();
-},{capture:true,passive:false});
-container.addEventListener("dblclick",e=>{if(active&&e.target===canvas){consume(e);start();deltaZoom+=e.shiftKey?-1:1;queue();}},true);
-container.addEventListener("keydown",e=>{
- if(!active||e.target!==canvas)return;
- const pan=60,turn=8;
- switch(e.key){
- case "+":case "=":deltaZoom++;break;case "-":case "_":deltaZoom--;break;
- case "ArrowUp":if(e.shiftKey)dp+=turn;else dy+=pan;break;
- case "ArrowDown":if(e.shiftKey)dp-=turn;else dy-=pan;break;
- case "ArrowLeft":if(e.shiftKey)db-=turn;else dx+=pan;break;
- case "ArrowRight":if(e.shiftKey)db+=turn;else dx-=pan;break;
- default:return;
+function finishGround(){
+ if(!free||map.getPitch()>FREE_END)return;
+ const pose=grounded(readPose());
+ if(!pose)return;
+ // Do not emit a second movement cycle just for changing the virtual focus.
+ const tr=map._getTransformForUpdate();
+ writePose(tr,pose);map._applyUpdatedTransform(tr);
+ resetFree();delete map._requestedCameraState;map._update();
+}
+// Native gesture processing, classification, click tolerance, render
+// batching, wheel smoothing and lifecycle remain untouched. Replace only
+// the map-ray intersection math, and only at angles where it is unstable.
+h._updateMapTransform=function(delta,events,deactivated){
+ if(!threeD())return nativeUpdate.apply(this,arguments);
+ const pitch=map.getPitch();
+ const nextPitch=clamp(pitch+(delta.pitchDelta||0),0,SKY_MAX);
+ if(!free&&pitch<FREE_START&&nextPitch<FREE_START)return nativeUpdate.apply(this,arguments);
+ const changed=delta.panDelta?.mag()||delta.zoomDelta||delta.bearingDelta||delta.pitchDelta||delta.rollDelta;
+ if(!changed){
+   this._fireEvents(events,deactivated,true);
+   return;
  }
- consume(e);start();queue();
-},true);
-// Navigation +/- buttons call zoomTo; explicit programmatic camera moves
-// remain native (search, geolocation, fitBounds and the compass).
-map.zoomTo=function(zoom,options,eventData){
- if(!active||!threeD()||options&&(options.around||options.center||options.offset||options.pitch!==undefined||options.bearing!==undefined))return nativeZoomTo.apply(this,arguments);
- const value=Number(zoom);if(!Number.isFinite(value))return this;
- start();deltaZoom=value-map.getZoom();queue();return this;
+ map._stop(true);
+ enterFree();
+ const p=movePose(readPose(),delta,limits());
+ const tr=map._getTransformForUpdate();
+ writePose(tr,p);
+ map._applyUpdatedTransform(tr);
+ map._update();
+ this._fireEvents(events,deactivated,true);
 };
-function resetInputs(){if(frame)cancelAnimationFrame(frame);frame=0;clearDeltas();pointers.clear();pose=null;dragged=false;blockClickUntil=0;}
-function sync(mode){
- resetInputs();
- if(mode==="3d"){
-   if(!active){
-     for(const name of handlers){const h=map[name];if(h){initial.set(name,h.isEnabled());h.disable();}}
-     active=true;
-     canvas.style.touchAction="none";
-     container.style.touchAction="none";
+// Native inertia (which projects onto the ground) runs normally at normal
+// tilts. At sky angles it would move toward a fictitious ground intersection.
+h._inertia._onMoveEnd=function(){
+ if(threeD()&&free){this.clear();return undefined;}
+ return nativeInertia.apply(this,arguments);
+};
+// Use the engine's own ease scheduler for navigation buttons, double-tap,
+// keyboard, compass and programmatic angle-only changes above the horizon.
+helper.handleEaseTo=function(tr,opts){
+ if(!freeEase)return nativeHelperEase.apply(this,arguments);
+ const start=readPose(tr);
+ const endZoom=clamp(opts.zoom??start.zoom,map.getMinZoom(),map.getMaxZoom());
+ const endPitch=clamp(opts.pitch??start.pitch,0,SKY_MAX);
+ const db=bearingDelta(start.bearing,opts.bearing??start.bearing);
+ const pan=opts.offsetAsPoint||{x:0,y:0};
+ return {
+   isZooming:endZoom!==start.zoom,elevationCenter:tr.center,
+   easeFunc(k){
+     const p=movePose(start,{
+       zoomDelta:(endZoom-start.zoom)*k,pitchDelta:(endPitch-start.pitch)*k,
+       bearingDelta:db*k,panDelta:{x:pan.x*k,y:pan.y*k}
+     },limits());
+     writePose(tr,p);
    }
+ };
+};
+function groundForDestination(options){
+ if(!free)return options;
+ // A selected search result is a ground location, not the current aerial
+ // focus. Its ordinary map fly-to must not inherit a sky-facing angle.
+ resetFree();
+ return {...options,pitch:Math.min(options.pitch??map.getPitch(),FREE_END)};
+}
+map.easeTo=function(options,eventData){
+ if(!threeD()||!options)return nativeEase.apply(this,arguments);
+ if(options.center!==undefined&&options.center!==null){
+   return nativeEase.call(this,groundForDestination(options),eventData);
+ }
+ if(!free&&Math.max(map.getPitch(),options.pitch??0)<FREE_START)return nativeEase.apply(this,arguments);
+ enterFree();
+ freeEase=true;
+ try{
+   return nativeEase.call(this,{...options,around:undefined,freezeElevation:true},eventData);
+ }finally{freeEase=false;}
+};
+map.flyTo=function(options,eventData){
+ if(threeD()&&free&&options?.center!==undefined)return nativeFly.call(this,groundForDestination(options),eventData);
+ if(threeD()&&free)return map.easeTo(options,eventData);
+ return nativeFly.apply(this,arguments);
+};
+map.jumpTo=function(options,eventData){
+ if(threeD()&&free&&options?.center!==undefined)return nativeJump.call(this,groundForDestination(options),eventData);
+ // A saved aerial pitch alone lacks the corresponding eye elevation.
+ // Ground-only startup code should never place the camera below terrain.
+ if(threeD()&&!free&&options?.pitch>90&&options.elevation===undefined)
+   return nativeJump.call(this,{...options,pitch:FREE_END},eventData);
+ return nativeJump.apply(this,arguments);
+};
+map.on("moveend",()=>{
+ if(threeD()&&free&&map.getPitch()<=FREE_END)finishGround();
+});
+// Approximate a bounded ground neighborhood for legacy viewport-based
+// overlay fetchers when the actual central ray is in the sky. MapLibre's
+// render transform and projection continue to use the exact camera.
+map.getBounds=function(){
+ if(!threeD()||!free||map.getPitch()<72)return nativeBounds.apply(this,arguments);
+ const p=readPose(),eye=new ML.MercatorCoordinate(...p.eye);
+ const ll=eye.toLngLat(),radius=clamp(p.distance*6,500*eye.meterInMercatorCoordinateUnits(),200000*eye.meterInMercatorCoordinateUnits());
+ const west=new ML.MercatorCoordinate(eye.x-radius,eye.y+radius,0).toLngLat();
+ const east=new ML.MercatorCoordinate(eye.x+radius,eye.y-radius,0).toLngLat();
+ return new ML.LngLatBounds(west,east);
+};
+function finalizeMode(mode){
+ if(mode==="3d"){
    map.setMaxBounds(null);window.wxFitRegion?.();
    map.setMaxPitch(SKY_MAX);
-   // Terrain mode switch may retain a stale requested pitch cap. Commit it.
-   map.jumpTo({pitch:map.getPitch(),elevation:map.transform.elevation});
-   map.setCenterClampedToGround(false);
+   nativeJump.call(map,{pitch:Math.min(map.getPitch(),FREE_START-1)});
  }else{
-   if(active){
-     active=false;for(const [name,on] of initial)if(on)map[name]?.enable();initial.clear();
-     canvas.style.touchAction="";container.style.touchAction="";
-   }
-   map.setCenterClampedToGround(true);map.setMaxPitch(0);
-   map.jumpTo({pitch:0,elevation:0});window.wxFitRegion?.();
+   resetFree();map.setMaxPitch(0);
+   nativeJump.call(map,{pitch:0,elevation:0});
+   window.wxFitRegion?.();
  }
 }
 const oldMode=window.wxSetMode;
 if(typeof oldMode==="function")window.wxSetMode=function(mode){
  const previous=window.wxMode;
- // Leaving the aerial view at an ordinary downward angle before the
- // underlying 2D switch avoids projecting a virtual target into the sky.
- if(previous==="3d"&&mode==="2d"){
-   resetInputs();const p=readPose(),eye=new ML.MercatorCoordinate(...p.eye).toLngLat();
-   map.setCenterClampedToGround(true);map.jumpTo({center:eye,pitch:0,elevation:map.queryTerrainElevation(eye)||0});
+ if(previous==="3d"&&mode==="2d"&&free){
+   map.stop();const eye=new ML.MercatorCoordinate(...readPose().eye).toLngLat();
+   resetFree();nativeJump.call(map,{center:eye,pitch:0,elevation:elevationAt(eye)||0});
  }
  const result=oldMode.apply(this,arguments);
- if(previous!==mode&&window.wxMode===mode)sync(mode);
+ if(previous!==mode&&window.wxMode===mode)finalizeMode(mode);
  return result;
 };
-if(threeD())sync("3d");
+if(threeD())finalizeMode("3d");
 })();

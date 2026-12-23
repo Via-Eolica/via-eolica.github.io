@@ -16,3 +16,17 @@ for(const pitch of [0,45,80,89,90,91,115,150]){
 }
 assert.notDeepEqual(c.panEye(eye,40,30,1e-7,75),eye);
 console.log("PASS free-eye rotation, reversible dolly and horizontal pan across the horizon");
+assert.ok(c.FREE_END<c.FREE_START&&c.FREE_START<90);
+const p={eye:[.58,.37,.00001],distance:.0001,pitch:89,bearing:0,zoom:16,pixel:1e-7};
+const sky=c.movePose(p,{pitchDelta:10},{min:0,max:24});
+assert.equal(sky.pitch,99);
+assert.deepEqual(sky.eye,p.eye);
+const back=c.movePose(sky,{pitchDelta:-10},{min:0,max:24});
+assert.equal(back.pitch,89);
+assert.deepEqual(back.eye,p.eye);
+const inSky=c.movePose(sky,{zoomDelta:1},{min:0,max:24});
+const outSky=c.movePose(inSky,{zoomDelta:-1},{min:0,max:24});
+assert.ok(outSky.eye.every((v,i)=>Math.abs(v-sky.eye[i])<1e-12));
+const source=require("fs").readFileSync(require.resolve("../camera-look.js"),"utf8");
+assert.ok(!/addEventListener\(|stopImmediatePropagation\(|preventDefault\(|\.disable\(|\.zoomTo\s*=/.test(source),"must not intercept DOM/native gesture inputs");
+console.log("PASS native gestures retained and continuous sky transitions");

@@ -966,10 +966,10 @@ function init(){
  function wantsRaster(){return enabled&&rasterOpacity>0&&(!in3d()||!detail||m.getZoom()<MIN_3D_ZOOM||rasterIn3d);}
  function paintRaster(){
    if(!m.getLayer(FLAT))return;
-   m.setPaintProperty(FLAT,"raster-opacity",rasterOpacity/100);
-   // A zero raster slider disables the raster layer and its tile requests,
-   // but the 3D custom layer reads its own CHM samples directly from COGs.
-   m.setLayoutProperty(FLAT,"visibility",wantsRaster()?"visible":"none");
+   const op=rasterOpacity/100,visibility=wantsRaster()?"visible":"none";
+   // Never invalidate the style or restart tile work on an unchanged slider.
+   if(m.getPaintProperty(FLAT,"raster-opacity")!==op)m.setPaintProperty(FLAT,"raster-opacity",op);
+   if(m.getLayoutProperty(FLAT,"visibility")!==visibility)m.setLayoutProperty(FLAT,"visibility",visibility);
  }
  function paintVegetation(){models?.setOpacity(vegetationOpacity/100);}
  function beforeLabels(){return m.getStyle()?.layers?.find(l=>l.type==="symbol")?.id;}

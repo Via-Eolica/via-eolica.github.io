@@ -1,0 +1,155 @@
+/* Integration regression on the generated Via Eolica index and its own
+   existing/project turbine catalogs and actual 3D assets. The CHM and local
+   terrain fixtures are unmodified real geographic sample values (see README).
+   Unrelated external basemap/data calls are stubbed only inside this test. */
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const http=require("node:http");
+const path=require("node:path");
+const { chromium }=require("playwright-core");
+const root=path.resolve(process.argv[2]||"_site");
+const fixtureRoot=path.join(__dirname,"fixtures");
+const chm=fs.readFileSync(path.join(fixtureRoot,"chm-kavarna-clip.tif"));
+const dem=fs.readFileSync(path.join(fixtureRoot,"terrain-13-4743-2997.png"));
+const mime={".html":"text/html; charset=utf-8",".js":"application/javascript",".mjs":"application/javascript",".css":"text/css",".json":"application/json",".geojson":"application/json",".png":"image/png",".webp":"image/webp",".tif":"image/tiff",".svg":"image/svg+xml",".pmtiles":"application/octet-stream"};
+function sendFile(req,res,file){
+ const size=fs.statSync(file).size;
+ const m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||"");
+ res.setHeader("Content-Type",mime[path.extname(file)]||"application/octet-stream");
+ res.setHeader("Accept-Ranges","bytes");
+ if(m){
+   const start=+m[1],end=Math.min(size-1,m[2]?+m[2]:size-1);
+   if(start>=size||end<start){res.writeHead(416,{"Content-Range":"bytes */"+size});return res.end();}
+   res.writeHead(206,{"Content-Range":`bytes ${start}-${end}/${size}`,"Content-Length":end-start+1});
+   fs.createReadStream(file,{start,end}).pipe(res);
+ }else{
+   res.setHeader("Content-Length",size);fs.createReadStream(file).pipe(res);
+ }
+}
+const server=http.createServer((req,res)=>{
+ let pathname=new URL(req.url,"http://127.0.0.1").pathname;
+ if(pathname==="/")pathname="/index.html";
+ if(pathname==="/__empty.pbf"){res.writeHead(200,{"content-type":"application/x-protobuf"});return res.end();}
+ const file=path.resolve(root,"."+pathname);
+ if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
+ sendFile(req,res,file);
+});
+function responseRange(route,buf,type){
+ const range=route.request().headers().range;
+ const m=/^bytes=(\d+)-(\d*)$/.exec(range||"");
+ const headers={"content-type":type,"access-control-allow-origin":"*","access-control-expose-headers":"*","accept-ranges":"bytes"};
+ if(m){
+   const start=+m[1],end=Math.min(buf.length-1,m[2]?+m[2]:buf.length-1);
+   if(start>=buf.length)return route.fulfill({status:416,headers:{...headers,"content-range":"bytes */"+buf.length}});
+   return route.fulfill({status:206,headers:{...headers,"content-range":`bytes ${start}-${end}/${buf.length}`,"content-length":String(end-start+1)},body:buf.subarray(start,end+1)});
+ }
+ return route.fulfill({status:200,headers,body:buf});
+}
+(async()=>{
+ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));let browser;
+ try{
+  browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+  const base="http://127.0.0.1:"+server.address().port;
+  const page=await browser.newPage({viewport:{width:430,height:800},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+  const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("VIA PAGE ERROR:",e.message);});
+  let actualChmReads=0,actualDemReads=0;
+  // Neutral, tiny local service substitutions prevent failures of unrelated
+  // public endpoints from obscuring camera behavior. All Via Eolica files
+  // are served from the actual generated site.
+  const neutral=await page.evaluate(()=>{
+    let c=document.createElement("canvas");c.width=c.height=256;
+    let x=c.getContext("2d");x.fillStyle="#ecebd8";x.fillRect(0,0,256,256);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  const flat=await page.evaluate(()=>{
+    let c=document.createElement("canvas");c.width=c.height=256;
+    let x=c.getContext("2d");x.fillStyle="rgb(128,0,0)";x.fillRect(0,0,256,256);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await page.route("**/*",route=>{
+    const url=route.request().url();
+    if(url.startsWith(base))return route.continue();
+    if(url.startsWith("https://data.source.coop/tge-labs/meta-chm-v2/chm/1203230220.tif")){
+      actualChmReads++;return responseRange(route,chm,"image/tiff");
+    }
+    if(url.includes("elevation-tiles-prod/terrarium/13/4743/2997.png")){
+      actualDemReads++;return responseRange(route,dem,"image/png");
+    }
+    if(url.includes("elevation-tiles-prod/terrarium/"))return responseRange(route,Buffer.from(flat,"base64"),"image/png");
+    if(url.startsWith("https://tiles.openfreemap.org/planet")&&!url.endsWith(".pbf"))
+      return route.fulfill({json:{tilejson:"2.2.0",tiles:[base+"/__empty.pbf"],minzoom:0,maxzoom:14,vector_layers:[]}});
+    if(/tile\.openstreetmap\.org|arcgisonline\.com\/ArcGIS\/rest\/services/.test(url)&&!url.includes("ImageServer"))
+      return responseRange(route,Buffer.from(neutral,"base64"),"image/png");
+    if(url.endsWith(".pbf"))return route.fulfill({body:Buffer.alloc(0),contentType:"application/x-protobuf"});
+    return route.abort();
+  });
+  await page.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
+  await page.waitForFunction(()=>window.map&&map.loaded()&&window.THREE&&window.GeoTIFF&&document.getElementById("veWindExistingToggle")&&document.getElementById("veChmToggle"),undefined,{timeout:45000});
+  await page.evaluate(()=>{
+    window.integrationDraws={plants:0,turbines:0};
+    const R=THREE.WebGLRenderer;
+    THREE.WebGLRenderer=function(...args){
+      const r=new R(...args),draw=r.render.bind(r);
+      r.render=function(scene,camera){
+        for(const m of scene.children){
+          if(!m.isInstancedMesh||!m.count)continue;
+          if(m.material?.isMeshPhongMaterial)integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
+          if(m.material?.isMeshBasicMaterial&&m.geometry?.getAttribute("color"))integrationDraws.plants=Math.max(integrationDraws.plants,m.count);
+        }
+        return draw(scene,camera);
+      };return r;
+    };THREE.WebGLRenderer.prototype=R.prototype;
+    window.wxSetMode("3d");
+    map.jumpTo({center:[28.45,43.4],zoom:17,pitch:40,bearing:0});
+    const cb=document.getElementById("veChmToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
+  assert.ok(actualChmReads>0&&actualDemReads>0,"real CHM and local DEM fixtures must be used");
+  const counts=await page.evaluate(()=>integrationDraws);
+  console.log("PASS full Via Eolica actual catalog/geometry and CHM/DEM fixtures rendered",JSON.stringify(counts));
+  await page.evaluate(()=>{
+    window.lifecycle={start:0,move:0,end:0};
+    map.on("movestart",()=>lifecycle.start++);
+    map.on("move",()=>lifecycle.move++);
+    map.on("moveend",()=>lifecycle.end++);
+  });
+  const cdp=await page.context().newCDPSession(page);
+  async function pose(){return page.evaluate(()=>({p:map.getPitch(),z:map.getZoom(),b:map.getBearing(),c:map.getCenter().toArray(),eye:map.transform.getCameraLngLat().toArray()}));}
+  async function idle(){await page.waitForFunction(()=>!map.isMoving(),undefined,{timeout:20000});}
+  async function touch(from,to){
+    const pts=positions=>positions.map(([x,y],id)=>({x,y,id,radiusX:2,radiusY:2,force:1}));
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:pts(from)});
+    for(let i=1;i<=12;i++){
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:pts(from.map(([x,y],j)=>[x+(to[j][0]-x)*i/12,y+(to[j][1]-y)*i/12]))});
+      await new Promise(r=>setTimeout(r,25));
+    }
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await idle();
+  }
+  let p=await pose();
+  await touch([[165,455],[265,455]],[[115,455],[315,455]]);
+  let q=await pose();
+  assert.ok(q.z>p.z+.2&&Math.abs(q.p-p.p)<1,"normal pinch on the real app");
+  p=q;await touch([[115,455],[315,455]],[[165,455],[265,455]]);
+  q=await pose();assert.ok(q.z<p.z-.2);
+  p=q;await touch([[195,470]],[[265,480]]);
+  q=await pose();assert.ok(Math.hypot(q.c[0]-p.c[0],q.c[1]-p.c[1])>1e-6);
+  // Same native MapLibre tilt gesture, from 40° through the horizon to sky.
+  await page.evaluate(()=>{window.lifecycle={start:0,move:0,end:0};});
+  await touch([[165,640],[265,640]],[[165,430],[265,430]]);
+  q=await pose();assert.ok(q.p>105,"view must pass the geometric horizon: "+JSON.stringify(q));
+  const events=await page.evaluate(()=>lifecycle);
+  assert.ok(events.move>=3&&events.end<=2,"actual app refreshes once per tilt, not once per frame: "+JSON.stringify(events));
+  console.log("PASS actual app tilt crosses horizon",JSON.stringify({pitch:q.p,events}));
+  p=q;await touch([[165,455],[265,455]],[[115,455],[315,455]]);
+  q=await pose();assert.ok(q.z>p.z+.2&&q.p>105);
+  p=q;await touch([[115,455],[315,455]],[[165,455],[265,455]]);
+  q=await pose();assert.ok(q.z<p.z-.2&&q.p>105);
+  await touch([[165,390],[265,390]],[[165,630],[265,630]]);
+  q=await pose();assert.ok(q.p<60,"look down again using the same two fingers");
+  assert.ok(await page.evaluate(()=>map.dragPan.isEnabled()&&map.dragRotate.isEnabled()&&map.scrollZoom.isEnabled()&&map.touchPitch.isEnabled()&&map.touchZoomRotate.isEnabled()));
+  assert.deepEqual(errors,[]);
+  console.log("PASS complete generated page mobile pan, pinch both directions, upward/downward tilt; actual layer models active");
+  await page.close();
+ }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
+})().catch(err=>{console.error(err);process.exit(1);});
