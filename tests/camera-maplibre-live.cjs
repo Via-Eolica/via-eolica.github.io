@@ -7,8 +7,8 @@ const path=require("node:path");
 const {chromium}=require("playwright-core");
 const root=path.resolve(process.argv[2]||"_site");
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAACvklEQVR4nO3TMQEAIAzAMEArQpCOjB1NFPTpfndB1pkOgEkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDEDaBzkXAuRA01BKAAAAAElFTkSuQmCC","base64");
-const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/vendor/maplibre-gl-5.24.2.css"><style>html,body{height:100%;margin:0}body{display:flex;font:13px system-ui}#panel{width:280px;padding:8px}#map{flex:1}</style><div id="panel"></div><div id="map"></div>
-<script src="/vendor/maplibre-gl-5.24.2.js"></script><script src="/vendor/three-0.160.1.min.js"></script><script>
+const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/vendor/maplibre-gl-4.7.1.css"><style>html,body{height:100%;margin:0}body{display:flex;font:13px system-ui}#panel{width:280px;padding:8px}#map{flex:1}</style><div id="panel"></div><div id="map"></div>
+<script src="/vendor/maplibre-gl-4.7.1.js"></script><script src="/vendor/three-0.160.1.min.js"></script><script>
 window.wxMode="3d";
 window.map=new maplibregl.Map({container:"map",center:[25.2,42.7],zoom:14.5,pitch:55,maxPitch:85,style:{version:8,sources:{dem:{type:"raster-dem",tiles:[location.origin+"/dem/{z}/{x}/{y}.png"],tileSize:256,encoding:"terrarium",maxzoom:13}},layers:[{id:"background",type:"background",paint:{"background-color":"#dae3d4"}}]}});
 window.wxSetMode=function(mode){window.wxMode=mode;map.setMaxPitch(mode==="2d"?0:85);map.setTerrain(mode==="3d"?{source:"dem",exaggeration:1}:null);};
@@ -34,7 +34,7 @@ THREE.WebGLRenderer=function(...args){
 };
 THREE.WebGLRenderer.prototype=Renderer.prototype;
 </script><script src="/canopy-height.js" defer></script><script src="/camera-look.js" defer></script>`;
-const files=new Set(["vendor/maplibre-gl-5.24.2.js","vendor/maplibre-gl-5.24.2.css","vendor/three-0.160.1.min.js","canopy-height.js","camera-look.js"]);
+const files=new Set(["vendor/maplibre-gl-4.7.1.js","vendor/maplibre-gl-4.7.1.css","vendor/three-0.160.1.min.js","canopy-height.js","camera-look.js"]);
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,"http://127.0.0.1");
  if(url.pathname==="/"){res.setHeader("content-type","text/html; charset=utf-8");res.end(html);return;}
@@ -69,7 +69,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator("#veChmVegetationOpacity").inputValue(),"45");
   console.log("PASS independent raster visibility and true Three.js vegetation opacity");
   await page.evaluate(()=>window.wxSetMode("2d"));
-  await page.waitForFunction(()=>map.getPitch()===0&&map.getCenterClampedToGround()&&!document.getElementById("veCameraLook"));
+  await page.waitForFunction(()=>map.getPitch()===0&&!document.getElementById("veCameraLook"));
   assert.deepEqual(errors,[]);
   console.log("PASS safe return to map/2D and no browser exceptions");
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
