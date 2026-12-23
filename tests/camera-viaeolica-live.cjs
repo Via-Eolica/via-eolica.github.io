@@ -86,15 +86,27 @@ function responseRange(route,buf,type){
   await page.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>window.map&&map.loaded()&&window.THREE&&window.GeoTIFF&&document.getElementById("veWindExistingToggle")&&document.getElementById("veChmToggle"),undefined,{timeout:45000});
   await page.evaluate(()=>{
-    window.integrationDraws={plants:0,turbines:0};
+    window.integrationDraws={plants:0,turbines:0,shadows:0,lights:0,yaw:null};
+    // Controlled visual regression; actual solar computations are separately
+    // tested for seasons and negative elevation. No fake production data.
+    const realState=window.veSolarScene.state;
+    const sun=window.veSolarScene.sunPosition(new Date("2026-06-21T10:00:00Z"),28.45,43.4);
+    window.testNight=false;
+    window.veSolarScene.state=()=>({sun,night:testNight,mode:testNight?"dark":"light",minute:Math.floor(Date.parse("2026-06-21T10:00:00Z")/60000)});
+    window.veWeather120=()=>({direction:90,speed:8});
     const R=THREE.WebGLRenderer;
     THREE.WebGLRenderer=function(...args){
       const r=new R(...args),draw=r.render.bind(r);
       r.render=function(scene,camera){
         for(const m of scene.children){
-          if(!m.isInstancedMesh||!m.count)continue;
-          if(m.material?.isMeshPhongMaterial)integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
-          if(m.material?.isMeshBasicMaterial&&m.geometry?.getAttribute("color"))integrationDraws.plants=Math.max(integrationDraws.plants,m.count);
+          if(m.isPoints&&m.visible&&m.material?.uniforms?.pulse)integrationDraws.lights=Math.max(integrationDraws.lights,m.geometry.drawRange.count);
+          if(!m.isInstancedMesh||!m.count||!m.visible)continue;
+          if(m.material?.isMeshBasicMaterial&&m.material.color?.getHex()===0x273125)integrationDraws.shadows=Math.max(integrationDraws.shadows,m.count);
+          if(m.material?.isMeshPhongMaterial){
+            if(integrationDraws.yaw===null){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
+            integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
+          }
+          if((m.material?.isMeshBasicMaterial||m.material?.isMeshLambertMaterial)&&m.geometry?.getAttribute("color"))integrationDraws.plants=Math.max(integrationDraws.plants,m.count);
         }
         return draw(scene,camera);
       };return r;
@@ -102,11 +114,18 @@ function responseRange(route,buf,type){
     window.wxSetMode("3d");
     map.jumpTo({center:[28.45,43.4],zoom:17,pitch:40,bearing:0});
     const cb=document.getElementById("veChmToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
+    if(document.getElementById("veChmLoadingNotice").style.display!=="block")throw Error("Missing vegetation loading notice");
   });
   await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
   assert.ok(actualChmReads>0&&actualDemReads>0,"real CHM and local DEM fixtures must be used");
   const counts=await page.evaluate(()=>integrationDraws);
   console.log("PASS full Via Eolica actual catalog/geometry and CHM/DEM fixtures rendered",JSON.stringify(counts));
+  assert.ok(counts.shadows>0,"solar cast-shadow proxies rendered");
+  assert.ok(Math.abs(counts.yaw-Math.PI/2)<.01,"nacelle faces wind FROM east");
+  await page.evaluate(()=>{window.testNight=true;map.fire("moveend");map.triggerRepaint();});
+  await page.waitForFunction(()=>integrationDraws.lights>0&&document.getElementById("veSunnySky")?.dataset.night==="true",undefined,{timeout:15000});
+  await page.evaluate(()=>{window.testNight=false;map.fire("moveend");map.triggerRepaint();});
+  console.log("PASS real WebGL shadow meshes, wind yaw, red night lights and star dome");
   await page.evaluate(()=>{
     window.lifecycle={start:0,move:0,end:0};
     map.on("movestart",()=>lifecycle.start++);

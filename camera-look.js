@@ -3,7 +3,7 @@
    disabled gesture handlers, no jumpTo on each pointer event. */
 (function(){
 "use strict";
-const SKY_MAX=150, FREE_START=68, FREE_END=58, CLEARANCE_M=2;
+const SKY_MAX=150, FREE_START=78, FREE_END=65, CLEARANCE_M=2;
 const rad=v=>v*Math.PI/180;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 function direction(pitch,bearing){

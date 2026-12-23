@@ -8,8 +8,9 @@ const DLT_ROOT="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLan
 const DLT_LINK="https://www.eea.europa.eu/en/datahub/datahubitem-view/7e5a685c-7890-47da-910b-2942f06a287a";
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0 · <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus CLMS / EEA DLT 2018 (10 m)</a>';
 // Keep the GPU workload small enough for a phone recording a 3D map.
-const DESKTOP_TRIANGLES=100000, MOBILE_TRIANGLES=40000;
-const DESKTOP_POINTS=2400, MOBILE_POINTS=1000;
+const DESKTOP_TRIANGLES=600000, MOBILE_TRIANGLES=260000;
+const MOTION_TRIANGLES=typeof window!=="undefined"&&(matchMedia("(pointer:coarse)").matches||window.innerWidth<700)?65000:150000;
+const DESKTOP_POINTS=3600, MOBILE_POINTS=1600;
 const BUILD_SLICE_MS=3, QUIET_MS=450;
 const mobile=typeof window!=="undefined"&&(matchMedia("(pointer:coarse)").matches||window.innerWidth<700);
 const pointBudget=mobile?MOBILE_POINTS:DESKTOP_POINTS;
@@ -100,7 +101,7 @@ function localVegetationBounds(camera,distance,bearing){
  return [lon((cx+dx-d-.5)*WORLD),lat((.5-cy-dy-d)*WORLD),
          lon((cx+dx+d-.5)*WORLD),lat((.5-cy-dy+d)*WORLD)];
 }
-const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=mobile?20:28, MAX_TILES=mobile?8:12, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
+const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=mobile?24:32, MAX_TILES=mobile?12:20, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function tileBounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
@@ -604,7 +605,7 @@ async function readPopulationUncached(z,x,y,signal){
    const size=SIZE*factor;
    // Preserve the actual positive resampling locations instead of placing
    // one giant crown at a coarse cell centroid.
-   return samplePoints(await read(z,x,y,size,signal),z,x,y,size);
+   return expandForestCells(aggregatePoints(await read(z,x,y,size,signal),z,x,y,SIZE,factor));
  }
  if(!window.GeoTIFF)throw Error("GeoTIFF.js не е зареден.");
  return limitedRead(signal,async()=>{
@@ -728,7 +729,7 @@ ml.addProtocol("vechm",async(req,controller)=>{
 });
 function getMap(){try{return typeof map!=="undefined"&&map?.getStyle?map:window.map;}catch(_){return window.map;}}
 // Share each procedural mesh across a batch of instances. No external model downloads.
-function createVegetationModels(map,visible){
+function createVegetationModels(map,visible,onBusy=()=>{}){
  const T=window.THREE;
  if(!T)throw Error("Three.js не е зареден.");
  let points=[],opacity=1,naturalColors=true,scene,camera,renderer,
@@ -740,18 +741,19 @@ function createVegetationModels(map,visible){
    const g=new T.BufferGeometry();
    g.setAttribute("position",new T.Float32BufferAttribute(data.positions,3));
    g.setAttribute("color",new T.Float32BufferAttribute(data.colors,3));
-   g.setIndex(data.indices);return g;
+   g.setIndex(data.indices);g.computeVertexNormals();return g;
  }
  function releaseMeshes(b){
-   for(const mesh of [b.crowns,b.wood])if(mesh){scene?.remove(mesh);mesh.dispose();}
-   b.crowns=b.wood=null;b.capacity=0;
+   for(const mesh of [b.crowns,b.wood,b.motion])if(mesh){scene?.remove(mesh);mesh.dispose();}
+   b.crowns=b.wood=b.motion=null;b.capacity=0;
  }
  function geometryBundle(kind){
    let b=bundles.get(kind);
    if(!b){
-     const wood=fastWoodMeshData(kind);
-     b={crownGeometry:makeGeometry(fastCrownMeshData(kind)),woodGeometry:wood.positions.length?makeGeometry(wood):null,
-        crowns:null,wood:null,capacity:0};
+     const wood=woodyMeshData(kind);
+     b={crownGeometry:makeGeometry(crownMeshData(kind)),woodGeometry:wood.positions.length?makeGeometry(wood):null,
+        motionGeometry:makeGeometry(fastCrownMeshData(isGrove(kind)?kind:fastKind(kind))),
+        crowns:null,wood:null,motion:null,capacity:0};
      bundles.set(kind,b);
    }
    return b;
@@ -763,7 +765,8 @@ function createVegetationModels(map,visible){
    b.capacity=Math.max(256,Math.ceil(count/256)*256);
    b.crowns=new T.InstancedMesh(b.crownGeometry,crownMaterial,b.capacity);
    if(b.woodGeometry)b.wood=new T.InstancedMesh(b.woodGeometry,trunkMaterial,b.capacity);
-   for(const mesh of [b.crowns,b.wood])if(mesh){
+   b.motion=new T.InstancedMesh(b.motionGeometry,crownMaterial,b.capacity);
+   for(const mesh of [b.crowns,b.wood,b.motion])if(mesh){
      mesh.count=0;mesh.frustumCulled=false;
      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(mesh);
    }
@@ -789,21 +792,30 @@ function createVegetationModels(map,visible){
  // allocated proportionally so the first tree type cannot crowd out others.
  function* prepare(list){
    if(!scene||!list.length)return null;
-   const groups=new Map();
-   for(const p of representativeSamples(list,Math.min(pointBudget,Math.floor(triangleBudget/40)))){
-     const {a,d}=individualModel(p);
-     const key=fastKind(a.kind);
-     if(!groups.has(key))groups.set(key,[]);
-     groups.get(key).push({p,a,d});
-     yield;
+   let limit=Math.min(pointBudget,list.length),costs=[],fraction=1;
+   // Aggregate occupied cells, not a random subset of trees. Keep the
+   // original multi-lobed crowns and forest patches inside both GPU budgets.
+   for(let pass=0;pass<6;pass++){
+     const groups=new Map();
+     for(const p of spatialLOD(list,limit)){
+       const a=vegetationAppearance(p);
+       const d=isGrove(a.kind)?modelDimensions(p.height,p.spacing,p.coverage,a):modelDimensions(p.height,Math.min(p.spacing,2),undefined,a);
+       const key=a.kind;
+       if(!groups.has(key))groups.set(key,[]);
+       groups.get(key).push({p,a,d});yield;
+     }
+     costs=[...groups].map(([kind,group])=>{
+       const b=geometryBundle(kind);
+       return {kind,group,triangles:(b.crownGeometry.index.count+(b.woodGeometry?.index.count||0))/3,
+         moving:b.motionGeometry.index.count/3,wood:!!b.woodGeometry};
+     });
+     const total=costs.reduce((sum,g)=>sum+g.triangles*g.group.length,0);
+     const motion=costs.reduce((sum,g)=>sum+g.moving*g.group.length,0);
+     fraction=Math.min(1,triangleBudget/Math.max(1,total),MOTION_TRIANGLES/Math.max(1,motion));
+     if(fraction>=1||limit<=8)break;
+     limit=Math.max(8,Math.floor(limit*Math.max(.20,fraction*.70)));yield;
    }
    const nextOrigin=ml.MercatorCoordinate.fromLngLat(list[0].coordinates,0);
-   const costs=[...groups].map(([kind,group])=>{
-     const b=geometryBundle(kind);
-     return {kind,group,triangles:(b.crownGeometry.index.count+(b.woodGeometry?.index.count||0))/3,wood:!!b.woodGeometry};
-   });
-   const total=costs.reduce((sum,g)=>sum+g.triangles*g.group.length,0);
-   const fraction=Math.min(1,triangleBudget/Math.max(1,total));
    const groundCache=new Map(),staged=[];
    function groundAt(x,y,coords){
      const key=Math.round(x*1e10)+"/"+Math.round(y*1e10);
@@ -817,9 +829,9 @@ function createVegetationModels(map,visible){
      const e=matrix.elements;
      e[2]+=gx*e[0]+gy*e[1];e[6]+=gx*e[4]+gy*e[5];
    }
-   let remaining=triangleBudget;
-   for(const {kind,group,triangles,wood} of costs){
-     const allowance=Math.min(group.length,Math.max(1,Math.floor(group.length*fraction)),Math.floor(remaining/Math.max(1,triangles)));
+   let remaining=triangleBudget,motionRemaining=MOTION_TRIANGLES;
+   for(const {kind,group,triangles,moving,wood} of costs){
+     const allowance=Math.min(group.length,Math.max(1,Math.floor(group.length*fraction)),Math.floor(remaining/Math.max(1,triangles)),Math.floor(motionRemaining/Math.max(1,moving)));
      if(!allowance)continue;
      const matrices=new Float32Array(allowance*16),colors=new Float32Array(allowance*3);
      const woodMatrices=wood?new Float32Array(allowance*16):null,woodColors=wood?new Float32Array(allowance*3):null;
@@ -850,21 +862,22 @@ function createVegetationModels(map,visible){
        }
        count++;yield;
      }
-     remaining-=count*triangles;
+     remaining-=count*triangles;motionRemaining-=count*moving;
      staged.push({kind,count,matrices,colors,woodMatrices,woodColors});
    }
    return {nextOrigin,staged};
  }
  function commit(result){
-   for(const b of bundles.values()){b.activeCount=0;if(b.crowns)b.crowns.count=0;if(b.wood)b.wood.count=0;}
-   if(!result){origin=null;map.triggerRepaint();return;}
+   for(const b of bundles.values()){b.activeCount=0;if(b.crowns)b.crowns.count=0;if(b.wood)b.wood.count=0;if(b.motion)b.motion.count=0;}
+   if(!result){origin=null;onBusy(false);map.triggerRepaint();return;}
    origin=result.nextOrigin;originMatrix.makeTranslation(origin.x,origin.y,0);
    for(const entry of result.staged){
      const b=bundle(entry.kind,entry.count);b.activeCount=entry.count;
      commitMesh(b.crowns,entry.matrices,entry.colors,entry.count);
      commitMesh(b.wood,entry.woodMatrices,entry.woodColors,entry.count);
+     commitMesh(b.motion,entry.matrices,entry.colors,entry.count);b.motion.count=0;
    }
-   map.triggerRepaint();
+   onBusy(false);map.triggerRepaint();
  }
  function step(){
    workFrame=0;
@@ -885,7 +898,7 @@ function createVegetationModels(map,visible){
    clearTimeout(settleTimer);workFrame=0;work=null;
    if(!scene)return;
    if(!points.length){commit(null);return;}
-   work=prepare(points);
+   onBusy(true);work=prepare(points);
    workFrame=requestAnimationFrame(step);
  }
  function markMoving(){quietUntil=performance.now()+QUIET_MS;}
@@ -893,9 +906,9 @@ function createVegetationModels(map,visible){
    id:VOLUME,type:"custom",renderingMode:"3d",
    onAdd(m,gl){
      // Smooth shading, with subtle foliage and bark vertex tones.
-     crownMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true,side:T.DoubleSide});
-     trunkMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true,side:T.DoubleSide});
-     camera=new T.Camera();scene=new T.Scene();
+     crownMaterial=new T.MeshLambertMaterial({color:0xffffff,vertexColors:true,side:T.DoubleSide});
+     trunkMaterial=new T.MeshLambertMaterial({color:0xffffff,vertexColors:true,side:T.DoubleSide});
+     camera=new T.Camera();scene=new T.Scene();scene.add(new T.HemisphereLight(0xe4efff,0x8c8069,1.35));const sun=new T.DirectionalLight(0xfff5e6,1.15);sun.position.set(-1,-1,2);scene.add(sun);
      renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;
      updateOpacity();invalidate();
    },
@@ -906,18 +919,24 @@ function createVegetationModels(map,visible){
      // Same lightweight, complete model while moving: no disappear/rebuild
      // cycle. Terrain sampling and instance reconstruction stay off render.
 
+     const moving=map.isMoving();
+     for(const b of bundles.values()){
+       if(b.crowns)b.crowns.count=moving?0:b.activeCount||0;
+       if(b.wood)b.wood.count=moving?0:b.activeCount||0;
+       if(b.motion)b.motion.count=moving?b.activeCount||0:0;
+     }
      projection.fromArray(matrix).multiply(originMatrix);
      camera.projectionMatrix.copy(projection);
      renderer.resetState();renderer.render(scene,camera);
    },
    onRemove(){
-     for(const b of bundles.values()){releaseMeshes(b);b.crownGeometry?.dispose();b.woodGeometry?.dispose();}
+     for(const b of bundles.values()){releaseMeshes(b);b.crownGeometry?.dispose();b.woodGeometry?.dispose();b.motionGeometry?.dispose();}
      bundles.clear();
      for(const r of [crownMaterial,trunkMaterial,renderer])r?.dispose();
      renderer=scene=camera=crownMaterial=trunkMaterial=null;
      if(workFrame)cancelAnimationFrame(workFrame);
      clearTimeout(settleTimer);workFrame=0;work=null;
-     points=[];origin=null;
+     points=[];origin=null;onBusy(false);
    }
  };
  return {layer,setPoints(list){points=list;invalidate();},
@@ -930,7 +949,18 @@ function init(){
  if(!m||!panel){setTimeout(init,250);return;}
  if(mounted)return;mounted=true;
  let enabled=false,rasterOpacity=100,rasterIn3d=false,vegetationOpacity=100,detail=true,naturalColors=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null,lastTerrainRefresh=0;
+ let building=false,queued=false;
+ const notice=document.createElement("div");notice.id="veChmLoadingNotice";notice.role="status";notice.setAttribute("aria-live","polite");
+ notice.style.cssText="position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:9999;max-width:85vw;padding:9px 13px;border-radius:8px;background:#fff;color:#163d28;box-shadow:0 2px 12px #0004;font:13px system-ui;display:none;pointer-events:none";
+ document.body.append(notice);
  function syncText(){
+   const volume=enabled&&detail&&in3d()&&m.getZoom()>=MIN_3D_ZOOM&&vegetationOpacity>0;
+   let raster=false;try{raster=wantsRaster()&&m.getSource(ID)&&!m.isSourceLoaded(ID);}catch{}
+   const busy=enabled&&(raster||volume&&(queued||!!abort||building));
+   notice.style.display=busy?"block":"none";
+   notice.textContent=volume?"◌ Зареждане на 3D растителността…":"◌ Зареждане на растителността…";
+   const physical=[...document.querySelectorAll('[role="status"]')].find(el=>el!==notice&&el.textContent.includes("Зареждане на физическите блокове")&&el.getBoundingClientRect().height>0);
+   notice.style.top=physical?"116px":"76px";
    if(!ui?.isConnected)return;
    ui.querySelector("#veChmStatus").textContent=!enabled?"Слоят е изключен.":(volumeNote||"CHM: "+(readCount?"растерни данни заредени.":"зареждане…"))+(failedCount?" Някои плочки не са достъпни ("+failedCount+").":"");
  }
@@ -939,7 +969,7 @@ function init(){
    const p=document.getElementById("panel");if(!p)return;
    if(p.querySelector("#veChmPanel"))return;
    ui=document.createElement("div");ui.id="veChmPanel";ui.className="psec";
-   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност</label><label><input id="veChmRaster3d" type="checkbox"> Показвай и растера в 3D</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Отделни обемни корони; при гъста растителност се избират представителни проби, без уголемяване до размера на клетката. Растерът запазва изходните височини. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
+   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност</label><label><input id="veChmRaster3d" type="checkbox"> Показвай и растера в 3D</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Отделни обемни корони; при гъста растителност се избират групи от обемни корони според покритието. Растерът запазва изходните височини. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
    const legend=ui.querySelector("#veChmLegend");
    for(let i=0;i<STOPS.length;i++){
      const [lo,col]=STOPS[i],hi=STOPS[i+1]?.[0],row=document.createElement("div"),sw=document.createElement("span");
@@ -980,6 +1010,7 @@ function init(){
  }
  function clearVolume(){
    if(abort){abort.abort();abort=null;}
+   queued=false;building=false;
    signature="";lastCount=0;
    models?.setPoints([]);
  }
@@ -993,7 +1024,7 @@ function init(){
  function schedule(force){
    clearTimeout(timer);
    if(force){signature="";if(abort){abort.abort();abort=null;}}
-   timer=setTimeout(()=>updateVolume(),QUIET_MS);
+   queued=true;syncText();timer=setTimeout(()=>{queued=false;updateVolume();syncText();},QUIET_MS);
  }
  async function updateVolume(){
    if(!enabled)return;
@@ -1005,7 +1036,7 @@ function init(){
      volumeNote="2D височини. За 3D включете релеф и приближете (zoom 12.5+).";syncText();return;
    }
    try{
-     if(!models)models=createVegetationModels(m,()=>enabled&&detail&&in3d()&&m.getZoom()>=MIN_3D_ZOOM);
+     if(!models)models=createVegetationModels(m,()=>enabled&&detail&&in3d()&&m.getZoom()>=MIN_3D_ZOOM,value=>{building=value;syncText();});
      if(!m.getLayer(VOLUME))m.addLayer(models.layer);
      models.setOpacity(vegetationOpacity/100);
      models.setNaturalColors(naturalColors);
@@ -1048,7 +1079,7 @@ function init(){
      // waiting for every tile in the view to reach the phone.
      if(!previewShown&&groups.length){
        previewShown=true;
-       models.setPoints(representativeSamples(groups.flatMap(g=>g.points),pointBudget));
+       models.setPoints(spatialLOD(groups.flatMap(g=>g.points),pointBudget));
        volumeNote="3D растителност: зареждане на останалите участъци…";syncText();
      }
    }
@@ -1057,7 +1088,7 @@ function init(){
    // neighboring tiles do not reduce the native detail of an isolated grove.
    const fraction=Math.min(1,pointBudget*2/Math.max(1,sourceCount));
    for(const group of groups){
-     group.points=representativeSamples(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
+     group.points=spatialLOD(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
      points.push(...group.points);
    }
    if(!lastCount&&(points.length||errors<list.length)&&!points.length)models.setPoints(points);
@@ -1065,7 +1096,7 @@ function init(){
    const native=list[0][0]===NATIVE_ZOOM;
    lastCount=sourceCount;
    const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивна 3D геометрия), "+(native?"изходни пиксели, с адаптивно пространствено обобщаване":"представителни проби, изходна стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
+   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивна 3D геометрия), "+(native?"изходни пиксели, с адаптивно пространствено обобщаване":"групи от корони, изходна стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
    if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
    const heightNote=volumeNote;
    if(!points.length){syncText();return;}
@@ -1079,7 +1110,7 @@ function init(){
    if(types.fallback)volumeNote+=" За "+types.fallback.toLocaleString("bg-BG")+" символа: резервна извадка ~100 m (проекция).";
    if(types.failed){volumeNote+=" Някои DLT плочки са недостъпни; неутрални корони.";signature="";}
    syncText();
-   }catch(error){if(!ctl.signal.aborted){signature="";volumeNote="3D CHM: "+error.message;syncText();}}finally{if(abort===ctl)abort=null;}
+   }catch(error){if(!ctl.signal.aborted){signature="";volumeNote="3D CHM: "+error.message;syncText();}}finally{if(abort===ctl){abort=null;syncText();}}
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
@@ -1092,9 +1123,11 @@ function init(){
  m.on("moveend",()=>{if(enabled){paintRaster();schedule(false);}});
  m.on("terrain",()=>{if(enabled){paintRaster();models?.invalidate();schedule(true);}});
  m.on("sourcedata",e=>{
+   if(e.sourceId===ID)syncText();
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
    clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>{if(!m.isMoving()&&enabled&&detail&&in3d()&&Date.now()-lastTerrainRefresh>2500){lastTerrainRefresh=Date.now();models?.invalidate();}},1500);
  });
+ m.on("idle",()=>{if(enabled)syncText();});
  m.on("style.load",()=>{signature="";if(enabled)apply();});
  m.on("load",()=>{if(enabled)apply();});
 }

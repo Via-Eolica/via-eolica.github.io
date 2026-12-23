@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("map.setMaxPitch(d2 ? 0 : 80);","map.setMaxPitch(d2 ? 0 : 150);",1)
     restore_pitch = "if (sm === '3d') map.jumpTo({pitch: ST.get('pitch', 0), bearing: ST.get('bearing', 0)}); });"
     assert restore_pitch in s
-    s=s.replace(restore_pitch, "if (sm === '3d') map.jumpTo({pitch: Math.min(67, ST.get('pitch', 0)), bearing: ST.get('bearing', 0)}); });",1)
+    s=s.replace(restore_pitch, "if (sm === '3d') map.jumpTo({pitch: Math.min(77, ST.get('pitch', 0)), bearing: ST.get('bearing', 0)}); });",1)
     # The country overview is constrained in 2D only. Native 3D panning must not hit a geographical lock.
     bound_anchor = '  map.setMaxBounds([[cLng - lngHalf, invY(cy + yHalf)], [cLng + lngHalf, invY(cy - yHalf)]]);'
     assert bound_anchor in s
@@ -409,8 +409,28 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.extract_existing_wind import extract_turbines
     extract_turbines(dest/"obstacles",data_dir/"wind-existing.geojson")
     shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
+    # Share the weather chip's local 120 m forecast without duplicate requests.
+    wx_hook = "function wxFetch(){"
+    assert wx_hook in s
+    s=s.replace(wx_hook, """window.veWeather120 = function(lng, lat){
+      if (!wxData || !wxData.hourly || Date.now()-wxAt>900000 || !Number.isFinite(wxData.latitude) || !Number.isFinite(wxData.longitude)) return null;
+      if (Math.abs(wxData.latitude-lat)>.055 || Math.abs(wxData.longitude-lng)>.055) return null;
+      var i=wxNowHourIdx()+(window.wxFcState ? window.wxFcState.hour : 0);
+      var d=wxData.hourly.wind_direction_120m, v=wxData.hourly.wind_speed_120m;
+      return d && v && Number.isFinite(d[i]) && Number.isFinite(v[i]) ? {direction:d[i],speed:v[i]} : null;
+    };
+    window.veWeather120Revision = function(){return wxData ? [wxData.latitude,wxData.longitude,wxAt,wxData.current?.time].join("/") : "";};
+    """+wx_hook,1)
+    wind_hook="window.wxWindSample = function(lon, lat){"
+    assert wind_hook in s
+    s=s.replace(wind_hook,"window.wxWindSample = function(lon, lat, height){",1)
+    s=s.replace("var set = (S.h === 120) ? S.data.u120 : S.data.u10", "var set = ((height || S.h) === 120) ? S.data.u120 : S.data.u10",1)
+    s=s.replace("window.wxWindCfg = {", "window.veWind120At = function(lon,lat){return window.wxWindSample(lon,lat,120);};\nwindow.wxWindCfg = {",1)
+    subprocess.run(["node","tests/solar-scene.cjs"],check=True)
+    shutil.copy2("solar-scene.js",dest/"solar-scene.js")
+    s=s.replace("</body>",'<script src="solar-scene.js?v=1" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=4" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=14" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
@@ -435,11 +455,16 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
     stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=16" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=17" defer></script>\n</body>',1)
     subprocess.run(["node","--check","camera-look.js"],check=True)
     subprocess.run(["node","tests/camera-look.cjs"],check=True)
     shutil.copy2("camera-look.js",dest/"camera-look.js")
-    s=s.replace("</body>",'<script src="camera-look.js?v=8" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="camera-look.js?v=9" defer></script>\n</body>',1)
+    # Include the sky in the browser gate, not only after tests pass.
+    shutil.copy2("sky-3d.js",dest/"sky-3d.js")
+    (dest/"assets").mkdir(exist_ok=True)
+    shutil.copy2("assets/sky-sunny.webp",dest/"assets/sky-sunny.webp")
+    s=s.replace("</body>",'<script src="sky-3d.js?v=11" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os

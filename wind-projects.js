@@ -160,6 +160,47 @@ function makeContactShadow(three,count){
  return mesh;
 }
 
+// Lightweight shadow silhouettes: tower, nacelle and three animated blades.
+function shadowGeometry(three,geometry){
+ const hub=geometry.hub,body=geometry.body.getAttribute("position"),rotor=geometry.rotor.getAttribute("position");
+ let base=0,top=0,radius=0;
+ for(let i=0;i<body.count;i++){
+   const h=body.getZ(i),r=Math.hypot(body.getX(i),body.getY(i));
+   if(h<2)base=Math.max(base,r);
+   if(h>hub.z*.93&&h<hub.z*.98)top=Math.max(top,r);
+ }
+ for(let i=0;i<rotor.count;i++)radius=Math.max(radius,Math.hypot(rotor.getX(i),rotor.getZ(i)));
+ base=Math.max(1,Math.min(5,base));top=Math.max(.7,Math.min(base,top));
+ const tower=new three.CylinderGeometry(top,base,hub.z,8,1,false);
+ tower.rotateX(Math.PI/2);tower.translate(0,0,hub.z/2);
+ // Nacelle and mast share a single proxy (no shadow-map render pass).
+ const nacelle=new three.BoxGeometry(3.2,6.8,3.2);nacelle.translate(hub.x,hub.y+1.5,hub.z);
+ const vertices=[];
+ for(const g of [tower,nacelle]){
+   const non=g.toNonIndexed();vertices.push(...non.attributes.position.array);non.dispose();g.dispose();
+ }
+ const towerProxy=new three.BufferGeometry();towerProxy.setAttribute("position",new three.Float32BufferAttribute(vertices,3));
+ const blade=[];
+ for(let n=0;n<3;n++){
+   const a=n*2*Math.PI/3,cos=Math.cos(a),sin=Math.sin(a);
+   const pts=[[0,0],[radius*.13,-radius*.025],[radius*.36,-radius*.042],[radius*.70,-radius*.025],[radius,0],[radius*.65,radius*.012],[radius*.21,radius*.018]];
+   const v=pts.map(([r,c])=>[r*sin+c*cos,0,r*cos-c*sin]);
+   for(let j=1;j<v.length-1;j++)blade.push(...v[0],...v[j],...v[j+1]);
+ }
+ const rotorProxy=new three.BufferGeometry();rotorProxy.setAttribute("position",new three.Float32BufferAttribute(blade,3));
+ return [towerProxy,rotorProxy];
+}
+function obstructionLights(three,count){
+ const g=new three.BufferGeometry(),positions=new Float32Array(count*3);
+ g.setAttribute("position",new three.BufferAttribute(positions,3).setUsage(three.DynamicDrawUsage));
+ g.setDrawRange(0,0);
+ const m=new three.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,blending:three.AdditiveBlending,
+   uniforms:{pulse:{value:1},pixelRatio:{value:Math.min(window.devicePixelRatio||1,2)}},
+   vertexShader:`uniform float pixelRatio;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=8.*pixelRatio;}`,
+   fragmentShader:`uniform float pulse;void main(){float r=length(gl_PointCoord-.5)*2.;float a=exp(-r*r*5.)*(1.-smoothstep(.75,1.,r));float core=1.-smoothstep(.08,.30,r);gl_FragColor=vec4(1.,.045+.64*core,.012+.35*core,a*pulse);}`});
+ const lights=new three.Points(g,m);lights.frustumCulled=false;return lights;
+}
+
 async function loadTurbineGeometry(three){
  const compressed=Uint8Array.from(atob(TURBINE_MODEL),character=>character.charCodeAt(0));
  const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
@@ -199,6 +240,64 @@ function turbineModelScale(feature,tipHeight){
  const h=Number(feature.properties.height_m);
  return (Number.isFinite(h)&&h>0?h:DEFAULT_EXISTING_TIP_HEIGHT)/tipHeight;
 }
+// Use the very same Open-Meteo 120 m forecast as the weather chip.
+// Prefer its exact nearby cell, then the cached 120 m wind-layer grid,
+// and only request missing local cells in a small deduplicated batch.
+function rotorForecast(map,onUpdate){
+ const cache=new Map(),requested=new Map();
+ let timer=0,controller=null,nextRequest=0,stopped=false,pending=[];
+ const key=([lng,lat])=>Math.round(lat*20)+"/"+Math.round(lng*20);
+ function sample(c){
+   const chip=window.veWeather120?.(c[0],c[1]);
+   if(chip&&Number.isFinite(chip.direction)&&chip.speed>.1)return chip;
+   const cell=cache.get(key(c));
+   if(cell&&Date.now()-cell.at<900000){
+     const time=new Date(Date.now()+(window.wxFcState?.hour||0)*3600000).toISOString().slice(0,13);
+     const i=cell.hourly.time.findIndex(t=>t.slice(0,13)===time);
+     const direction=cell.hourly.wind_direction_120m[i],speed=cell.hourly.wind_speed_120m[i];
+     if(Number.isFinite(direction)&&Number.isFinite(speed)&&speed>.1)return {direction,speed};
+   }
+   const state=window.wxWindState;
+   if(state?.data?.u120&&Date.now()-state.at<900000){
+     const v=window.veWind120At?.(c[0],c[1]);
+     if(v&&v.spd>.1)return {direction:(Math.atan2(-v.u,-v.v)*180/Math.PI+360)%360,speed:v.spd};
+   }
+   return null;
+ }
+ async function load(){
+   timer=0;
+   if(stopped||controller||map.isMoving()||window.wxMode!=="3d")return;
+   const now=Date.now();
+   if(now<nextRequest){timer=setTimeout(load,nextRequest-now);return;}
+   const cells=new Map();
+   for(const c of pending){
+     const k=key(c),old=cache.get(k);
+     if(sample(c)||old&&now-old.at<900000||now-(requested.get(k)||0)<90000)continue;
+     cells.set(k,c);
+     if(cells.size>=12)break;
+   }
+   if(!cells.size)return;
+   for(const k of cells.keys())requested.set(k,now);
+   const coords=[...cells.values()],keys=[...cells.keys()];
+   const params=new URLSearchParams({latitude:coords.map(c=>c[1].toFixed(4)).join(","),longitude:coords.map(c=>c[0].toFixed(4)).join(","),
+     hourly:"wind_speed_120m,wind_direction_120m",wind_speed_unit:"ms",timezone:"UTC",forecast_days:"4"});
+   controller=new AbortController();const ctl=controller;
+   nextRequest=now+30000;
+   try{
+     const response=await fetch("https://api.open-meteo.com/v1/forecast?"+params,{signal:ctl.signal});
+     if(!response.ok){nextRequest=Date.now()+120000;return;}
+     const data=await response.json(),rows=Array.isArray(data)?data:[data];
+     if(rows.length!==keys.length)return;
+     rows.forEach((v,i)=>{if(v?.hourly?.time&&v.hourly.wind_direction_120m&&v.hourly.wind_speed_120m)cache.set(keys[i],{at:Date.now(),hourly:v.hourly});});
+     while(cache.size>240)cache.delete(cache.keys().next().value);
+     while(requested.size>300)requested.delete(requested.keys().next().value);
+     onUpdate();
+   }catch(error){if(!ctl.signal.aborted)nextRequest=Date.now()+120000;}
+   finally{controller=null;}
+ }
+ return {sample,request(coords){pending=coords;if(!timer&&!controller&&!stopped)timer=setTimeout(load,700);},
+   resume(){stopped=false;},stop(){stopped=true;clearTimeout(timer);timer=0;controller?.abort();}};
+}
 function createTurbineModels(map,features,isVisible,geometry,three){
  const tipHeight=modelTipHeight(geometry);
  const goldenAngle=Math.PI*(3-Math.sqrt(5));
@@ -211,6 +310,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      rotorAngle:((index+1)*goldenAngle)%(2*Math.PI),rotorSpeed:rotorRpm*RADIANS_PER_RPM_MILLISECOND};
  });
  const origin=locations[0].anchor;
+ const forecast=rotorForecast(map,()=>{dirty=true;map.triggerRepaint();});
+ const yawMatrix=new three.Matrix4(),yawOffset=new three.Vector3();
+ let windKey="",windRefreshAt=0;
  const originMatrix=new three.Matrix4().makeTranslation(origin.x,origin.y,0);
  const camera=new three.Camera(),projection=new three.Matrix4();
  const instance=new three.Matrix4(),size=new three.Vector3(),ray=new three.Raycaster();
@@ -223,7 +325,48 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const frustum=new three.Frustum(),footprint=new three.Box3();
  const corner=new three.Vector3(),bounds=new three.Sphere();
  const displayed=[];
- let renderer,scene,material,shadowMesh,meshes=[],dirty=true,rendered=false,repaintTimer=0;
+ let renderer,scene,material,shadowMesh,meshes=[],dirty=true,rendered=false,repaintTimer=0,
+     shadowParts=[],castMaterial,lights,ambient,daylight,solarKey="",solarState=null;
+ const shadowMatrix=new three.Matrix4(),localProjection=new three.Matrix4(),bodyMatrix=new three.Matrix4();
+ const proxies=shadowGeometry(three,geometry);
+ const updateSolar=()=>{
+   const state=window.veSolarScene?.state(map);
+   if(!state)return;
+   const c=map.getCenter(),key=[state.minute,state.mode,Math.round(c.lng*10),Math.round(c.lat*10)].join("/");
+   if(key===solarKey)return;
+   solarKey=key;solarState=state;dirty=true;
+   const {sun,night}=state;
+   daylight.position.set(sun.east,sun.south,Math.max(0.01,sun.up));
+   daylight.intensity=night?0:1.75*Math.min(1,Math.max(0,sun.up)*4);
+   ambient.intensity=night?.28:.95;
+   ambient.color.set(night?0x7188b9:0xe4efff);
+   shadowMesh.visible=!night&&sun.up>0;
+   castMaterial.opacity=.30*Math.min(1,Math.max(0,(sun.elevation-2)/6));
+   for(const shadow of shadowParts)shadow.visible=!night&&sun.elevation>2;
+   lights.visible=night;
+ };
+ function projectShadow(location,x,y,z){
+   if(!solarState||solarState.night||solarState.sun.elevation<=2)return null;
+   const {coordinates,groundScale,scale}=location;
+   const sun=window.veSolarScene.sunPosition(new Date(solarState.minute*60000),coordinates[0],coordinates[1]);
+   if(sun.elevation<=2)return null;
+   const horizontal=Math.hypot(sun.east,sun.south);
+   const range=Math.min(2500,tipHeight*scale/groundScale*horizontal/Math.max(.035,sun.up));
+   let gx=0,gy=0;
+   if(range>1&&horizontal>1e-6){
+     // Fit the ground along the shadow's direction rather than flattening
+     // it at sea level. The DEM remains the occluder for intervening hills.
+     const dx=-sun.east/horizontal,dy=-sun.south/horizontal;
+     const anchor=location.anchor;
+     const target=new maplibregl.MercatorCoordinate(anchor.x+dx*range*groundScale,anchor.y+dy*range*groundScale,0).toLngLat();
+     const e=map.queryTerrainElevation(target);
+     if(Number.isFinite(e)){const slope=(e-z/groundScale)/range;gx=dx*slope;gy=dy*slope;}
+   }
+   const a=window.veSolarScene.shadowProjection(sun,gx,gy);
+   if(!a)return null;
+   return new three.Matrix4().set(a[0],a[1],a[2],0,a[3],a[4],a[5],0,a[6],a[7],a[8],0,0,0,0,1);
+ }
+
 
  function refreshInstances(){
    frustum.setFromProjectionMatrix(camera.projectionMatrix);
@@ -246,15 +389,34 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      const z=Number.isFinite(elevation)?elevation*groundScale:0;
      bounds.center.z+=z;
      if(!frustum.intersectsSphere(bounds))continue;
-     instance.makeScale(scale,scale,scale);
+     const wind=forecast.sample(coordinates);
+     // Meteorological direction is FROM north clockwise. The authored rotor
+     // faces local -Y (north), so +Z rotation turns it towards the wind.
+     if(wind)location.yaw=wind.direction*Math.PI/180;
+     const yaw=location.yaw||0;
+     yawMatrix.makeRotationZ(yaw);
+     instance.copy(yawMatrix).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);
      meshes[0].setMatrixAt(displayed.length,instance);
      // The soft contact shadow sits at the terrain height, not on the turbine.
      instance.makeScale(12*scale,12*scale,scale);
      instance.setPosition(x,y,z+0.16*groundScale);
      shadowMesh.setMatrixAt(displayed.length,instance);
-     displayed.push({feature,scale,rotorAngle,rotorSpeed,
-       x:x+rotorCenter.x*scale,y:y+rotorCenter.y*scale,z:z+rotorCenter.z*scale});
+     const shadowKey=solarKey+"/"+Math.round(z/groundScale);
+     if(location.shadowKey!==shadowKey){location.shadowKey=shadowKey;location.shadow=projectShadow(location,x,y,z);}
+     const shadow=location.shadow;
+     const groundZ=z+.32*groundScale;
+     const index=displayed.length;
+     if(shadow){
+       shadowMatrix.copy(shadow).multiply(yawMatrix).scale(size.setScalar(scale)).setPosition(x,y,groundZ);
+     }else shadowMatrix.makeScale(0,0,0).setPosition(x,y,groundZ);
+     shadowParts[0].setMatrixAt(index,shadowMatrix);
+     yawOffset.copy(geometry.hub).applyMatrix4(yawMatrix);
+     lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(geometry.hub.z+2.6)*scale);
+     yawOffset.copy(rotorCenter).applyMatrix4(yawMatrix);
+     displayed.push({feature,coordinates,scale,rotorAngle,rotorSpeed,yaw,shadow,baseX:x,baseY:y,groundZ,
+       rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ:yawOffset.z*scale,
+       x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+yawOffset.z*scale});
    }
    meshes[0].count=displayed.length;
    meshes[0].instanceMatrix.needsUpdate=true;
@@ -263,19 +425,32 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    shadowMesh.count=displayed.length;
    shadowMesh.instanceMatrix.needsUpdate=true;
    shadowMesh.computeBoundingSphere();
+   for(const mesh of shadowParts){mesh.count=displayed.length;mesh.instanceMatrix.needsUpdate=true;}
+   lights.geometry.setDrawRange(0,displayed.length);lights.geometry.attributes.position.needsUpdate=true;
+   if(!map.isMoving())forecast.request(displayed.map(d=>d.coordinates));
    dirty=false;
  }
  function turnRotors(now){
    const rotor=meshes[1];
    for(let index=0;index<displayed.length;index++){
-     const {scale,rotorAngle,rotorSpeed,x,y,z}=displayed[index];
+     const {scale,rotorAngle,rotorSpeed,x,y,z,yaw}=displayed[index];
      const phase=(now*rotorSpeed)%(2*Math.PI);
      // Looking from the front, the up vector turns towards screen right.
-     instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).scale(size.setScalar(scale));
+     instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);
      rotor.setMatrixAt(index,instance);
+     const d=displayed[index];
+     if(shadowParts[1].visible&&d.shadow){
+       // Use the same instantaneous rotation and shaft tilt as the visible rotor.
+       shadowMatrix.copy(instance).setPosition(d.rotorX,d.rotorY,d.rotorZ);
+       shadowMatrix.premultiply(d.shadow);
+       const e=shadowMatrix.elements;e[12]+=d.baseX;e[13]+=d.baseY;e[14]+=d.groundZ;
+     }else shadowMatrix.makeScale(0,0,0).setPosition(d.baseX,d.baseY,d.groundZ);
+     shadowParts[1].setMatrixAt(index,shadowMatrix);
    }
    rotor.instanceMatrix.needsUpdate=true;
+   shadowParts[1].instanceMatrix.needsUpdate=true;
+   if(lights.visible)lights.material.uniforms.pulse.value=.58+.42*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),6);
  }
  function animateVisibleRotors(){
    if(repaintTimer)return;
@@ -306,14 +481,23 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      scene=new three.Scene();
      // Daylight and muted ground bounce give the white composite a shaded,
      // satin finish instead of uniformly white, flat surfaces.
-     scene.add(new three.HemisphereLight(0xe4efff,0x939184,0.95));
-     const daylight=new three.DirectionalLight(0xfff5e6,1.65);
+     ambient=new three.HemisphereLight(0xe4efff,0x939184,0.95);scene.add(ambient);
+     daylight=new three.DirectionalLight(0xfff5e6,1.65);
      daylight.position.set(-1,1,2);
      scene.add(daylight);
      material=new three.MeshPhongMaterial({vertexColors:true,side:three.DoubleSide,
        specular:0x282828,shininess:24});
      shadowMesh=makeContactShadow(three,locations.length);
      scene.add(shadowMesh);
+     castMaterial=new three.MeshBasicMaterial({color:0x273125,opacity:.30,transparent:true,depthWrite:false,
+       side:three.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+     shadowParts=proxies.map(part=>{
+       const mesh=new three.InstancedMesh(part,castMaterial,locations.length);
+       mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);mesh.visible=false;
+       scene.add(mesh);return mesh;
+     });
+     lights=obstructionLights(three,locations.length);lights.visible=false;scene.add(lights);
+     solarKey="";forecast.resume();
      meshes=[geometry.body,geometry.rotor].map(part=>new three.InstancedMesh(part,material,locations.length));
      for(const mesh of meshes){
        mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);
@@ -333,6 +517,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
        camera.projectionMatrixInverse.copy(projection).invert();
        invalidate();
      }
+     updateSolar();
+     const now=Date.now(),nextWindKey=[Math.floor(now/3600000),window.wxFcState?.hour||0,window.veWeather120Revision?.()||0,window.wxWindState?.at||0].join("/");
+     if(nextWindKey!==windKey||now-windRefreshAt>15000){windKey=nextWindKey;windRefreshAt=now;dirty=true;}
      const updateBounds=dirty;
      if(updateBounds)refreshInstances();
      if(!displayed.length)return;
@@ -345,12 +532,15 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    },
    onRemove(){
      window.clearTimeout(repaintTimer);
-     repaintTimer=0;
+     repaintTimer=0;forecast.stop();
      for(const mesh of meshes)mesh.dispose();
      material?.dispose();
+     for(const m of shadowParts)m.dispose();
+     
+     castMaterial?.dispose();lights?.geometry.dispose();lights?.material.dispose();
+     shadowParts=[];lights=null;
      if(shadowMesh){shadowMesh.material.map.dispose();shadowMesh.material.dispose();shadowMesh.geometry.dispose();shadowMesh.dispose();shadowMesh=null;}
-     geometry.body.dispose();
-     geometry.rotor.dispose();
+     
      renderer?.dispose();
      meshes=[];
      renderer=scene=material=null;
@@ -373,6 +563,7 @@ function init(){
    return {section,list,status};
  };
  const existing=makeSection("veWindExistingPanel","Вятърни паркове в експлоатация");
+ const info=document.createElement("small");info.className="flnote";info.textContent="3D ориентация: прогноза Open-Meteo на 120 m; не е телеметрия от турбините. При липса на данни се запазва последната ориентация.";existing.section.append(info);
  const projectsPanel=makeSection("veWindProjectsPanel","Проектни вятърни паркове");
  const createToggle=(parent,labelText,id)=>{
    const label=document.createElement("label");label.className="ve-native-label";

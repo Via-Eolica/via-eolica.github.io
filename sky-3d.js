@@ -133,6 +133,28 @@ function makeAtmosphereTexture(three,image){
   return texture;
 }
 
+// A fixed seeded star field in the spherical sky, not a screen overlay.
+function nightCanvas(){
+ const c=document.createElement("canvas");c.width=2048;c.height=512;
+ const ctx=c.getContext("2d"),gradient=ctx.createLinearGradient(0,0,0,c.height);
+ gradient.addColorStop(0,"#030817");gradient.addColorStop(.63,"#081324");gradient.addColorStop(1,"#243349");
+ ctx.fillStyle=gradient;ctx.fillRect(0,0,c.width,c.height);
+ let seed=812731;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+ for(let i=0;i<2200;i++){
+   const x=rand()*c.width,elevation=Math.asin(rand()),y=(1-elevation/(Math.PI/2))*c.height;
+   const bright=Math.pow(rand(),3),r=.3+bright*1.05,alpha=(.14+bright*.78)*Math.min(1,(c.height-y)/85);
+   ctx.beginPath();ctx.fillStyle=`rgba(225,237,255,${alpha})`;ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+   if(bright>.91){const g=ctx.createRadialGradient(x,y,0,x,y,3.8);g.addColorStop(0,"rgba(180,212,255,0.22)");g.addColorStop(1,"rgba(180,212,255,0)");ctx.fillStyle=g;ctx.fillRect(x-4,y-4,8,8);}
+ }
+ return c;
+}
+let night=false,nightImage=null;
+function flatBackground(){
+ if(!flatSky)return;
+ if(night){nightImage??=nightCanvas().toDataURL();backdrop.style.background=`#071020 url('${nightImage}') center top / cover no-repeat`;}
+ else backdrop.style.background=`${horizonColor} url('${panorama}') center top / max(100%, 110vh) auto no-repeat`;
+}
 function createDome(three){
   const renderer=new three.WebGLRenderer({depth:false,powerPreference:"low-power"});
   renderer.setClearColor(horizonColor);
@@ -150,6 +172,7 @@ function createDome(three){
   for(let i=0;i<uv.count;i++)uv.setY(i,Math.max(0,2*uv.getY(i)-1));
   uv.needsUpdate=true;
   let texture=makeAtmosphereTexture(three);
+ const nightTexture=new three.CanvasTexture(nightCanvas());nightTexture.colorSpace=three.SRGBColorSpace;
   const material=new three.MeshBasicMaterial({map:texture,side:three.BackSide,depthTest:false,depthWrite:false});
   scene.add(new three.Mesh(geometry,material));
   let disposed=false;
@@ -159,7 +182,7 @@ function createDome(three){
       const blended=makeAtmosphereTexture(three,image);
       texture.dispose();
       texture=blended;
-      material.map=blended;
+      material.map=night?nightTexture:blended;
       material.needsUpdate=true;
       lastView="";
       draw();
@@ -174,9 +197,11 @@ function createDome(three){
     const pitch=map.getPitch(),bearing=map.getBearing(),fov=map.transform?.fov||36.87;
     const padding=map.getPadding();
     const x=(padding.right-padding.left)/2,y=(padding.bottom-padding.top)/2;
-    const view=[width,height,pitch,bearing,fov,x,y].join(",");
+    const view=[width,height,pitch,bearing,fov,x,y,night].join(",");
     if(view===lastView)return;
     lastView=view;
+    if(material.map!==(night?nightTexture:texture)){material.map=night?nightTexture:texture;material.needsUpdate=true;}
+    renderer.setClearColor(night?"#243349":horizonColor);
     if(width!==lastWidth||height!==lastHeight){
       renderer.setSize(width,height,false);
       lastWidth=width;lastHeight=height;
@@ -190,7 +215,7 @@ function createDome(three){
     disposed=true;
     geometry.dispose();
     material.dispose();
-    texture.dispose();
+    texture.dispose();nightTexture.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   }};
@@ -199,6 +224,10 @@ function createDome(three){
 function syncSky(){
   const enabled=window.wxMode==="3d"&&Boolean(map.getTerrain());
   backdrop.hidden=!enabled;
+  night=window.veSolarScene?.state(map).night??false;
+  backdrop.dataset.night=String(night);
+  backdrop.style.backgroundColor=night?"#071020":horizonColor;
+  flatBackground();
   const groundExists=Boolean(map.getLayer(ground));
   if(enabled&&!groundExists){
     // Keep terrain opaque while aerial or street-map tiles are being fetched.
@@ -212,13 +241,24 @@ function syncSky(){
     else try{dome=createDome(window.THREE);}
     catch(error){backdrop.querySelector("canvas")?.remove();showFlatSky();console.warn("Via Eolica sky dome",error);}
   }
+  if(enabled&&map.getLayer(ground)){
+    const color=night?"#243349":"#c3d0c7";
+    if(map.getPaintProperty(ground,"background-color")!==color)map.setPaintProperty(ground,"background-color",color);
+  }
+  flatBackground();
   dome?.draw();
 }
 map.on("terrain",syncSky);
 map.on("style.load",syncSky);
 map.once("load",syncSky);
 map.on("move",()=>dome?.draw());
+map.on("moveend",syncSky);
 map.on("resize",()=>dome?.draw());
-map.once("remove",()=>{dome?.dispose();backdrop.remove();});
+const themeObserver=new MutationObserver(()=>{syncSky();map.triggerRepaint();});
+themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+document.getElementById("thmseg")?.addEventListener("click",()=>{setTimeout(()=>{syncSky();map.triggerRepaint();},0);});
+const clock=setInterval(()=>{if(window.wxMode==="3d"){syncSky();map.triggerRepaint();}},30000);
+map.once("remove",()=>{clearInterval(clock);themeObserver.disconnect();dome?.dispose();backdrop.remove();});
 syncSky();
 })();
+

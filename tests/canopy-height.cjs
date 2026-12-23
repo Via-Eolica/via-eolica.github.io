@@ -179,7 +179,7 @@ for(const bearing of [0,90,180,270]){
  assert.ok(bounds.every(Number.isFinite));
  assert.ok(bounds[2]-bounds[0]<.15&&bounds[3]-bounds[1]<.12);
  assert.ok(bounds[0]<25&&bounds[2]>25&&bounds[1]<42.7&&bounds[3]>42.7);
- assert.ok(chm.tilesFor(bounds,15).length<=12);
+ assert.ok(chm.tilesFor(bounds,15).length<=20);
 }
 assert.deepEqual(chm.tilesFor([NaN,42,25,43],14),[]);
 const population=Array.from({length:25000},(_,i)=>i);
@@ -194,8 +194,8 @@ const coarsened=chm.spatialLOD(individual,300);
 assert.ok(coarsened.length>0&&coarsened.length<=300);
 assert.ok(coarsened.every(p=>p.height>=3&&p.height<=22&&p.coverage>0&&p.coverage<=1));
 assert.equal(chm.spatialLOD(individual.slice(0,20),300).length,20);
-assert.equal(chm.MOBILE_TRIANGLES,40000);
-assert.equal(chm.DESKTOP_TRIANGLES,100000);
+assert.equal(chm.MOBILE_TRIANGLES,260000);
+assert.equal(chm.DESKTOP_TRIANGLES,600000);
 console.log("PASS lightweight 3D silhouettes, spatial aggregation, and device GPU limits");
 const wide={coordinates:[28.45,43.4],height:12,spacing:100,coverage:1,leafType:1};
 const compact=chm.individualModel(wide);
@@ -207,7 +207,7 @@ const representatives=chm.representativeSamples(individual,300);
 assert.ok(representatives.length<=300&&representatives.length>0&&representatives.every(p=>individual.includes(p)));
 console.log("PASS individual compact plants rather than enlarged square cells");
 const frontTiles=chm.cameraTiles([28.45,43.4],16.4,0,800);
-assert.ok(frontTiles.length>0&&frontTiles.length<=12&&frontTiles.every(t=>t[0]===17));
+assert.ok(frontTiles.length>0&&frontTiles.length<=20&&frontTiles.every(t=>t[0]===17));
 assert.ok(chm.cameraTiles([28.45,43.4],20,0,40).every(t=>t[0]===20));
 assert.deepEqual(chm.cameraTiles([0,0],16,0,400),[]);
 console.log("PASS local near-horizon high detail tile selection");

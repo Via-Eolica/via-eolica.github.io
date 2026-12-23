@@ -121,7 +121,7 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:60}));
   assert.ok(Math.abs((await pose(page)).pitch-60)<.1);
   console.log("PASS desktop wheel, buttons, above-horizon right drag and 2D/3D switching");
-  console.log("PASS desktop dense CHM triangles:",await canopy(page,100000));
+  console.log("PASS desktop dense CHM triangles:",await canopy(page,600000));
   const shot=await page.screenshot({clip:{x:350,y:180,width:600,height:400}});
   const green=await page.evaluate(async data=>{
     const i=new Image();i.src="data:image/png;base64,"+data;await i.decode();
@@ -140,7 +140,7 @@ const server=http.createServer((req,res)=>{
   // Exercise actual native touch handlers, not an emulated call to map.zoomTo.
   const phone=await setup({viewport:{width:420,height:740},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   await phone.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:40}));
-  console.log("PASS mobile dense CHM triangles:",await canopy(phone,40000));
+  console.log("PASS mobile dense CHM triangles:",await canopy(phone,260000));
   const cdp=await phone.context().newCDPSession(phone);
   async function touch(from,to){
     const coords=(positions)=>positions.map(([x,y],id)=>({x,y,id,radiusX:2,radiusY:2,force:1}));
@@ -165,7 +165,7 @@ const server=http.createServer((req,res)=>{
   await touch([[200,420]],[[280,455]]);
   const moved=await pose(phone);
   assert.ok(Math.hypot(moved.center[0]-p.center[0],moved.center[1]-p.center[1])>1e-6,"pan after pinch must remain free");
-  await phone.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:76}));
+  await phone.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:78}));
   p=await pose(phone);
   await touch([[155,460],[265,460]],[[155,310],[265,310]]);
   const tilted=await pose(phone);
@@ -181,7 +181,7 @@ const server=http.createServer((req,res)=>{
   await touch([[155,420],[265,420]],[[171,381],[249,459]]);
   const rotated=await pose(phone);
   assert.ok(Math.abs(rotated.bearing-p.bearing)>3,"two-finger rotation must still operate");
-  assert.ok(await phone.evaluate(()=>window.drawnTriangles<=40000&&!map.getCenterClampedToGround()&&map.touchPitch.isEnabled()));
+  assert.ok(await phone.evaluate(()=>window.drawnTriangles<=260000&&!map.getCenterClampedToGround()&&map.touchPitch.isEnabled()));
   await phone.evaluate(()=>{window.cameraEvents={start:0,move:0,end:0};});
   const sky=await pose(phone);
   await touch([[155,315],[265,315]],[[155,550],[265,550]]);
