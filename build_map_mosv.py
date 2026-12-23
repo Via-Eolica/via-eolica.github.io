@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as tmp:
     s=remove_inherited_services(p.read_text(encoding="utf-8"))
     # v4.7.1 has a hard 85-degree pitch limit. v5 has a supported
     # off-terrain center and permits above-horizon viewing.
-    maplibre_version = "4.7.1"
+    maplibre_version = "5.24.2"
     vendor_dir = dest/"vendor"
     vendor_dir.mkdir(exist_ok=True)
     for ext in ("js", "css"):
@@ -429,7 +429,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node","--check","camera-look.js"],check=True)
     subprocess.run(["node","tests/camera-look.cjs"],check=True)
     shutil.copy2("camera-look.js",dest/"camera-look.js")
-    s=s.replace("</body>",'<script src="camera-look.js?v=2" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="camera-look.js?v=3" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
