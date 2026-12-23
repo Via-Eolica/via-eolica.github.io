@@ -128,5 +128,5 @@ function install(){
  // Keyboard controls also support skyward pitch if the control is focused.
  sync();
 }
-install();
+// Use native map pitch gestures only; no separate camera widget.
 })();

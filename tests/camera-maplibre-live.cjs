@@ -52,16 +52,10 @@ const server=http.createServer((req,res)=>{
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   await page.route("https://image.discomap.eea.europa.eu/**",route=>route.abort());
   await page.goto("http://127.0.0.1:"+server.address().port);
-  await page.waitForFunction(()=>window.map?.getTerrain()&&Number.isFinite(map.queryTerrainElevation(map.getCenter()))&&document.getElementById("veCameraPitch")&&document.getElementById("veChmToggle"),undefined,{timeout:30000});
+  await page.waitForFunction(()=>window.map?.getTerrain()&&Number.isFinite(map.queryTerrainElevation(map.getCenter()))&&document.getElementById("veChmToggle"),undefined,{timeout:30000});
   const slide=async(id,value)=>page.locator("#"+id).evaluate((el,n)=>{el.value=String(n);el.dispatchEvent(new Event("input",{bubbles:true}));},value);
-  await slide("veCameraPitch",110);
-  await page.waitForFunction(()=>Math.abs(map.getPitch()-110)<.1&&!map.getCenterClampedToGround(),undefined,{timeout:12000});
-  const view=await page.evaluate(()=>({pitch:map.getPitch(),elevation:map.transform.getCameraAltitude(),ground:map.queryTerrainElevation(map.transform.getCameraLngLat())}));
-  assert.ok(view.pitch>90&&Number.isFinite(view.elevation));
-  if(Number.isFinite(view.ground))assert.ok(view.elevation>=view.ground-.1);
-  console.log("PASS real MapLibre 5 above-horizon camera",JSON.stringify(view));
-  await page.locator("#veCameraReset").click();
-  await page.waitForFunction(()=>map.getPitch()===60&&map.getCenterClampedToGround()&&map.getMaxPitch()===85);
+  assert.equal(await page.locator("#veCameraLook").count(),0);
+  await page.evaluate(()=>map.setPitch(60));
   await page.locator("#veChmToggle").check();
   await page.waitForFunction(()=>map.getLayer("ve-chm-raster")&&map.getLayer("ve-chm-3d"),undefined,{timeout:30000});
   await slide("veChmOpacity",0);
@@ -74,9 +68,8 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>map.getPaintProperty("ve-chm-raster","raster-opacity")===.4&&map.getLayoutProperty("ve-chm-raster","visibility")==="visible");
   assert.equal(await page.locator("#veChmVegetationOpacity").inputValue(),"45");
   console.log("PASS independent raster visibility and true Three.js vegetation opacity");
-  await slide("veCameraPitch",100);
   await page.evaluate(()=>window.wxSetMode("2d"));
-  await page.waitForFunction(()=>map.getPitch()===0&&map.getCenterClampedToGround()&&document.getElementById("veCameraLook").hidden);
+  await page.waitForFunction(()=>map.getPitch()===0&&map.getCenterClampedToGround()&&!document.getElementById("veCameraLook"));
   assert.deepEqual(errors,[]);
   console.log("PASS safe return to map/2D and no browser exceptions");
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

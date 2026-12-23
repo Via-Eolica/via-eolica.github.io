@@ -7,7 +7,7 @@ const R=20037508.342789244, WORLD=2*R, LIMIT=[22.2,41.0,28.8,44.4];
 const DLT_ROOT="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLandPublic/HRL_DominanteLeafType_2018/ImageServer";
 const DLT_LINK="https://www.eea.europa.eu/en/datahub/datahubitem-view/7e5a685c-7890-47da-910b-2942f06a287a";
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0 · <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus CLMS / EEA DLT 2018 (10 m)</a>';
-const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=32, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
+const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=12, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function tileBounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
@@ -318,7 +318,7 @@ function normalizeCrown(data){
  }
  return data;
 }
-function crownMeshData(kind){
+function crownMeshData(kind, economical=false){
  const data=meshData();
  if(isGrove(kind)){
    for(const c of groveLayout(kind))addGroveCrown(data,c);
@@ -346,7 +346,7 @@ function crownMeshData(kind){
    addSurface(data,levels,0,0,1,1,10,kind==="spire"?146:83,.18);
  }else{
    const recipe=lobeRecipes[kind];if(!recipe)throw Error("Unknown foliage form "+kind);
-   recipe.forEach((v,j)=>addLobe(data,...v,hash32(j+kind.length*97),8,5));
+   recipe.forEach((v,j)=>addLobe(data,...v,hash32(j+kind.length*97),economical?6:8,economical?3:5));
  }
  // The crown envelope has unit width and unit height. This keeps the original
  // LOD coverage scaling and the exact CHM height at the top after instancing.
@@ -566,8 +566,8 @@ function createVegetationModels(map,visible){
  function bundle(kind,count){
    let b=bundles.get(kind);
    if(!b){
-     const wood=woodyMeshData(kind);
-     b={crownGeometry:makeGeometry(crownMeshData(kind)),woodGeometry:wood.positions.length?makeGeometry(wood):null,
+     const wood= isGrove(kind)?meshData():woodyMeshData(kind);
+     b={crownGeometry:makeGeometry(crownMeshData(kind,true)),woodGeometry:wood.positions.length?makeGeometry(wood):null,
         crowns:null,wood:null,capacity:0};
      bundles.set(kind,b);
    }
@@ -671,7 +671,7 @@ function createVegetationModels(map,visible){
    render(gl,input){
      const matrix=input?.defaultProjectionData?.mainMatrix||input;
      if(!matrix||matrix.length!==16||!renderer||!visible()||!points.length||opacity<=0)return;
-     if(dirty)rebuild();
+     if(dirty&&!map.isMoving())rebuild();
      if(!origin||!bundles.size)return;
      projection.fromArray(matrix).multiply(originMatrix);
      camera.projectionMatrix.copy(projection);
@@ -794,7 +794,7 @@ function init(){
      }
    }
    if(ctl.signal.aborted||!enabled||!m.getLayer(VOLUME))return;
-   if(!lastCount&&(points.length||errors<list.length))models.setPoints(points);
+   if(!lastCount&&(points.length||errors<list.length)&&!points.length)models.setPoints(points);
    else if(!points.length&&errors<list.length)models.setPoints([]);
    const native=list[0][0]===NATIVE_ZOOM;
    lastCount=points.length;
@@ -814,11 +814,11 @@ function init(){
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
- m.on("moveend",()=>{if(enabled)schedule(false);});
+ m.on("moveend",()=>{if(enabled){models?.invalidate();schedule(false);}});
  m.on("terrain",()=>{if(enabled){models?.invalidate();schedule(true);}});
  m.on("sourcedata",e=>{
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
-   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>models?.invalidate(),250);
+   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>{if(!m.isMoving())models?.invalidate();},600);
  });
  m.on("style.load",()=>{signature="";if(enabled)apply();});
  m.on("load",()=>{if(enabled)apply();});
