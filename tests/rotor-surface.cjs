@@ -20,3 +20,37 @@ for(let i=0;i<ix.length;i+=3){const k=[ix[i],ix[i+1],ix[i+2]].map(key).sort().jo
 for(let i=0;i<pa.count;i++){const a=[na.getX(i),na.getY(i),na.getZ(i)],k=key(i);assert.ok(Math.abs(Math.hypot(...a)-1)<1e-5);if(norms.has(k))assert.deepEqual(a,norms.get(k));else norms.set(k,a);}
 assert.ok(ix.length/3<before/3*.6&&ix.length/3>before/3*.5);
 console.log("PASS rotor duplicate faces removed",before/3,"→",ix.length/3,"same-position normals agree");
+const repair=new Function('three','geometry',source.slice(source.indexOf('function repairBladePaintSurface('),source.indexOf('function makeContactShadow('))+'\nreturn repairBladePaintSurface(three,geometry);');
+assert.equal(repair(T,rotor),true,"all three painted airfoils reconstructed");
+const p2=rotor.attributes.position,n2=rotor.attributes.normal,c2=rotor.attributes.color,ix2=rotor.index.array;
+const key2=i=>[p2.getX(i),p2.getY(i),p2.getZ(i)].map(x=>Math.round(x*100000)).join("/");
+const tris=new Set(),edge=new Map(),normalByPoint=new Map(),colorsByPoint=new Map();
+for(let i=0;i<p2.count;i++){
+ const k=key2(i),n=[n2.getX(i),n2.getY(i),n2.getZ(i)];
+ assert.ok(Math.abs(Math.hypot(...n)-1)<1e-5,"unit surface normal");
+ if(normalByPoint.has(k))assert.deepEqual(n,normalByPoint.get(k));else normalByPoint.set(k,n);
+ const color=c2.getX(i)>2*c2.getY(i)?"red":"white";
+ if(!colorsByPoint.has(k))colorsByPoint.set(k,new Set());colorsByPoint.get(k).add(color);
+}
+let distalFaces=0;
+for(let i=0;i<ix2.length;i+=3){
+ const ids=[ix2[i],ix2[i+1],ix2[i+2]],keys=ids.map(key2),k=keys.slice().sort().join("|");
+ assert.equal(new Set(keys).size,3,"no collapsed triangle");
+ assert.ok(!tris.has(k),"no coincident triangle");tris.add(k);
+ // All points beyond 34m are on the reconstructed skin (incl. caps).
+ if(ids.every(j=>Math.hypot(p2.getX(j),p2.getZ(j))>34)){
+   distalFaces++;
+   for(let j=0;j<3;j++){const k=[keys[j],keys[(j+1)%3]].sort().join("|");edge.set(k,(edge.get(k)||0)+1);}
+ }
+}
+assert.ok(distalFaces>500);
+assert.ok([...edge.values()].every(n=>n<=2),"no overlapping distal faces");
+assert.equal([...colorsByPoint.values()].filter(s=>s.size===2).length,3*3*24,"three exact 24-point paint boundaries per blade");
+console.log("PASS single painted blade skin, smooth normals and nine intact stripe seams");
+const animate=new Function("window","map","displayed","DETAIL_ZOOM",source.slice(source.indexOf("function animateVisibleRotors("),source.indexOf("function invalidate("))+"\nanimateVisibleRotors();");
+let requests=0,mode={wxMode:"3d"},map={getZoom:()=>17,triggerRepaint:()=>requests++};
+animate(mode,map,[1],12.5);assert.equal(requests,1);
+animate(mode,map,[],12.5);mode.wxMode="2d";animate(mode,map,[1],12.5);assert.equal(requests,1);
+assert.ok(source.includes("EXISTING_ROTOR_RPM=14")&&source.includes("PROJECT_ROTOR_RPM=8"));
+assert.ok(!source.includes("repaintTimer"));
+console.log("PASS direct next-frame repaint, stopped outside visible 3D, unchanged RPM");

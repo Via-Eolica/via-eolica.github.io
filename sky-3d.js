@@ -133,32 +133,59 @@ function makeAtmosphereTexture(three,image){
   return texture;
 }
 
-// A fixed seeded star field in the spherical sky, not a screen overlay.
-function nightCanvas(){
- const c=document.createElement("canvas");c.width=2048;c.height=512;
- const ctx=c.getContext("2d"),gradient=ctx.createLinearGradient(0,0,0,c.height);
- gradient.addColorStop(0,"#030817");gradient.addColorStop(.63,"#081324");gradient.addColorStop(1,"#243349");
- ctx.fillStyle=gradient;ctx.fillRect(0,0,c.width,c.height);
+// A deep, moonless-looking sky with a subtle light-pollution horizon.
+// Stars are point primitives at fixed directions on the sky sphere, not
+// blurry pixels baked into a stretched panorama. This is a visual sky,
+// not an ephemeris or a catalogue of measured star positions.
+function seededStars(){
  let seed=812731;
  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
- for(let i=0;i<2200;i++){
-   const x=rand()*c.width,elevation=Math.asin(rand()),y=(1-elevation/(Math.PI/2))*c.height;
-   const bright=Math.pow(rand(),3),r=.3+bright*1.05,alpha=(.14+bright*.78)*Math.min(1,(c.height-y)/85);
-   ctx.beginPath();ctx.fillStyle=`rgba(225,237,255,${alpha})`;ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
-   if(bright>.91){const g=ctx.createRadialGradient(x,y,0,x,y,3.8);g.addColorStop(0,"rgba(180,212,255,0.22)");g.addColorStop(1,"rgba(180,212,255,0)");ctx.fillStyle=g;ctx.fillRect(x-4,y-4,8,8);}
+ return Array.from({length:2600},()=>{
+   const azimuth=rand()*Math.PI*2,elevation=Math.asin(rand()),magnitude=Math.pow(rand(),4);
+   return {azimuth,elevation,magnitude,visibility:Math.min(1,elevation/(8*Math.PI/180))};
+ });
+}
+function nightCanvas(withStars=false){
+ const c=document.createElement("canvas");c.width=2048;c.height=512;
+ const ctx=c.getContext("2d"),gradient=ctx.createLinearGradient(0,0,0,c.height);
+ gradient.addColorStop(0,"#020306");gradient.addColorStop(.65,"#05070c");
+ gradient.addColorStop(1,"#11151b");
+ ctx.fillStyle=gradient;ctx.fillRect(0,0,c.width,c.height);
+ if(withStars)for(const {azimuth,elevation,magnitude,visibility} of seededStars()){
+   const x=azimuth/(2*Math.PI)*c.width,y=(1-elevation/(Math.PI/2))*c.height;
+   ctx.fillStyle=`rgba(242,245,250,${(.20+.75*magnitude)*visibility})`;
+   ctx.fillRect(x,y,magnitude>.94?1.5:0.8,magnitude>.94?1.5:0.8);
  }
  return c;
+}
+function makeStarField(three,pixelRatio){
+ const positions=[],brightness=[],sizes=[];
+ for(const {azimuth,elevation,magnitude,visibility} of seededStars()){
+   const cos=Math.cos(elevation);
+   positions.push(.96*Math.cos(azimuth)*cos,.96*Math.sin(elevation),.96*Math.sin(azimuth)*cos);
+   brightness.push((.20+.78*magnitude)*visibility);
+   sizes.push(.75+1.55*magnitude);
+ }
+ const geometry=new three.BufferGeometry();
+ geometry.setAttribute("position",new three.Float32BufferAttribute(positions,3));
+ geometry.setAttribute("brightness",new three.Float32BufferAttribute(brightness,1));
+ geometry.setAttribute("size",new three.Float32BufferAttribute(sizes,1));
+ const material=new three.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
+   uniforms:{pixelRatio:{value:pixelRatio}},
+   vertexShader:`attribute float brightness;attribute float size;varying float vBrightness;uniform float pixelRatio;void main(){vBrightness=brightness;gl_PointSize=max(1.,size*pixelRatio);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+   fragmentShader:`varying float vBrightness;void main(){float r=length(gl_PointCoord-.5);float a=1.-smoothstep(.20,.50,r);gl_FragColor=vec4(.94,.96,1.,vBrightness*a);}`});
+ const stars=new three.Points(geometry,material);stars.renderOrder=1;stars.frustumCulled=false;return stars;
 }
 let night=false,nightImage=null;
 function flatBackground(){
  if(!flatSky)return;
- if(night){nightImage??=nightCanvas().toDataURL();backdrop.style.background=`#071020 url('${nightImage}') center top / cover no-repeat`;}
+ if(night){nightImage??=nightCanvas(true).toDataURL();backdrop.style.background=`#020306 url('${nightImage}') center top / cover no-repeat`;}
  else backdrop.style.background=`${horizonColor} url('${panorama}') center top / max(100%, 110vh) auto no-repeat`;
 }
 function createDome(three){
   const renderer=new three.WebGLRenderer({depth:false,powerPreference:"low-power"});
   renderer.setClearColor(horizonColor);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+  const pixelRatio=Math.min(window.devicePixelRatio||1,1.5);renderer.setPixelRatio(pixelRatio);
   const canvas=renderer.domElement;
   Object.assign(canvas.style,{width:"100%",height:"100%"});
   backdrop.append(canvas);
@@ -175,6 +202,7 @@ function createDome(three){
  const nightTexture=new three.CanvasTexture(nightCanvas());nightTexture.colorSpace=three.SRGBColorSpace;
   const material=new three.MeshBasicMaterial({map:texture,side:three.BackSide,depthTest:false,depthWrite:false});
   scene.add(new three.Mesh(geometry,material));
+  const stars=makeStarField(three,pixelRatio);stars.visible=false;scene.add(stars);
   let disposed=false;
   new three.ImageLoader().load(panorama,image=>{
     if(disposed)return;
@@ -201,7 +229,8 @@ function createDome(three){
     if(view===lastView)return;
     lastView=view;
     if(material.map!==(night?nightTexture:texture)){material.map=night?nightTexture:texture;material.needsUpdate=true;}
-    renderer.setClearColor(night?"#243349":horizonColor);
+    stars.visible=night;
+    renderer.setClearColor(night?"#11151b":horizonColor);
     if(width!==lastWidth||height!==lastHeight){
       renderer.setSize(width,height,false);
       lastWidth=width;lastHeight=height;
@@ -215,18 +244,42 @@ function createDome(three){
     disposed=true;
     geometry.dispose();
     material.dispose();
-    texture.dispose();nightTexture.dispose();
+    texture.dispose();nightTexture.dispose();stars.geometry.dispose();stars.material.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   }};
 }
 
+const originalBasePaint=new Map();
+const nightPaint={"raster-brightness-min":0,"raster-brightness-max":.28,"raster-saturation":-.55};
+let applyingBasePaint=false;
+function syncBasemapLighting(enabled){
+ if(applyingBasePaint)return;
+ applyingBasePaint=true;
+ try{
+   const ids=new Set(window.BM_ALL||["osm","sat","lbl","dg","mt_topo","mt_winter","mt_landscape"]);
+   const style=map.getStyle();if(!style){originalBasePaint.clear();return;}
+   for(const layer of style.layers||[]){
+     if(layer.type!=="raster"||!(ids.has(layer.id)||layer.id.startsWith("kade_")||layer.id.startsWith("google_")))continue;
+     const id=layer.id,identity=map.getLayer(id),record=originalBasePaint.get(id);
+     if(enabled){
+       if(record?.identity!==identity)originalBasePaint.set(id,{identity,values:Object.fromEntries(Object.keys(nightPaint).map(p=>[p,map.getPaintProperty(id,p)]))});
+       for(const [p,value] of Object.entries(nightPaint))if(map.getPaintProperty(id,p)!==value)map.setPaintProperty(id,p,value);
+     }else if(originalBasePaint.has(id)){
+       originalBasePaint.delete(id);
+       if(record.identity===identity)for(const [p,value] of Object.entries(record.values))map.setPaintProperty(id,p,value??null);
+     }
+   }
+   for(const id of originalBasePaint.keys())if(!map.getLayer(id))originalBasePaint.delete(id);
+ }finally{applyingBasePaint=false;}
+}
 function syncSky(){
   const enabled=window.wxMode==="3d"&&Boolean(map.getTerrain());
   backdrop.hidden=!enabled;
   night=window.veSolarScene?.state(map).night??false;
+  syncBasemapLighting(enabled&&night);
   backdrop.dataset.night=String(night);
-  backdrop.style.backgroundColor=night?"#071020":horizonColor;
+  backdrop.style.backgroundColor=night?"#020306":horizonColor;
   flatBackground();
   const groundExists=Boolean(map.getLayer(ground));
   if(enabled&&!groundExists){
@@ -242,7 +295,7 @@ function syncSky(){
     catch(error){backdrop.querySelector("canvas")?.remove();showFlatSky();console.warn("Via Eolica sky dome",error);}
   }
   if(enabled&&map.getLayer(ground)){
-    const color=night?"#243349":"#c3d0c7";
+    const color=night?"#11151b":"#c3d0c7";
     if(map.getPaintProperty(ground,"background-color")!==color)map.setPaintProperty(ground,"background-color",color);
   }
   flatBackground();
@@ -251,6 +304,7 @@ function syncSky(){
 window.addEventListener("veSceneModeChanged",()=>{syncSky();map.triggerRepaint();});
 map.on("terrain",syncSky);
 map.on("style.load",syncSky);
+map.on("styledata",()=>syncBasemapLighting(window.wxMode==="3d"&&Boolean(map.getTerrain())&&night));
 map.once("load",syncSky);
 map.on("move",()=>dome?.draw());
 map.on("moveend",syncSky);

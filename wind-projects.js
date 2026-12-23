@@ -189,6 +189,112 @@ function removeRotorDoubleFaces(three,geometry){
  geometry.setIndex(new three.BufferAttribute(new Uint16Array(faces),1));normal.needsUpdate=true;
 }
 
+// The exported red/white seams contain overlapping, independently triangulated
+// airfoil strips (up to 48 nearly coincident points instead of 24 per ring).
+// Reconnect the original outer-blade profiles as a single watertight skin.
+// Preserve the original paint transitions, tip and inner blade attachment.
+function repairBladePaintSurface(three,geometry){
+ const pos=geometry.getAttribute("position"),normal=geometry.getAttribute("normal"),color=geometry.getAttribute("color");
+ const key=p=>p.map(x=>Math.round(x*100000)).join("/");
+ const blades=[[],[],[]],points=new Map(),vertex=[];
+ for(let i=0;i<pos.count;i++){
+   const p=[pos.getX(i),pos.getY(i),pos.getZ(i)],k=Math.round(Math.atan2(p[0],p[2])/(2*Math.PI/3)),a=k*2*Math.PI/3;
+   const si=Math.sin(a),co=Math.cos(a),r=p[0]*si+p[2]*co,c=p[0]*co-p[2]*si,b=(k+3)%3;
+   const red=color.getX(i)>2*color.getY(i),id=key(p);
+   let v=points.get(id);
+   if(!v){v={p,r,c,b,red,white:!red,ids:[]};points.set(id,v);if(r>20)blades[b].push(v);}
+   else{v.red||=red;v.white||=!red;}
+   v.ids.push(i);vertex.push(v);
+ }
+ const plans=[];
+ for(const blade of blades){
+   const rings=[];
+   for(const v of blade.sort((a,b)=>a.r-b.r)){
+     const last=rings[rings.length-1];
+     if(!last||v.r-last[last.length-1].r>.10)rings.push([v]);else last.push(v);
+   }
+   const first=rings.findIndex(r=>r.some(v=>v.red&&v.white));
+   if(first<1||rings.length-first!==6)return;
+   const outer=rings.slice(first-1),threshold=outer[0][0].r-.12;
+   const profiles=[];
+   for(const ring of outer){
+     if(ring.length<24||ring.length>48)return;
+     // Near-duplicates only occur at color transitions. Keep one authored
+     // point from each closest pair, never collapse the thin rounded tip.
+     const points=ring.map(v=>v);
+     while(points.length>24){
+       let best=Infinity,ai=-1,bi=-1;
+       for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+         const d=Math.hypot(...points[i].p.map((x,k)=>x-points[j].p[k]));
+         if(d<best){best=d;ai=i;bi=j;}
+       }
+       if(best>.065)return;
+       points.splice(bi,1);
+     }
+     const cc=(Math.min(...points.map(v=>v.c))+Math.max(...points.map(v=>v.c)))/2,
+       yc=(Math.min(...points.map(v=>v.p[1]))+Math.max(...points.map(v=>v.p[1])))/2;
+     const dc=Math.max(.001,...points.map(v=>Math.abs(v.c-cc))),dy=Math.max(.001,...points.map(v=>Math.abs(v.p[1]-yc)));
+     const uv=v=>[(v.c-cc)/dc,(v.p[1]-yc)/dy];
+     points.sort((a,b)=>Math.atan2(uv(a)[1],uv(a)[0])-Math.atan2(uv(b)[1],uv(b)[0]));
+     // Align successive airfoils even if the angular sort crosses its seam.
+     if(profiles.length){
+       const prev=profiles[profiles.length-1].uv;
+       let best=Infinity,shift=0;
+       for(let s=0;s<24;s++){let cost=0;for(let i=0;i<24;i++){const u=uv(points[(i+s)%24]);cost+=(u[0]-prev[i][0])**2+(u[1]-prev[i][1])**2;}if(cost<best){best=cost;shift=s;}}
+       points.push(...points.splice(0,shift));
+     }
+     profiles.push({points,uv:points.map(uv),red:ring.some(v=>v.red),white:ring.some(v=>v.white)});
+   }
+   plans.push({threshold,profiles});
+ }
+ const P=[],N=[],C=[],faces=[],old=new Map(),smooth=new Map(),affected=new Set();
+ const read=(a,i)=>[a.getX(i),a.getY(i),a.getZ(i)];
+ const add=(p,n,c)=>{const i=P.length/3;P.push(...p);N.push(...n);C.push(...c);return i;};
+ const keep=i=>{if(!old.has(i))old.set(i,add(vertex[i].p,read(normal,i),read(color,i)));return old.get(i);};
+ const ix=geometry.index.array;
+ for(let i=0;i<ix.length;i+=3){
+   const tri=[ix[i],ix[i+1],ix[i+2]],v=tri.map(t=>vertex[t]),b=v[0].b;
+   if(v.every(p=>p.b===b&&p.r>=plans[b].threshold))continue;
+   faces.push(...tri.map(keep));
+ }
+ const red=new three.Color().setRGB(217/255,25/255,32/255,three.SRGBColorSpace).toArray();
+ const white=[1,1,1];
+ for(const {profiles} of plans){
+   const addRing=(profile,paint)=>profile.points.map(v=>{affected.add(key(v.p));return add(v.p,[0,0,0],paint);});
+   for(let r=0;r<profiles.length-1;r++){
+     const a=profiles[r],b=profiles[r+1];
+     const paint=(a.red&&!a.white||b.red&&!b.white)?red:white;
+     const lo=addRing(a,paint),hi=addRing(b,paint);
+     for(let j=0;j<24;j++){const k=(j+1)%24;faces.push(lo[j],lo[k],hi[j],lo[k],hi[k],hi[j]);}
+   }
+   const tip=profiles[profiles.length-1],hi=addRing(tip,red);
+   const p=[0,0,0];for(const v of tip.points)for(let k=0;k<3;k++)p[k]+=v.p[k]/24;
+   affected.add(key(p));const mid=add(p,[0,0,0],red);
+   for(let j=0;j<24;j++)faces.push(hi[j],hi[(j+1)%24],mid);
+ }
+ // Angle-weighted normals from the single skin, including the adjoining
+ // original blade faces. Duplicate color vertices have exactly one normal.
+ const a=new three.Vector3(),b=new three.Vector3(),c=new three.Vector3(),u=new three.Vector3(),v=new three.Vector3(),n=new three.Vector3();
+ for(let i=0;i<faces.length;i+=3){
+   const ids=faces.slice(i,i+3),keys=ids.map(t=>key(P.slice(t*3,t*3+3)));
+   if(!keys.some(k=>affected.has(k)))continue;
+   a.fromArray(P,ids[0]*3);b.fromArray(P,ids[1]*3);c.fromArray(P,ids[2]*3);
+   n.crossVectors(u.subVectors(b,a),v.subVectors(c,a)).normalize();
+   const verts=[a,b,c];
+   for(let j=0;j<3;j++)if(affected.has(keys[j])){
+     const angle=u.subVectors(verts[(j+1)%3],verts[j]).angleTo(v.subVectors(verts[(j+2)%3],verts[j]));
+     if(!smooth.has(keys[j]))smooth.set(keys[j],new three.Vector3());
+     smooth.get(keys[j]).addScaledVector(n,angle);
+   }
+ }
+ for(let i=0;i<P.length/3;i++){const v=smooth.get(key(P.slice(i*3,i*3+3)));if(v&&v.lengthSq()>1e-12)v.clone().normalize().toArray(N,i*3);}
+ geometry.setAttribute("position",new three.Float32BufferAttribute(P,3));
+ geometry.setAttribute("normal",new three.Float32BufferAttribute(N,3));
+ geometry.setAttribute("color",new three.Float32BufferAttribute(C,3));
+ geometry.setIndex(new three.BufferAttribute(new Uint16Array(faces),1));
+ return true;
+}
+
 function makeContactShadow(three,count){
  const canvas=document.createElement("canvas");canvas.width=canvas.height=64;
  const ctx=canvas.getContext("2d");
@@ -256,6 +362,7 @@ async function loadTurbineGeometry(three){
  if(rotor.nextOffset!==view.byteLength)throw Error("Invalid turbine model length");
  refineBladeProfiles(three,rotor.geometry);
  removeRotorDoubleFaces(three,rotor.geometry);
+ if(!repairBladePaintSurface(three,rotor.geometry))console.warn("Via Eolica: unexpected blade profile topology, retaining original surface");
  rotor.geometry.computeBoundingSphere();
  // Keep the sphere valid at every angle around the hub.
  const sphere=rotor.geometry.boundingSphere;
@@ -344,6 +451,19 @@ function rotorForecast(map,onUpdate){
  return {sample,request(coords){pending=coords;if(!timer&&!controller&&!stopped)timer=setTimeout(load,700);},
    resume(){stopped=false;},stop(){stopped=true;clearTimeout(timer);timer=0;controller?.abort();}};
 }
+// Keep the authored material in daylight, but suppress bluish baked
+// vertex tints on the white composite at night. Red paint remains red.
+function turbineSurfaceMaterial(three,mat,nightUniform){
+ window.veSolarScene?.correctSurfaceMaterial(three,mat);
+ const correct=mat.onBeforeCompile;
+ mat.onBeforeCompile=function(shader){
+   correct?.call(this,shader);
+   shader.uniforms.veTurbineNight=nightUniform;
+   shader.fragmentShader="uniform float veTurbineNight;\n"+shader.fragmentShader.replace("#include <color_fragment>",
+     "#include <color_fragment>\nif(veTurbineNight>.5 && diffuseColor.b>diffuseColor.r*1.08){float l=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(l),.92);}");
+ };
+ mat.customProgramCacheKey=()=>"ve-authored-world-normals-neutral-night-v2";
+}
 function createTurbineModels(map,features,isVisible,geometry,three){
  const tipHeight=modelTipHeight(geometry);
  const goldenAngle=Math.PI*(3-Math.sqrt(5));
@@ -371,10 +491,10 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const frustum=new three.Frustum(),footprint=new three.Box3();
  const corner=new three.Vector3(),bounds=new three.Sphere();
  const displayed=[];
- let renderer,scene,material,shadowMesh,meshes=[],dirty=true,rendered=false,repaintTimer=0,
+ let renderer,scene,material,rotorMaterial,shadowMesh,meshes=[],dirty=true,rendered=false,
      shadowParts=[],castMaterial,lights,ambient,daylight,solarKey="",solarState=null;
  const shadowMatrix=new three.Matrix4(),localProjection=new three.Matrix4(),bodyMatrix=new three.Matrix4();
- const proxies=shadowGeometry(three,geometry);
+ const proxies=shadowGeometry(three,geometry),nightUniform={value:0};
  const updateSolar=()=>{
    const state=window.veSolarScene?.state(map);
    if(!state)return;
@@ -382,10 +502,14 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    if(key===solarKey)return;
    solarKey=key;solarState=state;dirty=true;
    const {sun,night}=state;
+   nightUniform.value=night?1:0;
    daylight.position.set(sun.east,sun.south,Math.max(0.01,sun.up));
-   daylight.intensity=night?0:1.75*Math.min(1,Math.max(0,sun.up)*4);
-   ambient.intensity=night?.28:.95;
-   ambient.color.set(night?0x7188b9:0xe4efff);
+   daylight.intensity=night?.30:1.75*Math.min(1,Math.max(0,sun.up)*4);
+    daylight.color.set(night?0xe1e3e5:0xfff5e6);
+    if(night)daylight.position.set(-1,1,1.8);
+   ambient.intensity=night?.32:.95;
+   ambient.color.set(night?0xc0c3c6:0xe4efff);
+    ambient.groundColor.set(night?0x777777:0x939184);
    shadowMesh.visible=!night&&sun.up>0;
    castMaterial.opacity=.30*Math.min(1,Math.max(0,(sun.elevation-2)/6));
    for(const shadow of shadowParts)shadow.visible=!night&&sun.elevation>2;
@@ -486,7 +610,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.setPosition(x,y,z);
      rotor.setMatrixAt(index,instance);
      const d=displayed[index];
-     if(shadowParts[1].visible&&d.shadow){
+     if(!shadowParts[1].visible)continue;
+     if(d.shadow){
        // Use the same instantaneous rotation and shaft tilt as the visible rotor.
        shadowMatrix.copy(instance).setPosition(d.rotorX,d.rotorY,d.rotorZ);
        shadowMatrix.premultiply(d.shadow);
@@ -494,17 +619,16 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      }else shadowMatrix.makeScale(0,0,0).setPosition(d.baseX,d.baseY,d.groundZ);
      shadowParts[1].setMatrixAt(index,shadowMatrix);
    }
-   rotor.instanceMatrix.needsUpdate=true;
-   shadowParts[1].instanceMatrix.needsUpdate=true;
+   // Only upload visible instances, not the entire nationwide allocation.
+   const update=mesh=>{mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,displayed.length*16);mesh.instanceMatrix.needsUpdate=true;};
+   update(rotor);if(shadowParts[1].visible)update(shadowParts[1]);
    if(lights.visible)lights.material.uniforms.pulse.value= .035+.965*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),7);
  }
+ // MapLibre coalesces repaint requests on its native animation frame.
+ // No independent 30 Hz timer: preserve continuous time-based rotor phase.
  function animateVisibleRotors(){
-   if(repaintTimer)return;
-   repaintTimer=window.setTimeout(()=>{
-     repaintTimer=0;
-     if(window.wxMode==="3d"&&map.getZoom()>=DETAIL_ZOOM&&displayed.length)
-       map.triggerRepaint();
-   },1000/30);
+   if(window.wxMode==="3d"&&map.getZoom()>=DETAIL_ZOOM&&displayed.length)
+     map.triggerRepaint();
  }
  function invalidate(){
    dirty=true;
@@ -533,7 +657,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      scene.add(daylight);
      material=new three.MeshPhongMaterial({vertexColors:true,side:three.DoubleSide,
        specular:0x282828,shininess:24});
-     window.veSolarScene?.correctSurfaceMaterial(three,material);
+     turbineSurfaceMaterial(three,material,nightUniform);
+     rotorMaterial=new three.MeshPhongMaterial({vertexColors:true,side:three.DoubleSide,specular:0x111111,shininess:12});
+     turbineSurfaceMaterial(three,rotorMaterial,nightUniform);
      shadowMesh=makeContactShadow(three,locations.length);
      scene.add(shadowMesh);
      castMaterial=new three.MeshBasicMaterial({color:0x273125,opacity:.30,transparent:true,depthWrite:false,
@@ -545,7 +671,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      });
      lights=obstructionLights(three,locations.length);lights.visible=false;scene.add(lights);
      solarKey="";forecast.resume();
-     meshes=[geometry.body,geometry.rotor].map(part=>new three.InstancedMesh(part,material,locations.length));
+     meshes=[geometry.body,geometry.rotor].map((part,i)=>new three.InstancedMesh(part,i?rotorMaterial:material,locations.length));
      for(const mesh of meshes){
        mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);
        mesh.count=0;
@@ -578,10 +704,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      animateVisibleRotors();
    },
    onRemove(){
-     window.clearTimeout(repaintTimer);
-     repaintTimer=0;forecast.stop();
+     forecast.stop();
      for(const mesh of meshes)mesh.dispose();
-     material?.dispose();
+     material?.dispose();rotorMaterial?.dispose();
      for(const m of shadowParts)m.dispose();
      
      castMaterial?.dispose();lights?.geometry.dispose();lights?.material.dispose();

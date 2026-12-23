@@ -155,7 +155,7 @@ function responseRange(route,buf,type){
   },projectToggleBefore);
   console.log("PASS all four actual turbine popups retain registry links and verified alternative official documents");
   await page.evaluate(()=>{
-    window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,yaw:null};
+    window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,stars:0,yaw:null};
     // Controlled visual regression; actual solar computations are separately
     // tested for seasons and negative elevation. No fake production data.
     const realState=window.veSolarScene.state;
@@ -172,6 +172,7 @@ function responseRange(route,buf,type){
       r.render=function(scene,camera){
         scene.traverse(m=>{
           if(m.userData?.veCanopyRole==="surface"&&m.visible){integrationDraws.surfaces=Math.max(integrationDraws.surfaces,m.geometry.index.count/3);integrationDraws.plants=Math.max(integrationDraws.plants,m.userData.positive);}
+          if(m.isPoints&&m.visible&&m.geometry.attributes.brightness)integrationDraws.stars=Math.max(integrationDraws.stars,m.geometry.attributes.position.count);
           if(m.isPoints&&m.visible&&m.material?.uniforms?.pulse)integrationDraws.lights=Math.max(integrationDraws.lights,m.geometry.drawRange.count);
           if(!m.isInstancedMesh||!m.count||!m.visible)return;
           if(m.material?.isMeshBasicMaterial&&m.material.color?.getHex()===0x273125)integrationDraws.shadows=Math.max(integrationDraws.shadows,m.count);
@@ -201,11 +202,13 @@ function responseRange(route,buf,type){
   assert.ok(counts.shadows>0,"solar cast-shadow proxies rendered");
   assert.ok(Math.abs(counts.yaw-Math.PI/2)<.01,"nacelle faces wind FROM east");
   const themeBefore=await page.evaluate(()=>document.documentElement.dataset.theme);
+  const basePaintBefore=await page.evaluate(()=>["raster-brightness-max","raster-saturation"].map(p=>map.getPaintProperty("sat",p)));
   await page.evaluate(()=>document.querySelector('#veSceneOverride button[data-scene="night"]').click());
-  await page.waitForFunction(()=>integrationDraws.lights>0&&document.getElementById("veSunnySky")?.dataset.night==="true",undefined,{timeout:15000});
+  await page.waitForFunction(()=>integrationDraws.lights>0&&integrationDraws.stars===2600&&document.getElementById("veSunnySky")?.dataset.night==="true"&&map.getPaintProperty("sat","raster-brightness-max")===.28,undefined,{timeout:15000});
   await page.evaluate(()=>document.querySelector('#veSceneOverride button[data-scene="day"]').click());
   await page.waitForFunction(()=>document.getElementById("veSunnySky")?.dataset.night==="false");
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),themeBefore);
+  assert.deepEqual(await page.evaluate(()=>["raster-brightness-max","raster-saturation"].map(p=>map.getPaintProperty("sat",p))),basePaintBefore);
   await page.evaluate(()=>document.querySelector('#veSceneOverride button[data-scene="day"]').click());
   assert.equal(await page.evaluate(()=>veSolarScene.state(map).mode),"auto");
   console.log("PASS real WebGL shadow meshes, wind yaw, red night lights and star dome");
