@@ -48,6 +48,20 @@ const cover=chm.aggregatePoints([
 ],z,x,y,2,2);
 assert.deepEqual(cover.map(p=>p.coverage),[1,.25,.5]);
 assert.deepEqual(cover.map(p=>p.height),[10,8,1]);
+const split=chm.expandForestCells(cover);
+// Preserve the horizontal area estimated from positive source subsamples,
+// while using each occupied quadrant's own observed height.
+const rawArea=cover.reduce((s,p)=>s+p.coverage*p.spacing**2,0);
+const splitArea=split.reduce((s,p)=>s+p.coverage*p.spacing**2,0);
+assert.ok(Math.abs(rawArea-splitArea)/rawArea<.0005);
+assert.ok(split.length>cover.length);
+assert.ok(split.every(p=>p.height>=1&&p.height<=254));
+const sparse=cover[1].forestParts;
+assert.equal(sparse.length,1);
+assert.equal(sparse[0].height,8);
+assert.equal(sparse[0].coverage,1);
+assert.ok(sparse[0].spacing<cover[1].spacing);
+
 assert.equal(chm.aggregatePoints(Array(16).fill(0),z,x,y,2,2).length,0);
 assert.throws(()=>chm.aggregatePoints([1],z,x,y,2,2),/grid/);
 for (const h of [2,10,30]){
@@ -69,7 +83,7 @@ for(let row=0;row<20;row++)for(let col=0;col<20;col++){
  assert.ok(["broad","open","upright"].includes(chm.vegetationAppearance({...p,leafType:1}).kind));
  assert.ok(["conical","spire"].includes(chm.vegetationAppearance({...p,leafType:2}).kind));
  assert.equal(chm.vegetationAppearance({...p,height:2,leafType:2}).kind,"shrub-conifer");
- assert.equal(chm.vegetationAppearance({...p,spacing:22,coverage:.75,leafType:2}).kind,"cluster-conifer");
+ assert.match(chm.vegetationAppearance({...p,spacing:22,coverage:.75,leafType:2}).kind,/^grove-conifer-/);
  assert.deepEqual(a,chm.vegetationAppearance(p));seen.add(a.kind);hues.add(a.foliage);
  const nd=chm.modelDimensions(p.height,p.spacing,undefined,a);
  assert.ok(Math.abs(nd.crownCenter+nd.crownHeight/2-p.height)<1e-10);
@@ -78,10 +92,13 @@ for(let row=0;row<20;row++)for(let col=0;col<20;col++){
  assert.ok(shrub.kind.startsWith("shrub"));
  const aggregated={...p,spacing:22,coverage:.75,native:false};
  const ag=chm.vegetationAppearance(aggregated);
- assert.ok(ag.kind.startsWith("cluster"));
- const base=chm.vegetationDimensions(18,22,.75);
+ assert.ok(chm.isGrove(ag.kind));
  const md=chm.modelDimensions(18,22,.75,ag);
- assert.equal(md.crownWidth,base.crownWidth);assert.equal(md.crownCenter+md.crownHeight/2,18);
+ assert.ok(Math.abs(md.crownWidth-22*Math.sqrt(.75)*1.08)<1e-10);
+ assert.equal(md.crownCenter+md.crownHeight/2,18);
+ assert.ok(Math.abs(ag.angle/(Math.PI/2)-Math.round(ag.angle/(Math.PI/2)))<1e-10);
+ const tiny={...p,spacing:8,coverage:.0625};
+ assert.ok(!chm.isGrove(chm.vegetationAppearance(tiny).kind));
 }
 assert.ok(seen.size===3&&hues.size>=8);assert.equal(shrubKinds.size,2);
 for(const kind of Object.keys(chm.FORMS)){
@@ -91,7 +108,7 @@ for(const kind of Object.keys(chm.FORMS)){
  assert.ok(crown.positions.every(Number.isFinite)&&crown.colors.every(Number.isFinite));
  assert.ok(crown.indices.every(i=>Number.isInteger(i)&&i>=0&&i<crown.positions.length/3));
  assert.equal(crown.indices.length%3,0);
- assert.ok(crown.indices.length/3<=400,"mesh should stay inexpensive: "+kind);
+ assert.ok(crown.indices.length/3<=500,"mesh should stay inexpensive: "+kind);
  for(let axis=0;axis<3;axis++){
    const coords=crown.positions.filter((_,i)=>i%3===axis);
    assert.ok(Math.abs(Math.max(...coords)-.5)<1e-10&&Math.abs(Math.min(...coords)+.5)<1e-10);
@@ -101,8 +118,15 @@ for(const kind of Object.keys(chm.FORMS)){
  assert.ok(wood.positions.every(Number.isFinite));
  assert.ok(wood.indices.every(i=>Number.isInteger(i)&&i>=0&&i<wood.positions.length/3));
  assert.ok(wood.positions.filter((_,i)=>i%3===2).every(z=>z>=0&&z<=1));
- if(kind.startsWith("cluster"))assert.equal(wood.positions.length,0);
- else assert.ok(wood.positions.length>0);
+ if(chm.isGrove(kind)){
+   const grove=chm.groveLayout(kind);
+   const [,type,n]=kind.split("-");
+   assert.equal(grove.length,Number(n)**2);
+   assert.ok(new Set(grove.map(p=>p.top)).size>1);
+   assert.ok(new Set(grove.map(p=>p.tone)).size>1);
+   if(Number(n)===5||type==="shrub")assert.equal(wood.positions.length,0);
+   else assert.ok(wood.positions.length>0);
+ }else assert.ok(wood.positions.length>0);
 }
 // DLT parent grid and coordinate-to-class mapping (including unknown values).
 const leaf=chm.leafTile(20,592128,387200);
@@ -122,4 +146,17 @@ assert.equal(chm.leafTypeAt(grid,coord(.25,.75)),0);
 assert.equal(chm.leafTypeAt(grid,coord(.75,.75)),0);
 assert.equal(chm.leafTypeAt(grid,coord(1.25,.25)),0);
 assert.equal(chm.leafTypeAt(null,coord(.25,.25)),0);
-console.log("CHM centroids, coverage, height 1:1, classified natural forms, DLT grid join and mesh geometry OK");
+// Farther LOD scales up the number of crowns, not just the envelope.
+const p={coordinates:[23.31,42.68],height:20,coverage:1,leafType:1,native:false};
+const widths=[7,18,55];
+const sizes=widths.map(spacing=>chm.groveLayout(chm.vegetationAppearance({...p,spacing}).kind).length);
+assert.deepEqual(sizes,[4,9,25]);
+for(let i=0;i<widths.length;i++){
+ const a=chm.vegetationAppearance({...p,spacing:widths[i]});
+ const dims=chm.modelDimensions(p.height,widths[i],1,a);
+ assert.ok(dims.crownWidth/Math.sqrt(sizes[i])<widths[i]);
+ assert.equal(dims.crownCenter+dims.crownHeight/2,p.height);
+}
+const dense=chm.modelDimensions(20,40,1,chm.vegetationAppearance({...p,spacing:40}));
+assert.equal(dense.crownWidth,40*1.08);
+console.log("CHM native centroids, sparse canopy gaps, adaptive fine-crown LOD, height, DLT and bounded meshes OK");

@@ -84,9 +84,33 @@ function aggregatePoints(data,z,x,y,size,factor){
    const h=heights[Math.floor((heights.length-1)/2)];
    const count=heights.length;
    const p=sample(h,w+i*d+sx/count*sub,n-j*d-sy/count*sub,d,false);
-   if(p){p.coverage=count/(factor*factor);points.push(p);}
+   if(p){
+     p.coverage=count/(factor*factor);
+     // At distant LOD a sparse cell must not be collapsed into one
+     // arbitrary circular blob. Retain the occupied quadrants, with
+     // their own observed heights, to preserve forest edges and gaps.
+     if(factor>=2&&factor%2===0&&p.spacing>9&&p.coverage<.8){
+       const half=factor/2,parts=[];
+       for(let qy=0;qy<2;qy++)for(let qx=0;qx<2;qx++){
+         const hs=[];let ax=0,ay=0;
+         for(let b=qy*half;b<(qy+1)*half;b++)for(let a=qx*half;a<(qx+1)*half;a++){
+           const v=Number(data[(j*factor+b)*fine+i*factor+a]);
+           if(valid(v)){hs.push(v);ax+=a+.5;ay+=b+.5;}
+         }
+         if(!hs.length)continue;
+         hs.sort((a,b)=>a-b);
+         const part=sample(hs[Math.floor((hs.length-1)/2)],w+i*d+ax/hs.length*sub,n-j*d-ay/hs.length*sub,d/2,false);
+         if(part){part.coverage=hs.length/(half*half);parts.push(part);}
+       }
+       if(parts.length)p.forestParts=parts;
+     }
+     points.push(p);
+   }
  }
  return points;
+}
+function expandForestCells(points){
+ return points.flatMap(p=>p.forestParts?.length?p.forestParts:[p]);
 }
 // Derive native pixel centroids from the TIFF georeferencing, not a resampled map tile.
 function nativeWindow(bbox,origin,resolution,width,height,offset=.5){
@@ -129,10 +153,32 @@ const FORMS={
  "upright":{ratio:.82,width:.96,palette:["#4c7642","#5f824b","#587647","#38663a"]},
  "conical":{ratio:.88,width:1.11,palette:["#315943","#426548","#315f42","#53704b"]},
  "spire":{ratio:.92,width:.83,palette:["#365c43","#2e513d","#466b4c","#3b6248"]},
- "cluster-round":{ratio:1,width:1,palette:["#4c7039","#587740","#668247","#41693a"]},
- "cluster-mixed":{ratio:1,width:1,palette:["#365e3e","#48704a","#527645","#3c6745"]},
- "cluster-conifer":{ratio:1,width:1,palette:["#315943","#426548","#315f42","#3d6549"]}
 };
+const GROVE_PALETTES={
+ broad:["#466b38","#52753d","#5a7d42","#3e6437","#648346"],
+ conifer:["#2f5940","#3c6245","#355f43","#466b48","#2e563c"],
+ shrub:["#637e3f","#718747","#57763b","#788b4d","#5c793f"]
+};
+// Instanced grove meshes, each made of 4, 9 or 25 small irregular crowns.
+// Small, medium and distant footprints share the same bounded geometry cost.
+for(const type of Object.keys(GROVE_PALETTES))for(const n of [2,3,5])for(let variant=0;variant<2;variant++){
+ FORMS["grove-"+type+"-"+n+"-"+variant]={
+   ratio:type==="shrub"?.9:type==="conifer"?.9:.77,width:1,palette:GROVE_PALETTES[type]
+ };
+}
+function isGrove(kind){return kind.startsWith("grove-");}
+function groveKind(p,seed){
+ if(!Number.isFinite(p.coverage)||p.spacing<=4.5)return null;
+ const footprint=p.spacing*Math.sqrt(p.coverage);
+ // A sparse patch smaller than one ordinary crown is still a single plant
+ // symbol, never enlarged to fill the whole coarse cell.
+ if(footprint<4.2)return null;
+ const type=p.leafType===2?"conifer":p.height<5?"shrub":"broad";
+ const target=type==="shrub"?2.4:type==="conifer"?Math.max(2.7,Math.min(5.5,p.height*.27)):Math.max(3,Math.min(7,p.height*.36));
+ const count=footprint/target;
+ const n=count<=2.4?2:count<=3.7?3:5;
+ return "grove-"+type+"-"+n+"-"+(seed%2);
+}
 function hash32(v){
  v=Math.imul(v^(v>>>16),0x45d9f3b);v=Math.imul(v^(v>>>16),0x45d9f3b);return (v^(v>>>16))>>>0;
 }
@@ -145,9 +191,9 @@ function vegetationAppearance(p){
  const patchVar=patch/4294967296;
  let kind;
  const conifer=p.leafType===2;
- if(Number.isFinite(p.coverage)&&p.spacing>4.5){
-   kind=conifer?"cluster-conifer":(patchVar*.68+random(1)*.32<.32?"cluster-mixed":"cluster-round");
- }else if(p.height<5){
+ const grove=groveKind(p,seed);
+ if(grove){kind=grove;}
+ else if(p.height<5){
    kind=conifer?"shrub-conifer":(random(1)<.54?"shrub-round":"shrub-spread");
  }else{
    const form=patchVar*.55+random(1)*.45;
@@ -156,7 +202,7 @@ function vegetationAppearance(p){
    kind=conifer?(form<.47?"spire":"conical"):(form<.28?"upright":form<.69?"broad":"open");
  }
  const f=FORMS[kind];
- return {kind,angle:random(2)*2*Math.PI,width:f.width*(.93+random(3)*.14),
+ return {kind,angle:grove?Math.floor(random(2)*4)*Math.PI/2:random(2)*2*Math.PI,width:f.width*(.93+random(3)*.14),
    ratio:f.ratio,foliage:f.palette[Math.floor(random(4)*f.palette.length)],
    bark:["#6d5741","#78654f","#615545","#8a7358"][Math.floor(random(5)*4)]};
 }
@@ -170,7 +216,11 @@ function modelDimensions(h,spacing,coverage,appearance){
  const nativeTreeWidth=Math.min(Math.max(d.crownWidth,h*(broad ? .34 : upright ? .18 : .24)),
                               Math.max(broad?4.7:3.05,spacing*(broad?5.5:3.6)));
  const nativeWidth=d.shrub?d.crownWidth:nativeTreeWidth;
- const crownWidth=Number.isFinite(coverage)?d.crownWidth:nativeWidth*appearance.width;
+ // Grove envelopes are square, unlike the circular single-crown estimate.
+ // A small 8% margin joins adjacent dense canopy patches without stretching
+ // each individual crown to the diameter of an entire LOD cell.
+ const crownWidth=isGrove(appearance.kind)?spacing*Math.sqrt(Math.max(0,Math.min(1,coverage)))*1.08:
+                  Number.isFinite(coverage)?d.crownWidth:nativeWidth*appearance.width;
  const crownHeight=h*appearance.ratio;
  return {...d,crownWidth,crownHeight,crownCenter:h-crownHeight/2};
 }
@@ -212,23 +262,81 @@ function addLobe(data,x,y,z,rx,ry,rz,seed,segments=8,rings=5){
  }
  addSurface(data,levels,x,y,rx,ry,segments,seed,.21);
 }
+// A grove is a repeated patch of individual compact, slightly irregular
+// low-poly crowns, not a few scaled spheres. Each crown has its own pitch,
+// top height and tone; neighboring crowns interlock in plan view.
+function groveLayout(kind){
+ const [,type,number,variant]=kind.split("-"),n=Number(number);
+ if(![2,3,5].includes(n)||!GROVE_PALETTES[type])throw Error("Unknown grove: "+kind);
+ const result=[],pitch=1/n,baseSeed=4871+Number(variant)*8953+type.length*481;
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+   const seed=hash32(baseSeed+j*n+i);
+   const rand=k=>hash32(seed+k*0x9e3779b9)/4294967296;
+   const shift=(k)=>(rand(k)-.5)*pitch*.44;
+   const top=.77+.23*rand(5),base=.10+.14*rand(6);
+   result.push({x:-.5+(i+.5)*pitch+shift(1),y:-.5+(j+.5)*pitch+shift(2),
+      rx:pitch*(.58+.14*rand(3)),ry:pitch*(.58+.14*rand(4)),
+      top,base,tone:.70+.28*rand(7),seed,type,n});
+ }
+ return result;
+}
+function addGroveCrown(data,c){
+ const {x,y,rx,ry,base,top,tone,seed,type,n}=c;
+ const conifer=type==="conifer",small=type==="shrub";
+ // A low polygon count keeps each patch cheap. The broadleaf upper ring
+ // is relatively flat and asymmetric; the conifer crown tapers sharply.
+ const levels=conifer?[[.05,1],[.33,.58],[.45,.71],[1,0]]:
+    [[.06,.92],[small?.73:.87,.73],[1,0]];
+ // Four vertices per ring suffice for the distant conifer whorls; use
+ // five for the nearer outlines and uneven, broadleaf crown tops.
+ const segments=conifer&&n===5?4:5;
+ const phase=hash32(seed+91)/4294967296*2*Math.PI;
+ let previous=null;
+ for(let ring=0;ring<levels.length;ring++){
+   const [height,radius]=levels[ring],z=base+(top-base)*height,indices=[];
+   if(!radius){
+     const ox=(conifer?.04:.17)*rx*Math.cos(phase),oy=(conifer?.04:.17)*ry*Math.sin(phase);
+     indices.push(vertex(data,x+ox,y+oy,z,Math.min(1,tone*1.14)));
+   }else{
+     for(let j=0;j<segments;j++){
+       const a=phase+Math.PI*2*j/segments;
+       const irregular=1+(hash32(seed+ring*13+j*315)/4294967296-.5)*.27;
+       const light=(.67+.27*height+.10*Math.sin(a+phase))*tone;
+       const ripple=conifer?0:(hash32(seed+j*82+ring*17)/4294967296-.5)*(top-base)*.12;
+       indices.push(vertex(data,x+rx*radius*irregular*Math.cos(a),y+ry*radius*irregular*Math.sin(a),z+ripple,Math.max(.35,Math.min(1,light))));
+     }
+   }
+   if(previous)bridge(data,previous,indices);
+   previous=indices;
+ }
+}
+function normalizeCrown(data){
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+ for(let i=0;i<data.positions.length;i++){const a=i%3;lo[a]=Math.min(lo[a],data.positions[i]);hi[a]=Math.max(hi[a],data.positions[i]);}
+ for(let i=0;i<data.positions.length;i++){
+   const a=i%3;data.positions[i]=(data.positions[i]-(lo[a]+hi[a])/2)/(hi[a]-lo[a]);
+ }
+ return data;
+}
 function crownMeshData(kind){
  const data=meshData();
+ if(isGrove(kind)){
+   for(const c of groveLayout(kind))addGroveCrown(data,c);
+   return normalizeCrown(data);
+ }
  // Overlapping leaf masses produce asymmetrical, scalloped silhouettes instead of spheres.
  const lobeRecipes={
   "shrub-round":[[0,0,.53,.29,.26,.40],[-.25,.04,.32,.27,.25,.29],[.21,.17,.42,.25,.23,.33],[.12,-.24,.39,.27,.24,.31],[-.10,.19,.72,.24,.22,.28]],
   "shrub-spread":[[-.25,-.11,.41,.30,.23,.33],[.25,.03,.35,.29,.27,.28],[.02,.24,.55,.27,.25,.34],[-.04,-.23,.57,.28,.25,.33]],
   "broad":[[0,0,.51,.36,.33,.41],[-.28,-.04,.43,.27,.25,.32],[.27,.13,.55,.29,.27,.35],[.08,-.24,.65,.26,.25,.33],[-.16,.19,.74,.24,.24,.25]],
   "open":[[-.26,-.12,.39,.30,.23,.31],[.26,.04,.50,.30,.25,.30],[-.05,.24,.68,.26,.27,.30],[.05,-.13,.77,.25,.22,.23]],
-  "upright":[[0,0,.45,.32,.29,.36],[-.13,.04,.28,.23,.26,.24],[.13,.08,.56,.27,.24,.31],[-.07,-.04,.77,.22,.23,.23]],
-  "cluster-round":[[0,0,.47,.38,.38,.40],[-.24,-.24,.43,.30,.28,.34],[.24,-.23,.53,.30,.28,.36],[-.23,.24,.56,.29,.31,.38],[.25,.24,.45,.29,.30,.35]],
-  "cluster-mixed":[[0,0,.58,.35,.34,.42],[-.25,-.20,.46,.31,.29,.37],[.24,-.22,.44,.28,.30,.35],[-.24,.21,.56,.29,.30,.42],[.25,.22,.53,.30,.29,.39]]
+  "upright":[[0,0,.45,.32,.29,.36],[-.13,.04,.28,.23,.26,.24],[.13,.08,.56,.27,.24,.31],[-.07,-.04,.77,.22,.23,.23]]
  };
- if(kind==="cluster-conifer"||kind==="shrub-conifer"){
+ if(kind==="shrub-conifer"){
    // Several broad, overlapping whorled crowns maintain the occupied
    // footprint at coarse LOD; a low evergreen clump uses the same silhouette.
    const levels=[[0,0],[.08,.64],[.23,1],[.39,.62],[.49,.77],[.65,.42],[.74,.47],[1,0]];
-   const recipe=kind==="cluster-conifer"?[[0,0,1,.48],[-.34,-.29,.83,.43],[.34,-.25,.95,.43],[-.25,.33,.92,.44],[.32,.30,.81,.45]]:[[0,0,1,.56],[-.29,.13,.73,.46],[.28,-.16,.83,.46]];
+   const recipe=[[0,0,1,.56],[-.29,.13,.73,.46],[.28,-.16,.83,.46]];
    recipe.forEach(([x,y,h,r],i)=>addSurface(data,levels.map(([z,w])=>[z*h,w]),x,y,r,r,6,hash32(i+143),.17));
  }else if(kind==="conical"||kind==="spire"){
    // An irregular whorled crown, with tapering branch shelves, not a perfect cone.
@@ -238,17 +346,11 @@ function crownMeshData(kind){
    addSurface(data,levels,0,0,1,1,10,kind==="spire"?146:83,.18);
  }else{
    const recipe=lobeRecipes[kind];if(!recipe)throw Error("Unknown foliage form "+kind);
-   const cluster=kind.startsWith("cluster");
-   recipe.forEach((v,j)=>addLobe(data,...v,hash32(j+kind.length*97),cluster?7:8,cluster?4:5));
+   recipe.forEach((v,j)=>addLobe(data,...v,hash32(j+kind.length*97),8,5));
  }
  // The crown envelope has unit width and unit height. This keeps the original
  // LOD coverage scaling and the exact CHM height at the top after instancing.
- const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
- for(let i=0;i<data.positions.length;i++){const a=i%3;lo[a]=Math.min(lo[a],data.positions[i]);hi[a]=Math.max(hi[a],data.positions[i]);}
- for(let i=0;i<data.positions.length;i++){
-   const a=i%3;data.positions[i]=(data.positions[i]-(lo[a]+hi[a])/2)/(hi[a]-lo[a]);
- }
- return data;
+ return normalizeCrown(data);
 }
 // Tapering multi-segment trunks and lateral branches. Model coordinates are
 // scaled horizontally by crown width and vertically by the measured CHM height.
@@ -272,7 +374,18 @@ function addTube(data,a,b,r0,r1,segments=6){
 }
 function woodyMeshData(kind){
  const data=meshData();
- if(kind.startsWith("cluster"))return data;
+ if(isGrove(kind)){
+   const layout=groveLayout(kind);
+   // Only the medium/close grove LOD receives tiny trunks; at a distant
+   // view crowns have sufficient detail, and additional trunks are waste.
+   if(layout[0].n<5&&layout[0].type!=="shrub"){
+     for(const c of layout){
+       const r=.013/layout[0].n;
+       addTube(data,[c.x,c.y,0],[c.x+.013,c.y,.57*c.top],r*1.5,r*.55,4);
+     }
+   }
+   return data;
+ }
  if(kind.startsWith("shrub")){
    addTube(data,[0,0,0],[-.15,.06,.36],.035,.010,5);
    addTube(data,[0,0,0],[.13,-.11,.43],.032,.009,5);
@@ -292,7 +405,7 @@ function woodyMeshData(kind){
  return data;
 }
 if(typeof module==="object"&&module.exports){
- module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt};return;
+ module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells};return;
 }
 if(!window.maplibregl)return;
 const ml=window.maplibregl, cache=new Map(), populationCache=new Map(), leafCache=new Map();
@@ -317,7 +430,7 @@ async function read(z,x,y,size,signal){
 async function readPopulationUncached(z,x,y,signal){
  if(z<NATIVE_ZOOM){
    const factor=Math.min(4,2**(NATIVE_ZOOM-z));
-   return aggregatePoints(await read(z,x,y,SIZE*factor,signal),z,x,y,SIZE,factor);
+   return expandForestCells(aggregatePoints(await read(z,x,y,SIZE*factor,signal),z,x,y,SIZE,factor));
  }
  if(!window.GeoTIFF)throw Error("GeoTIFF.js не е зареден.");
  const tiff=await getTiff(urlFor(z,x,y));
@@ -494,22 +607,47 @@ function createVegetationModels(map,visible){
    }
    origin=ml.MercatorCoordinate.fromLngLat(points[0].coordinates,0);
    originMatrix.makeTranslation(origin.x,origin.y,0);
+   // Ground elevations at repeated grid centers are shared within the
+   // rebuild. Coarse patches conform to slope instead of hovering
+   // as rigid horizontal ellipsoids on mountain sides.
+   const groundCache=new Map();
+   function groundAt(x,y,coords){
+     const key=Math.round(x*1e10)+"/"+Math.round(y*1e10);
+     if(!groundCache.has(key)){
+       const position=coords||new ml.MercatorCoordinate(x,y,0).toLngLat();
+       groundCache.set(key,map.queryTerrainElevation?.(position));
+     }
+     return groundCache.get(key);
+   }
+   function shearOnTerrain(matrix,gx,gy){
+     const e=matrix.elements;
+     e[2]+=gx*e[0]+gy*e[1];e[6]+=gx*e[4]+gy*e[5];
+   }
    for(const [kind,group] of groups){
      const b=bundle(kind,group.length);let count=0;
      for(const {p,a} of group){
        const anchor=ml.MercatorCoordinate.fromLngLat(p.coordinates,0);
        const scale=anchor.meterInMercatorCoordinateUnits();
-       const el=map.queryTerrainElevation?.(p.coordinates);
+       const el=groundAt(anchor.x,anchor.y,p.coordinates);
        // Terrain exaggeration is included in ground height, not in vegetation height.
        const z=Number.isFinite(el)?el*scale:0;
        const x=anchor.x-origin.x,y=anchor.y-origin.y;
        const d=modelDimensions(p.height,p.spacing,p.coverage,a);
+       let gx=0,gy=0;
+       if(isGrove(kind)&&p.spacing>=9&&Number.isFinite(el)){
+         const offset=p.spacing*scale;
+         const ex=groundAt(anchor.x+offset,anchor.y),ey=groundAt(anchor.x,anchor.y+offset);
+         const slope=v=>Number.isFinite(v)?Math.max(-2,Math.min(2,(v-el)/p.spacing)):0;
+         gx=slope(ex);gy=slope(ey);
+       }
        transform.makeRotationZ(a.angle).scale(dimensions.set(d.crownWidth*scale,d.crownWidth*scale,d.crownHeight*scale));
+       shearOnTerrain(transform,gx,gy);
        transform.setPosition(x,y,z+d.crownCenter*scale);
        b.crowns.setMatrixAt(count,transform);
        tint.set(naturalColors?a.foliage:color(p.height));b.crowns.setColorAt(count,tint);
        if(b.wood){
          transform.makeRotationZ(a.angle).scale(dimensions.set(d.crownWidth*scale,d.crownWidth*scale,p.height*scale));
+         shearOnTerrain(transform,gx,gy);
          transform.setPosition(x,y,z);b.wood.setMatrixAt(count,transform);
          tint.set(a.bark);b.wood.setColorAt(count,tint);
        }
@@ -556,7 +694,7 @@ function init(){
  const m=getMap(),panel=document.getElementById("panel");
  if(!m||!panel){setTimeout(init,250);return;}
  if(mounted)return;mounted=true;
- let enabled=false,opacity=75,detail=true,naturalColors=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null;
+ let enabled=false,opacity=100,detail=true,naturalColors=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null;
  function syncText(){
    if(!ui?.isConnected)return;
    ui.querySelector("#veChmStatus").textContent=!enabled?"Слоят е изключен.":(volumeNote||"CHM: "+(readCount?"растерни данни заредени.":"зареждане…"))+(failedCount?" Някои плочки не са достъпни ("+failedCount+").":"");
@@ -566,7 +704,7 @@ function init(){
    const p=document.getElementById("panel");if(!p)return;
    if(p.querySelector("#veChmPanel"))return;
    ui=document.createElement("div");ui.id="veChmPanel";ui.className="psec";
-   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Непрозрачност <input type="range" id="veChmOpacity" min="0" max="100" value="75" aria-label="Непрозрачност на CHM"></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност със запазена гъстота</label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
+   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Непрозрачност <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на CHM"></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност със запазена гъстота</label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
    const legend=ui.querySelector("#veChmLegend");
    for(let i=0;i<STOPS.length;i++){
      const [lo,col]=STOPS[i],hi=STOPS[i+1]?.[0],row=document.createElement("div"),sw=document.createElement("span");
@@ -650,7 +788,7 @@ function init(){
    const native=list[0][0]===NATIVE_ZOOM;
    lastCount=points.length;
    const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" символа, "+(native?"1 на валиден изходен пиксел":"обобщено покритие със запазена гъстота, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
+   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" символа, "+(native?"1 на валиден изходен пиксел":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
    if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
    const heightNote=volumeNote;
    if(!points.length){syncText();return;}
