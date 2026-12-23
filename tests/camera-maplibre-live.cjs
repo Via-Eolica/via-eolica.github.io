@@ -86,8 +86,12 @@ const server=http.createServer((req,res)=>{
   assert.ok(Math.abs((await pose()).pitch-before.pitch)<.1);
   console.log("PASS wheel and +/- zoom change the true camera eye above the horizon");
   await page.evaluate(()=>window.wxSetMode("2d"));
+  assert.equal(await page.evaluate(()=>map.getMaxPitch()),0);
   await page.evaluate(()=>window.wxSetMode("3d"));
+  assert.equal(await page.evaluate(()=>map.getMaxPitch()),85);
   await page.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:60}));
+  assert.ok(Math.abs((await pose()).pitch-60)<.1,"3D pitch must work again after switching modes");
+  console.log("PASS pitch limit restored after 2D / 3D switch");
   await page.locator("#veChmToggle").check();
   await page.waitForFunction(()=>map.getLayer("ve-chm-raster")&&map.getLayer("ve-chm-3d"),undefined,{timeout:30000});
   await slide("veChmOpacity",0);
@@ -100,6 +104,7 @@ const server=http.createServer((req,res)=>{
   // Repeat navigation with a dense synthetic canopy still enabled. The GPU
   // budget remains bounded and the camera accepts both directions of zoom.
   await page.evaluate(()=>map.setPitch(82));
+  console.log("Dense canopy pitch cap:",await page.evaluate(()=>({pitch:map.getPitch(),maxPitch:map.getMaxPitch(),ground:map.getCenterClampedToGround()})));
   await page.waitForFunction(()=>map.getPitch()>=78);
   await page.mouse.move(750,430);
   const denseStart=await pose();

@@ -77,8 +77,11 @@ function leaveFree(pitch){
  }
  const zoom=clamp(pose.zoom+Math.log2(pose.distance/distance),map.getMinZoom(),map.getMaxZoom());
  map.setCenterClampedToGround(true);
- map.jumpTo({center,elevation:el,zoom,bearing,pitch});
+ // Set the cap before committing the grounded camera. MapLibre's terrain
+ // camera retains a requested transform until moveend; changing the cap
+ // last can leave a stale transform (e.g. maxPitch=0 after a mode switch).
  map.setMaxPitch(NORMAL_MAX);
+ map.jumpTo({center,elevation:el,zoom,bearing,pitch});
 }
 function setLook(pitch,bearing){
  if(!threeD())return;
@@ -174,7 +177,15 @@ map.on("pitchend",()=>{
 });
 const oldMode=window.wxSetMode;
 if(typeof oldMode==="function")window.wxSetMode=function(mode){
+ const previous=window.wxMode;
  if(mode==="2d"){cancelPending();gesture=null;if(free)leaveFree(0);}
- return oldMode.apply(this,arguments);
+ const result=oldMode.apply(this,arguments);
+ if(previous!==mode&&window.wxMode===mode){
+   // Commit the new pitch cap even when the actual pitch was already zero.
+   // jumpTo emits moveend, discarding the engine's old requested transform
+   // before DEM removal/re-addition (which the main map may defer a frame).
+   map.jumpTo({pitch:mode==="2d"?0:map.getPitch(),bearing:map.getBearing()});
+ }
+ return result;
 };
 })();
