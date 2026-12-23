@@ -7,7 +7,34 @@ const R=20037508.342789244, WORLD=2*R, LIMIT=[22.2,41.0,28.8,44.4];
 const DLT_ROOT="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLandPublic/HRL_DominanteLeafType_2018/ImageServer";
 const DLT_LINK="https://www.eea.europa.eu/en/datahub/datahubitem-view/7e5a685c-7890-47da-910b-2942f06a287a";
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0 · <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus CLMS / EEA DLT 2018 (10 m)</a>';
-const TRIANGLE_BUDGET=650000;
+// Bounded CPU/GPU work; reserve most of the frame for the map and terrain.
+const DESKTOP_TRIANGLES=240000, MOBILE_TRIANGLES=100000;
+const DESKTOP_POINTS=4000, MOBILE_POINTS=2000;
+const BUILD_SLICE_MS=5, QUIET_MS=240;
+function spreadOrder(list){
+ const n=list.length;if(n<2)return list;
+ let step=Math.max(1,Math.floor(n*.618));
+ const gcd=(a,b)=>b?gcd(b,a%b):a;
+ while(gcd(step,n)!==1)step--;
+ return Array.from({length:n},(_,i)=>list[i*step%n]);
+}
+function sampleEvenly(list,limit){
+ if(list.length<=limit)return list;
+ if(limit<=0)return [];
+ return Array.from({length:limit},(_,i)=>list[Math.floor((i+.5)*list.length/limit)]);
+}
+// Above the horizon getBounds() describes a distant/unstable ground
+// intersection. Render only a local neighborhood of the actual camera.
+function localVegetationBounds(camera,distance,bearing){
+ const angle=bearing*Math.PI/180;
+ const radius=Math.min(5000,Math.max(20,distance*2.6));
+ const [lng,phi]=camera,scale=Math.max(.2,Math.cos(phi*Math.PI/180));
+ const [cx,cy]=xy(lng,phi,0);
+ const d=radius/(WORLD*scale);
+ const dx=Math.sin(angle)*d*.35,dy=-Math.cos(angle)*d*.35;
+ return [lon((cx+dx-d-.5)*WORLD),lat((.5-cy-dy-d)*WORLD),
+         lon((cx+dx+d-.5)*WORLD),lat((.5-cy-dy+d)*WORLD)];
+}
 const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=12, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
@@ -42,6 +69,7 @@ function color(h){let c=STOPS[0][1];for(const [v,col] of STOPS){if(h<v)break;c=c
 function valid(h){return Number.isFinite(h)&&h>=1&&h<=254;}
 function within(lng,phi){return lng>=LIMIT[0]&&lng<=LIMIT[2]&&phi>=LIMIT[1]&&phi<=LIMIT[3];}
 function tilesFor(bounds,zoom){
+ if(!bounds.every(Number.isFinite)||!Number.isFinite(zoom))return [];
  const w=Math.max(bounds[0],LIMIT[0]),s=Math.max(bounds[1],LIMIT[1]),e=Math.min(bounds[2],LIMIT[2]),n=Math.min(bounds[3],LIMIT[3]);
  if(w>=e||s>=n)return [];
  for(let z=Math.min(NATIVE_ZOOM,Math.max(10,Math.floor(zoom)+2));z>=10;z--){
@@ -177,7 +205,7 @@ function groveKind(p,seed){
  const type=p.leafType===2?"conifer":p.height<5?"shrub":"broad";
  const target=type==="shrub"?2.4:type==="conifer"?Math.max(2.7,Math.min(5.5,p.height*.27)):Math.max(3,Math.min(7,p.height*.36));
  const count=footprint/target;
- const n=count<=2.4?2:3;
+ const n=count<=2.4?2:count<=4.2?3:5;
  return "grove-"+type+"-"+n+"-"+(seed%2);
 }
 function hash32(v){
@@ -281,16 +309,16 @@ function groveLayout(kind){
  }
  return result;
 }
-function addGroveCrown(data,c){
+function addGroveCrown(data,c,economical=false){
  const {x,y,rx,ry,base,top,tone,seed,type,n}=c;
  const conifer=type==="conifer",small=type==="shrub";
  // A low polygon count keeps each patch cheap. The broadleaf upper ring
  // is relatively flat and asymmetric; the conifer crown tapers sharply.
- const levels=conifer?[[.05,1],[.33,.58],[.45,.71],[1,0]]:
+ const levels=conifer?(economical&&n===5?[[.05,1],[.45,.72],[1,0]]:[[.05,1],[.33,.58],[.45,.71],[1,0]]):
     [[.06,.92],[small?.73:.87,.73],[1,0]];
  // Four vertices per ring suffice for the distant conifer whorls; use
  // five for the nearer outlines and uneven, broadleaf crown tops.
- const segments=conifer&&n===5?4:5;
+ const segments=economical?4:conifer&&n===5?4:5;
  const phase=hash32(seed+91)/4294967296*2*Math.PI;
  let previous=null;
  for(let ring=0;ring<levels.length;ring++){
@@ -322,7 +350,7 @@ function normalizeCrown(data){
 function crownMeshData(kind, economical=false){
  const data=meshData();
  if(isGrove(kind)){
-   for(const c of groveLayout(kind))addGroveCrown(data,c);
+   for(const c of groveLayout(kind))addGroveCrown(data,c,economical);
    return normalizeCrown(data);
  }
  // Overlapping leaf masses produce asymmetrical, scalloped silhouettes instead of spheres.
@@ -406,7 +434,7 @@ function woodyMeshData(kind){
  return data;
 }
 if(typeof module==="object"&&module.exports){
- module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells};return;
+ module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells,sampleEvenly,localVegetationBounds};return;
 }
 if(!window.maplibregl)return;
 const ml=window.maplibregl, cache=new Map(), populationCache=new Map(), leafCache=new Map();
@@ -550,8 +578,12 @@ function getMap(){try{return typeof map!=="undefined"&&map?.getStyle?map:window.
 function createVegetationModels(map,visible){
  const T=window.THREE;
  if(!T)throw Error("Three.js не е зареден.");
- let points=[],dirty=true,opacity=1,naturalColors=true,scene,camera,renderer,
-     crownMaterial,trunkMaterial,origin,bundles=new Map();
+ let points=[],opacity=1,naturalColors=true,scene,camera,renderer,
+     crownMaterial,trunkMaterial,origin,bundles=new Map(),work=null,workFrame=0,
+     quietUntil=0,settleTimer=null;
+ const mobile=matchMedia("(pointer:coarse)").matches||window.innerWidth<700;
+ const triangleBudget=mobile?MOBILE_TRIANGLES:DESKTOP_TRIANGLES;
+ const pointBudget=mobile?MOBILE_POINTS:DESKTOP_POINTS;
  const transform=new T.Matrix4(),projection=new T.Matrix4(),originMatrix=new T.Matrix4();
  const tint=new T.Color(),dimensions=new T.Vector3();
  function makeGeometry(data){
@@ -564,7 +596,7 @@ function createVegetationModels(map,visible){
    for(const mesh of [b.crowns,b.wood])if(mesh){scene?.remove(mesh);mesh.dispose();}
    b.crowns=b.wood=null;b.capacity=0;
  }
- function bundle(kind,count){
+ function geometryBundle(kind){
    let b=bundles.get(kind);
    if(!b){
      const wood= isGrove(kind)?meshData():woodyMeshData(kind);
@@ -572,6 +604,10 @@ function createVegetationModels(map,visible){
         crowns:null,wood:null,capacity:0};
      bundles.set(kind,b);
    }
+   return b;
+ }
+ function bundle(kind,count){
+   const b=geometryBundle(kind);
    if(b.capacity>=count)return b;
    releaseMeshes(b);
    b.capacity=Math.max(256,Math.ceil(count/256)*256);
@@ -591,29 +627,33 @@ function createVegetationModels(map,visible){
      mat.opacity=opacity;
    }
  }
- function updateMesh(mesh,count){
+ function commitMesh(mesh,matrices,colors,count){
    if(!mesh)return;
-   mesh.count=count;mesh.instanceMatrix.needsUpdate=true;
-   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+   mesh.count=count;
+   mesh.instanceMatrix.array.set(matrices);mesh.instanceMatrix.needsUpdate=true;
+   if(!mesh.instanceColor)mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*3),3);
+   mesh.instanceColor.array.set(colors);mesh.instanceColor.needsUpdate=true;
  }
- function rebuild(){
-   dirty=false;
-   for(const b of bundles.values()){if(b.crowns)b.crowns.count=0;if(b.wood)b.wood.count=0;}
-   if(!scene||!points.length)return;
+ // Build in small main-thread slices, outside WebGL render(), and keep the
+ // previous complete model until the replacement is ready. Group cost is
+ // allocated proportionally so the first tree type cannot crowd out others.
+ function* prepare(list){
+   if(!scene||!list.length)return null;
    const groups=new Map();
-   const stride=Math.max(1,Math.ceil(points.length/6000));
-   for(let index=0;index<points.length;index+=stride){
-     const p=points[index];
+   for(const p of sampleEvenly(list,pointBudget)){
      const a=vegetationAppearance(p);
      if(!groups.has(a.kind))groups.set(a.kind,[]);
      groups.get(a.kind).push({p,a});
+     yield;
    }
-   origin=ml.MercatorCoordinate.fromLngLat(points[0].coordinates,0);
-   originMatrix.makeTranslation(origin.x,origin.y,0);
-   // Ground elevations at repeated grid centers are shared within the
-   // rebuild. Coarse patches conform to slope instead of hovering
-   // as rigid horizontal ellipsoids on mountain sides.
-   const groundCache=new Map();
+   const nextOrigin=ml.MercatorCoordinate.fromLngLat(list[0].coordinates,0);
+   const costs=[...groups].map(([kind,group])=>{
+     const b=geometryBundle(kind);
+     return {kind,group,triangles:(b.crownGeometry.index.count+(b.woodGeometry?.index.count||0))/3,wood:!!b.woodGeometry};
+   });
+   const total=costs.reduce((sum,g)=>sum+g.triangles*g.group.length,0);
+   const fraction=Math.min(1,triangleBudget/Math.max(1,total));
+   const groundCache=new Map(),staged=[];
    function groundAt(x,y,coords){
      const key=Math.round(x*1e10)+"/"+Math.round(y*1e10);
      if(!groundCache.has(key)){
@@ -626,21 +666,19 @@ function createVegetationModels(map,visible){
      const e=matrix.elements;
      e[2]+=gx*e[0]+gy*e[1];e[6]+=gx*e[4]+gy*e[5];
    }
-   let remaining=TRIANGLE_BUDGET;
-   for(const [kind,group] of groups){
-     const b=bundle(kind,group.length);let count=0;
-     const triangles=(b.crownGeometry.index.count+(b.woodGeometry?.index.count||0))/3;
-     const allowance=Math.min(group.length,Math.floor(remaining/Math.max(1,triangles)));
+   let remaining=triangleBudget;
+   for(const {kind,group,triangles,wood} of costs){
+     const allowance=Math.min(group.length,Math.max(1,Math.floor(group.length*fraction)),Math.floor(remaining/Math.max(1,triangles)));
      if(!allowance)continue;
-     const step=group.length/allowance;
-     for(let i=0;i<allowance;i++){
-       const {p,a}=group[Math.floor(i*step)];
+     const matrices=new Float32Array(allowance*16),colors=new Float32Array(allowance*3);
+     const woodMatrices=wood?new Float32Array(allowance*16):null,woodColors=wood?new Float32Array(allowance*3):null;
+     let count=0;
+     for(const {p,a} of spreadOrder(sampleEvenly(group,allowance))){
        const anchor=ml.MercatorCoordinate.fromLngLat(p.coordinates,0);
        const scale=anchor.meterInMercatorCoordinateUnits();
        const el=groundAt(anchor.x,anchor.y,p.coordinates);
-       // Terrain exaggeration is included in ground height, not in vegetation height.
        const z=Number.isFinite(el)?el*scale:0;
-       const x=anchor.x-origin.x,y=anchor.y-origin.y;
+       const x=anchor.x-nextOrigin.x,y=anchor.y-nextOrigin.y;
        const d=modelDimensions(p.height,p.spacing,p.coverage,a);
        let gx=0,gy=0;
        if(isGrove(kind)&&p.spacing>=9&&Number.isFinite(el)){
@@ -652,19 +690,56 @@ function createVegetationModels(map,visible){
        transform.makeRotationZ(a.angle).scale(dimensions.set(d.crownWidth*scale,d.crownWidth*scale,d.crownHeight*scale));
        shearOnTerrain(transform,gx,gy);
        transform.setPosition(x,y,z+d.crownCenter*scale);
-       b.crowns.setMatrixAt(count,transform);
-       tint.set(naturalColors?a.foliage:color(p.height));b.crowns.setColorAt(count,tint);
-       if(b.wood){
+       transform.toArray(matrices,count*16);
+       tint.set(naturalColors?a.foliage:color(p.height)).toArray(colors,count*3);
+       if(wood){
          transform.makeRotationZ(a.angle).scale(dimensions.set(d.crownWidth*scale,d.crownWidth*scale,p.height*scale));
          shearOnTerrain(transform,gx,gy);
-         transform.setPosition(x,y,z);b.wood.setMatrixAt(count,transform);
-         tint.set(a.bark);b.wood.setColorAt(count,tint);
+         transform.setPosition(x,y,z);transform.toArray(woodMatrices,count*16);
+         tint.set(a.bark).toArray(woodColors,count*3);
        }
-       count++;
+       count++;yield;
      }
      remaining-=count*triangles;
-     updateMesh(b.crowns,count);updateMesh(b.wood,count);
+     staged.push({kind,count,matrices,colors,woodMatrices,woodColors});
    }
+   return {nextOrigin,staged};
+ }
+ function commit(result){
+   for(const b of bundles.values()){b.activeCount=0;if(b.crowns)b.crowns.count=0;if(b.wood)b.wood.count=0;}
+   if(!result){origin=null;map.triggerRepaint();return;}
+   origin=result.nextOrigin;originMatrix.makeTranslation(origin.x,origin.y,0);
+   for(const entry of result.staged){
+     const b=bundle(entry.kind,entry.count);b.activeCount=entry.count;
+     commitMesh(b.crowns,entry.matrices,entry.colors,entry.count);
+     commitMesh(b.wood,entry.woodMatrices,entry.woodColors,entry.count);
+   }
+   map.triggerRepaint();
+ }
+ function step(){
+   workFrame=0;
+   if(!work||!scene)return;
+   if(map.isMoving()||performance.now()<quietUntil){workFrame=requestAnimationFrame(step);return;}
+   const deadline=performance.now()+BUILD_SLICE_MS;
+   // At least one unit of work, then yield until the next display frame.
+   do{
+     const result=work.next();
+     if(result.done){work=null;commit(result.value);return;}
+   }while(performance.now()<deadline);
+   workFrame=requestAnimationFrame(step);
+ }
+ function invalidate(){
+   if(workFrame)cancelAnimationFrame(workFrame);
+   workFrame=0;work=null;
+   if(!scene)return;
+   if(!points.length){commit(null);return;}
+   work=prepare(points);
+   workFrame=requestAnimationFrame(step);
+ }
+ function markMoving(){
+   quietUntil=performance.now()+QUIET_MS;
+   clearTimeout(settleTimer);
+   settleTimer=setTimeout(()=>map.triggerRepaint(),QUIET_MS+20);
  }
  const layer={
    id:VOLUME,type:"custom",renderingMode:"3d",
@@ -676,13 +751,22 @@ function createVegetationModels(map,visible){
      scene.add(new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.35));
      const light=new T.DirectionalLight(0xfff1d5,1.6);light.position.set(-1,-1,3);scene.add(light);
      renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;
-     updateOpacity();dirty=true;
+     updateOpacity();invalidate();
    },
    render(gl,input){
      const matrix=input?.defaultProjectionData?.mainMatrix||input;
      if(!matrix||matrix.length!==16||!renderer||!visible()||!points.length||opacity<=0)return;
-     if(dirty&&!map.isMoving())rebuild();
      if(!origin||!bundles.size)return;
+     // Keep a lightweight, representative subset while moving. Never run
+     // terrain sampling or instance reconstruction inside the render loop.
+     const moving=map.isMoving()||performance.now()<quietUntil;
+     const fraction=moving?(mobile?.30:.40):1;
+     for(const b of bundles.values()){
+       if(!b.activeCount)continue;
+       const count=Math.max(1,Math.floor(b.activeCount*fraction));
+       if(b.crowns)b.crowns.count=count;
+       if(b.wood)b.wood.count=count;
+     }
      projection.fromArray(matrix).multiply(originMatrix);
      camera.projectionMatrix.copy(projection);
      camera.projectionMatrixInverse.copy(projection).invert();
@@ -693,13 +777,15 @@ function createVegetationModels(map,visible){
      bundles.clear();
      for(const r of [crownMaterial,trunkMaterial,renderer])r?.dispose();
      renderer=scene=camera=crownMaterial=trunkMaterial=null;
-     points=[];origin=null;dirty=true;
+     if(workFrame)cancelAnimationFrame(workFrame);
+     clearTimeout(settleTimer);workFrame=0;work=null;
+     points=[];origin=null;
    }
  };
- return {layer,setPoints(list){points=list;dirty=true;map.triggerRepaint();},
+ return {layer,setPoints(list){points=list;invalidate();},
    setOpacity(value){opacity=value;updateOpacity();map.triggerRepaint();},
-   setNaturalColors(value){if(naturalColors!==value){naturalColors=value;dirty=true;map.triggerRepaint();}},
-   invalidate(){dirty=true;map.triggerRepaint();}};
+   setNaturalColors(value){if(naturalColors!==value){naturalColors=value;invalidate();}},
+   invalidate,markMoving};
 }
 function init(){
  const m=getMap(),panel=document.getElementById("panel");
@@ -715,7 +801,7 @@ function init(){
    const p=document.getElementById("panel");if(!p)return;
    if(p.querySelector("#veChmPanel"))return;
    ui=document.createElement("div");ui.id="veChmPanel";ui.className="psec";
-   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност със запазена гъстота</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
+   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност (адаптивен детайл)</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Детайлът и броят на моделите се адаптират към мащаба и устройството; растерът запазва данните. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
    const legend=ui.querySelector("#veChmLegend");
    for(let i=0;i<STOPS.length;i++){
      const [lo,col]=STOPS[i],hi=STOPS[i+1]?.[0],row=document.createElement("div"),sw=document.createElement("span");
@@ -767,10 +853,11 @@ function init(){
  function schedule(force){
    clearTimeout(timer);
    if(force){signature="";if(abort)abort.abort();}
-   timer=setTimeout(()=>updateVolume(),180);
+   timer=setTimeout(()=>updateVolume(),QUIET_MS);
  }
  async function updateVolume(){
    if(!enabled)return;
+   if(m.isMoving()){schedule(false);return;}
    if(!m.getSource(ID)){try{install();}catch(e){volumeNote=e.message;syncText();return;}}
    if(!detail||!in3d()||m.getZoom()<MIN_3D_ZOOM){
      clearVolume();
@@ -782,34 +869,49 @@ function init(){
      models.setOpacity(vegetationOpacity/100);
      models.setNaturalColors(naturalColors);
    }catch(e){volumeNote="3D CHM: "+e.message;syncText();return;}
-   const b=m.getBounds(),list=tilesFor([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()],m.getZoom());
+   let bounds;
+   if(m.getPitch()>=70&&m.transform?.getCameraLngLat){
+     const eye=m.transform.getCameraLngLat();
+     const distance=m.transform.cameraToCenterDistance/m.transform.worldSize/
+       ml.MercatorCoordinate.fromLngLat(eye).meterInMercatorCoordinateUnits();
+     bounds=localVegetationBounds([eye.lng,eye.lat],distance,m.getBearing());
+   }else{
+     const b=m.getBounds();bounds=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
+   }
+   const list=tilesFor(bounds,m.getZoom());
    if(!list.length){clearVolume();volumeNote="Извън областта или твърде широк 3D изглед.";syncText();return;}
    const key=JSON.stringify(list);
    if(key===signature)return;
    if(abort)abort.abort();const ctl=new AbortController();abort=ctl;signature=key;
    // Keep the previous models during the asynchronous LOD transition; swap atomically.
    volumeNote="Зареждане на 3D растителност…";syncText();
-   const points=[],groups=[];let errors=0;
+   const points=[],groups=[];let errors=0,sourceCount=0;
    // Bound concurrent COG reads and total geometry.
-   for(let i=0;i<list.length;i+=4){
-     const result=await Promise.allSettled(list.slice(i,i+4).map(([z,x,y])=>readPopulation(z,x,y,ctl.signal)));
+   for(let i=0;i<list.length;i+=2){
+     const result=await Promise.allSettled(list.slice(i,i+2).map(([z,x,y])=>readPopulation(z,x,y,ctl.signal)));
      if(ctl.signal.aborted||!enabled)return;
      for(let j=0;j<result.length;j++){
        const r=result[j];
        if(r.status==="fulfilled"){
-         // Clone cached samples before assigning type (avoid stale-view mutations).
-         const ps=r.value.map(p=>({...p,leafType:0}));points.push(...ps);
-         if(ps.length)groups.push({tile:list[i+j],points:ps});
+         sourceCount+=r.value.length;
+         if(r.value.length)groups.push({tile:list[i+j],points:r.value});
        }else errors++;
      }
    }
    if(ctl.signal.aborted||!enabled||!m.getLayer(VOLUME))return;
+   // Allocate samples proportionally to actual positive pixels, so sparse
+   // neighboring tiles do not reduce the native detail of an isolated grove.
+   const fraction=Math.min(1,DESKTOP_POINTS*2/Math.max(1,sourceCount));
+   for(const group of groups){
+     group.points=sampleEvenly(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
+     points.push(...group.points);
+   }
    if(!lastCount&&(points.length||errors<list.length)&&!points.length)models.setPoints(points);
    else if(!points.length&&errors<list.length)models.setPoints([]);
    const native=list[0][0]===NATIVE_ZOOM;
-   lastCount=points.length;
+   lastCount=sourceCount;
    const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивно ограничена 3D геометрия), "+(native?"1 на валиден изходен пиксел":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
+   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивна 3D геометрия), "+(native?"центроиди на изходни пиксели":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
    if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
    const heightNote=volumeNote;
    if(!points.length){syncText();return;}
@@ -824,14 +926,16 @@ function init(){
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
+ m.on("move",()=>{if(enabled)models?.markMoving();});
  m.on("moveend",()=>{if(enabled)schedule(false);});
  m.on("terrain",()=>{if(enabled){models?.invalidate();schedule(true);}});
  m.on("sourcedata",e=>{
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
-   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>{if(!m.isMoving())models?.invalidate();},600);
+   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>{if(!m.isMoving()&&enabled&&detail&&in3d())models?.invalidate();},1100);
  });
  m.on("style.load",()=>{signature="";if(enabled)apply();});
  m.on("load",()=>{if(enabled)apply();});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
+

@@ -11,6 +11,7 @@ const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/v
 <script src="/vendor/maplibre-gl-5.24.2.js"></script><script src="/vendor/three-0.160.1.min.js"></script><script>
 window.wxMode="3d";
 window.map=new maplibregl.Map({container:"map",center:[25.2,42.7],zoom:14.5,pitch:55,maxPitch:85,style:{version:8,sources:{dem:{type:"raster-dem",tiles:[location.origin+"/dem/{z}/{x}/{y}.png"],tileSize:256,encoding:"terrarium",maxzoom:13}},layers:[{id:"background",type:"background",paint:{"background-color":"#dae3d4"}}]}});
+map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
 window.wxSetMode=function(mode){window.wxMode=mode;map.setMaxPitch(mode==="2d"?0:85);map.setTerrain(mode==="3d"?{source:"dem",exaggeration:1}:null);};
 map.on("load",()=>{map.setTerrain({source:"dem",exaggeration:1});});
 window.mapErrors=[];
@@ -18,16 +19,21 @@ map.on("error",event=>mapErrors.push(event.error?.message||String(event.error||e
 window.GeoTIFF={fromUrl:async url=>({readRasters:async({width,height})=>{
  const samples=new Uint8Array(width*height);
  if(url.includes("dlt2018"))samples.fill(2);
- else samples[Math.floor(height/2)*width+Math.floor(width/2)]=20;
+ else for(let i=0;i<samples.length;i++)samples[i]=i%5===0?0:(i%7===0?3:20);
  return samples;
 }})};
-window.drawnOpacity=null;
+window.drawnOpacity=null;window.drawnTriangles=0;window.drawnCount=0;
 const Renderer=THREE.WebGLRenderer;
 THREE.WebGLRenderer=function(...args){
  const renderer=new Renderer(...args),render=renderer.render.bind(renderer);
  renderer.render=function(scene,camera){
    const mesh=scene.children.find(m=>m.isInstancedMesh&&m.count>0);
-   if(mesh)window.drawnOpacity=mesh.material.opacity;
+   if(mesh){
+     window.drawnOpacity=mesh.material.opacity;
+     const meshes=scene.children.filter(m=>m.isInstancedMesh);
+     window.drawnTriangles=meshes.reduce((sum,m)=>sum+m.count*m.geometry.index.count/3,0);
+     window.drawnCount=meshes.reduce((sum,m)=>sum+m.count,0);
+   }
    return render(scene,camera);
  };
  return renderer;
@@ -60,9 +66,28 @@ const server=http.createServer((req,res)=>{
   await page.mouse.move(800,350,{steps:10});
   await page.mouse.up({button:"right"});
   await page.waitForFunction(()=>map.getPitch()>90);
+  const pose=()=>page.evaluate(()=>({zoom:map.getZoom(),pitch:map.getPitch(),eye:map.transform.getCameraLngLat().toArray(),alt:map.transform.getCameraAltitude()}));
+  const before=await pose();
+  await page.mouse.wheel(0,-120);
+  await page.waitForFunction(z=>map.getZoom()>z+.1,before.zoom);
+  const closer=await pose();
+  assert.ok(Math.abs(closer.pitch-before.pitch)<.1);
+  assert.ok(Math.hypot(closer.eye[0]-before.eye[0],closer.eye[1]-before.eye[1])>1e-7);
+  await page.mouse.wheel(0,120);
+  await page.waitForFunction(z=>map.getZoom()<z-.1,closer.zoom);
+  const reverse=await pose();
+  assert.ok(Math.abs(reverse.zoom-before.zoom)<.01);
+  assert.ok(Math.abs(reverse.pitch-before.pitch)<.1);
+  await page.locator(".maplibregl-ctrl-zoom-in").click();
+  await page.waitForFunction(z=>map.getZoom()>z+.9,reverse.zoom);
+  const buttonZoom=await pose();
+  await page.locator(".maplibregl-ctrl-zoom-out").click();
+  await page.waitForFunction(z=>map.getZoom()<z-.9,buttonZoom.zoom);
+  assert.ok(Math.abs((await pose()).pitch-before.pitch)<.1);
+  console.log("PASS wheel and +/- zoom change the true camera eye above the horizon");
   await page.evaluate(()=>window.wxSetMode("2d"));
   await page.evaluate(()=>window.wxSetMode("3d"));
-  await page.evaluate(()=>map.setPitch(60));
+  await page.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:60}));
   await page.locator("#veChmToggle").check();
   await page.waitForFunction(()=>map.getLayer("ve-chm-raster")&&map.getLayer("ve-chm-3d"),undefined,{timeout:30000});
   await slide("veChmOpacity",0);
@@ -71,6 +96,21 @@ const server=http.createServer((req,res)=>{
   await slide("veChmVegetationOpacity",45);
   await page.waitForFunction(()=>window.drawnOpacity===.45,undefined,{timeout:30000});
   assert.equal(await page.evaluate(()=>map.getLayoutProperty("ve-chm-raster","visibility")),"none");
+  assert.ok(await page.evaluate(()=>window.drawnCount>0&&window.drawnTriangles<=240000));
+  // Repeat navigation with a dense synthetic canopy still enabled. The GPU
+  // budget remains bounded and the camera accepts both directions of zoom.
+  await page.mouse.move(800,550);
+  await page.mouse.down({button:"right"});
+  await page.mouse.move(800,450,{steps:10});
+  await page.mouse.up({button:"right"});
+  await page.waitForFunction(()=>map.getPitch()>90);
+  const denseStart=await pose();
+  await page.mouse.wheel(0,-120);
+  await page.waitForFunction(z=>map.getZoom()>z+.1,denseStart.zoom);
+  await page.mouse.wheel(0,120);
+  await page.waitForFunction(z=>Math.abs(map.getZoom()-z)<.05,denseStart.zoom);
+  assert.ok(await page.evaluate(()=>window.drawnTriangles<=240000));
+  console.log("PASS dense 3D vegetation remains bounded during horizon zoom");
   await slide("veChmOpacity",40);
   await page.waitForFunction(()=>map.getPaintProperty("ve-chm-raster","raster-opacity")===.4&&map.getLayoutProperty("ve-chm-raster","visibility")==="visible");
   assert.equal(await page.locator("#veChmVegetationOpacity").inputValue(),"45");
@@ -81,3 +121,4 @@ const server=http.createServer((req,res)=>{
   console.log("PASS safe return to map/2D and no browser exceptions");
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exit(1);});
+

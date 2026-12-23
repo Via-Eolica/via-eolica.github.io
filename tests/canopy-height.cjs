@@ -160,3 +160,21 @@ for(let i=0;i<widths.length;i++){
 const dense=chm.modelDimensions(20,40,1,chm.vegetationAppearance({...p,spacing:40}));
 assert.equal(dense.crownWidth,40*1.08);
 console.log("CHM native centroids, sparse canopy gaps, adaptive fine-crown LOD, height, DLT and bounded meshes OK");
+
+
+// Near-horizon views use a bounded local eye footprint rather than the
+// virtually infinite ground intersection. Keep real centers and finite bounds.
+for(const bearing of [0,90,180,270]){
+ const bounds=chm.localVegetationBounds([25,42.7],1e8,bearing);
+ assert.ok(bounds.every(Number.isFinite));
+ assert.ok(bounds[2]-bounds[0]<.15&&bounds[3]-bounds[1]<.12);
+ assert.ok(bounds[0]<25&&bounds[2]>25&&bounds[1]<42.7&&bounds[3]>42.7);
+ assert.ok(chm.tilesFor(bounds,15).length<=12);
+}
+assert.deepEqual(chm.tilesFor([NaN,42,25,43],14),[]);
+const population=Array.from({length:25000},(_,i)=>i);
+const selected=chm.sampleEvenly(population,2000);
+assert.equal(selected.length,2000);assert.equal(new Set(selected).size,2000);
+assert.ok(selected[0]<20&&selected.at(-1)>24980);
+assert.deepEqual(chm.sampleEvenly([1,2],20),[1,2]);
+console.log("PASS bounded horizon tile footprint and representative sample budget");
