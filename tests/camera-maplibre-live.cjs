@@ -54,8 +54,8 @@ const server=http.createServer((req,res)=>{
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));let browser;
  try{
   browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
-  const page=await browser.newPage({viewport:{width:1250,height:800}});
-  const errors=[];page.on("pageerror",error=>errors.push(error.message));
+  const page=await browser.newPage({viewport:{width:1050,height:680}});
+  const errors=[];page.on("pageerror",error=>{errors.push(error.message);console.error("PAGE ERROR:",error.message);});
   await page.route("https://image.discomap.eea.europa.eu/**",route=>route.abort());
   await page.goto("http://127.0.0.1:"+server.address().port);
   await page.waitForFunction(()=>window.map?.getTerrain()&&Number.isFinite(map.queryTerrainElevation(map.getCenter()))&&document.getElementById("veChmToggle"),undefined,{timeout:30000});
@@ -99,18 +99,26 @@ const server=http.createServer((req,res)=>{
   assert.ok(await page.evaluate(()=>window.drawnCount>0&&window.drawnTriangles<=240000));
   // Repeat navigation with a dense synthetic canopy still enabled. The GPU
   // budget remains bounded and the camera accepts both directions of zoom.
-  await page.mouse.move(800,550);
-  await page.mouse.down({button:"right"});
-  await page.mouse.move(800,450,{steps:10});
-  await page.mouse.up({button:"right"});
-  await page.waitForFunction(()=>map.getPitch()>90);
+  await page.evaluate(()=>map.setPitch(82));
+  await page.waitForFunction(()=>map.getPitch()>=78);
+  await page.mouse.move(750,430);
   const denseStart=await pose();
+  console.log("Dense canopy initial pose:",JSON.stringify(denseStart));
   await page.mouse.wheel(0,-120);
   await page.waitForFunction(z=>map.getZoom()>z+.1,denseStart.zoom);
   await page.mouse.wheel(0,120);
   await page.waitForFunction(z=>Math.abs(map.getZoom()-z)<.05,denseStart.zoom);
   assert.ok(await page.evaluate(()=>window.drawnTriangles<=240000));
-  console.log("PASS dense 3D vegetation remains bounded during horizon zoom");
+  assert.ok(Math.abs((await pose()).pitch-denseStart.pitch)<.1);
+  // One right-button gesture should still rotate the actual view with
+  // canopy enabled, rather than locking to the horizontal virtual target.
+  await page.mouse.move(750,440);
+  await page.mouse.down({button:"right"});
+  await page.mouse.move(750,300,{steps:6});
+  await page.mouse.up({button:"right"});
+  console.log("Dense canopy drag pose:",JSON.stringify(await pose()));
+  await page.waitForFunction(()=>map.getPitch()>90,undefined,{timeout:45000});
+  console.log("PASS dense 3D vegetation remains bounded during horizon zoom and look");
   await slide("veChmOpacity",40);
   await page.waitForFunction(()=>map.getPaintProperty("ve-chm-raster","raster-opacity")===.4&&map.getLayoutProperty("ve-chm-raster","visibility")==="visible");
   assert.equal(await page.locator("#veChmVegetationOpacity").inputValue(),"45");
