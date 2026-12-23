@@ -30,3 +30,7 @@ assert.ok(outSky.eye.every((v,i)=>Math.abs(v-sky.eye[i])<1e-12));
 const source=require("fs").readFileSync(require.resolve("../camera-look.js"),"utf8");
 assert.ok(!/addEventListener\(|stopImmediatePropagation\(|preventDefault\(|\.disable\(|\.zoomTo\s*=/.test(source),"must not intercept DOM/native gesture inputs");
 console.log("PASS native gestures retained and continuous sky transitions");
+const anchored=c.movePose(sky,{zoomDelta:.6,zoomAnchor:{x:120,y:-80}},{min:0,max:24});
+const unanchored=c.movePose(anchored,{zoomDelta:-.6,zoomAnchor:{x:120,y:-80}},{min:0,max:24});
+assert.ok(unanchored.eye.every((v,i)=>Math.abs(v-sky.eye[i])<1e-12),"cursor anchored zoom reverses even in sky");
+console.log("PASS cursor/pinch anchored local-plane zoom above the horizon");

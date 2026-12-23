@@ -33,6 +33,14 @@ function movePose(p,d,limits){
  const pan=d.panDelta||{x:0,y:0};
  const eye=panEye(p.eye,pan.x,pan.y,p.pixel,p.bearing,p.pitch);
  const motion=dolly(eye,p.distance,zoom-p.zoom,pitch,bearing);
+ // Keep the zoom point under the cursor/pinch midpoint on a local plane
+ // perpendicular to the view, including when that point is in the sky.
+ const anchor=d.zoomAnchor;
+ if(anchor&&zoom!==p.zoom){
+   const b=rad(bearing),a=rad(pitch),ratio=(1-motion.distance/p.distance)*p.pixel;
+   const right=[Math.cos(b),Math.sin(b),0],up=[Math.cos(a)*Math.sin(b),-Math.cos(a)*Math.cos(b),Math.sin(a)];
+   motion.eye=motion.eye.map((v,i)=>v+ratio*(anchor.x*right[i]-anchor.y*up[i]));
+ }
  return {eye:motion.eye,distance:motion.distance,zoom,pitch,bearing,pixel:p.pixel*motion.distance/p.distance};
 }
 if(typeof module==="object"&&module.exports){
@@ -137,7 +145,10 @@ h._updateMapTransform=function(delta,events,deactivated){
  }
  map._stop(true);
  enterFree();
- const p=movePose(readPose(),delta,limits());
+ const anchor=delta.pinchAround??delta.around,cp=map.transform.centerPoint;
+ const zoomAnchor=anchor&&Number.isFinite(anchor.x)&&Number.isFinite(anchor.y)?
+   {x:anchor.x-cp.x,y:anchor.y-cp.y}:null;
+ const p=movePose(readPose(),{...delta,zoomAnchor},limits());
  const tr=map._getTransformForUpdate();
  writePose(tr,p);
  map._applyUpdatedTransform(tr);

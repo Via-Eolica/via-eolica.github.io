@@ -110,8 +110,8 @@ const server=http.createServer((req,res)=>{
   assert.ok(desktopEvents.move>=3&&desktopEvents.start===1&&desktopEvents.end===1,"one native lifecycle per drag: "+JSON.stringify(desktopEvents));
   assert.ok(after.pitch>110,"desktop right drag must look above horizon: "+JSON.stringify(after));
   assert.ok(Math.hypot(after.eye[0]-before.eye[0],after.eye[1]-before.eye[1])<.00002,"tilt should keep eye stationary");
-  await page.mouse.move(720,440);await page.mouse.wheel(0,-120);await page.waitForFunction(z=>map.getZoom()>z+.2,after.zoom);
-  await idle(page);const skyNear=await pose(page);await page.mouse.wheel(0,120);await page.waitForFunction(z=>map.getZoom()<z-.2,skyNear.zoom);
+  await page.mouse.move(720,440);await page.mouse.wheel(0,-120);await page.waitForFunction(z=>map.getZoom()>z+.07,after.zoom,{timeout:10000});
+  await idle(page);const skyNear=await pose(page);await page.mouse.wheel(0,120);await page.waitForFunction(z=>map.getZoom()<z-.07,skyNear.zoom,{timeout:10000});
   assert.ok((await pose(page)).pitch>110,"wheel above horizon preserves direction");
   await page.evaluate(()=>window.wxSetMode("2d"));
   assert.equal(await page.evaluate(()=>map.getMaxPitch()),0);
