@@ -128,5 +128,40 @@ function install(){
  // Keyboard controls also support skyward pitch if the control is focused.
  sync();
 }
-// Use native map pitch gestures only; no separate camera widget.
+// Direct right-button drag, without a separate camera widget.
+const canvas=map.getCanvas();
+let drag=null;
+canvas.addEventListener("pointerdown",e=>{
+ if(!threeD()||e.button!==2)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ drag={y:e.clientY,x:e.clientX,pitch:map.getPitch(),bearing:map.getBearing()};
+ map.stop();map.dragRotate.disable();canvas.setPointerCapture(e.pointerId);
+},true);
+canvas.addEventListener("pointermove",e=>{
+ if(!drag)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ map.setBearing(drag.bearing+(e.clientX-drag.x)*.35);
+ setLook(drag.pitch+(drag.y-e.clientY)*.35);
+},true);
+function endDrag(e){if(!drag)return;drag=null;map.dragRotate.enable();if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);}
+canvas.addEventListener("pointerup",endDrag,true);
+canvas.addEventListener("pointercancel",endDrag,true);
+canvas.addEventListener("contextmenu",e=>{if(threeD())e.preventDefault();});
+canvas.addEventListener("wheel",e=>{
+ if(!eye||!threeD())return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const delta=Math.max(-1,Math.min(1,-e.deltaY*.002));
+ const d=direction(map.getPitch(),map.getBearing());
+ const step=eye.distance*(1-Math.pow(2,-delta));
+ const next=eye.position.map((v,i)=>v+d[i]*step);
+ const coord=new ML.MercatorCoordinate(...next);
+ const ground=map.queryTerrainElevation(coord.toLngLat());
+ if(Number.isFinite(ground)&&coord.toAltitude()<ground+5)return;
+ eye.position=next;setLook(map.getPitch());
+},{capture:true,passive:false});
+const oldMode=window.wxSetMode;
+if(typeof oldMode==="function")window.wxSetMode=function(mode){
+ if(mode==="2d"&&groundView)leaveSky(0);
+ return oldMode.apply(this,arguments);
+};
 })();
