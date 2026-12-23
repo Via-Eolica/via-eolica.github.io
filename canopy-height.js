@@ -7,6 +7,7 @@ const R=20037508.342789244, WORLD=2*R, LIMIT=[22.2,41.0,28.8,44.4];
 const DLT_ROOT="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLandPublic/HRL_DominanteLeafType_2018/ImageServer";
 const DLT_LINK="https://www.eea.europa.eu/en/datahub/datahubitem-view/7e5a685c-7890-47da-910b-2942f06a287a";
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0 · <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus CLMS / EEA DLT 2018 (10 m)</a>';
+const TRIANGLE_BUDGET=650000;
 const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=12, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
@@ -176,7 +177,7 @@ function groveKind(p,seed){
  const type=p.leafType===2?"conifer":p.height<5?"shrub":"broad";
  const target=type==="shrub"?2.4:type==="conifer"?Math.max(2.7,Math.min(5.5,p.height*.27)):Math.max(3,Math.min(7,p.height*.36));
  const count=footprint/target;
- const n=count<=2.4?2:count<=3.7?3:5;
+ const n=count<=2.4?2:3;
  return "grove-"+type+"-"+n+"-"+(seed%2);
 }
 function hash32(v){
@@ -600,7 +601,9 @@ function createVegetationModels(map,visible){
    for(const b of bundles.values()){if(b.crowns)b.crowns.count=0;if(b.wood)b.wood.count=0;}
    if(!scene||!points.length)return;
    const groups=new Map();
-   for(const p of points){
+   const stride=Math.max(1,Math.ceil(points.length/6000));
+   for(let index=0;index<points.length;index+=stride){
+     const p=points[index];
      const a=vegetationAppearance(p);
      if(!groups.has(a.kind))groups.set(a.kind,[]);
      groups.get(a.kind).push({p,a});
@@ -623,9 +626,15 @@ function createVegetationModels(map,visible){
      const e=matrix.elements;
      e[2]+=gx*e[0]+gy*e[1];e[6]+=gx*e[4]+gy*e[5];
    }
+   let remaining=TRIANGLE_BUDGET;
    for(const [kind,group] of groups){
      const b=bundle(kind,group.length);let count=0;
-     for(const {p,a} of group){
+     const triangles=(b.crownGeometry.index.count+(b.woodGeometry?.index.count||0))/3;
+     const allowance=Math.min(group.length,Math.floor(remaining/Math.max(1,triangles)));
+     if(!allowance)continue;
+     const step=group.length/allowance;
+     for(let i=0;i<allowance;i++){
+       const {p,a}=group[Math.floor(i*step)];
        const anchor=ml.MercatorCoordinate.fromLngLat(p.coordinates,0);
        const scale=anchor.meterInMercatorCoordinateUnits();
        const el=groundAt(anchor.x,anchor.y,p.coordinates);
@@ -653,6 +662,7 @@ function createVegetationModels(map,visible){
        }
        count++;
      }
+     remaining-=count*triangles;
      updateMesh(b.crowns,count);updateMesh(b.wood,count);
    }
  }
@@ -799,7 +809,7 @@ function init(){
    const native=list[0][0]===NATIVE_ZOOM;
    lastCount=points.length;
    const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" символа, "+(native?"1 на валиден изходен пиксел":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
+   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивно ограничена 3D геометрия), "+(native?"1 на валиден изходен пиксел":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
    if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
    const heightNote=volumeNote;
    if(!points.length){syncText();return;}
@@ -814,7 +824,7 @@ function init(){
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
- m.on("moveend",()=>{if(enabled){models?.invalidate();schedule(false);}});
+ m.on("moveend",()=>{if(enabled)schedule(false);});
  m.on("terrain",()=>{if(enabled){models?.invalidate();schedule(true);}});
  m.on("sourcedata",e=>{
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
