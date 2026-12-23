@@ -18,6 +18,29 @@ function spreadOrder(list){
  while(gcd(step,n)!==1)step--;
  return Array.from({length:n},(_,i)=>list[i*step%n]);
 }
+// Coarsen occupied spatial cells instead of dropping isolated samples.
+function spatialLOD(list,limit){
+ if(list.length<=limit)return list;
+ let size=Math.max(1,list[0].spacing||1);
+ let cells;
+ do{
+   size*=1.5;cells=new Map();
+   for(const p of list){
+     const [x,y]=xy(...p.coordinates,0);
+     const scale=Math.cos(p.coordinates[1]*Math.PI/180);
+     const step=size/(WORLD*Math.max(.2,scale));
+     const key=Math.floor(x/step)+"/"+Math.floor(y/step);
+     let c=cells.get(key);
+     if(!c){c={x:0,y:0,n:0,area:0,height:0,conifer:0,classified:0};cells.set(key,c);}
+     const area=p.spacing*p.spacing*(p.coverage??1);
+     c.x+=p.coordinates[0]*area;c.y+=p.coordinates[1]*area;c.area+=area;c.n++;
+     c.height=Math.max(c.height,p.height);
+     if(p.leafType)c.classified+=area;
+     if(p.leafType===2)c.conifer+=area;
+   }
+ }while(cells.size>limit&&size<20000);
+ return [...cells.values()].filter(c=>c.area>0).map(c=>({coordinates:[c.x/c.area,c.y/c.area],height:c.height,spacing:size,coverage:Math.min(1,c.area/(size*size)),native:false,leafType:c.classified?(c.conifer>c.classified/2?2:1):0}));
+}
 function sampleEvenly(list,limit){
  if(list.length<=limit)return list;
  if(limit<=0)return [];
@@ -27,7 +50,7 @@ function sampleEvenly(list,limit){
 // intersection. Render only a local neighborhood of the actual camera.
 function localVegetationBounds(camera,distance,bearing){
  const angle=bearing*Math.PI/180;
- const radius=Math.min(5000,Math.max(20,distance*2.6));
+ const radius=Math.min(12000,Math.max(120,distance*9));
  const [lng,phi]=camera,scale=Math.max(.2,Math.cos(phi*Math.PI/180));
  const [cx,cy]=xy(lng,phi,0);
  const d=radius/(WORLD*scale);
@@ -318,7 +341,7 @@ function addGroveCrown(data,c,economical=false){
     [[.06,.92],[small?.73:.87,.73],[1,0]];
  // Four vertices per ring suffice for the distant conifer whorls; use
  // five for the nearer outlines and uneven, broadleaf crown tops.
- const segments=economical?4:conifer&&n===5?4:5;
+ const segments=economical?(n===5?4:6):conifer&&n===5?4:7;
  const phase=hash32(seed+91)/4294967296*2*Math.PI;
  let previous=null;
  for(let ring=0;ring<levels.length;ring++){
@@ -640,7 +663,7 @@ function createVegetationModels(map,visible){
  function* prepare(list){
    if(!scene||!list.length)return null;
    const groups=new Map();
-   for(const p of sampleEvenly(list,pointBudget)){
+   for(const p of spatialLOD(list,Math.min(pointBudget,Math.floor(triangleBudget/350)))){
      const a=vegetationAppearance(p);
      if(!groups.has(a.kind))groups.set(a.kind,[]);
      groups.get(a.kind).push({p,a});
@@ -903,7 +926,7 @@ function init(){
    // neighboring tiles do not reduce the native detail of an isolated grove.
    const fraction=Math.min(1,DESKTOP_POINTS*2/Math.max(1,sourceCount));
    for(const group of groups){
-     group.points=sampleEvenly(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
+     group.points=spatialLOD(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
      points.push(...group.points);
    }
    if(!lastCount&&(points.length||errors<list.length)&&!points.length)models.setPoints(points);
