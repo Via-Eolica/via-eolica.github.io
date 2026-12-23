@@ -23,14 +23,45 @@ function shadowProjection(sun,gx=0,gy=0){
  if(z<=0||d<.035)return null;
  return [1+x*gx/d,x*gy/d,-x/d,y*gx/d,1+y*gy/d,-y/d,z*gx/d,z*gy/d,1-z/d];
 }
-function theme(){
- try{return typeof ST!=="undefined"?ST.get("theme","system"):"system";}catch(e){return "system";}
+let override="auto";
+try{override=localStorage.getItem("veSceneOverride")||"auto";}catch{}
+if(!["auto","day","night"].includes(override))override="auto";
+function state(map,date=new Date(),mode=override){
+ const c=map.getCenter();let sun=sunPosition(date,c.lng,c.lat),effective=date;
+ // Forced daytime during real night uses local solar noon of the same date.
+ if(mode==="day"&&sun.elevation<=0){
+   effective=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())+(12-c.lng/15)*3600000);
+   sun=sunPosition(effective,c.lng,c.lat);
+ }
+ return {sun,night:mode==="night"||(mode==="auto"&&sun.elevation<-.833),mode,minute:Math.floor(effective.getTime()/60000)};
 }
-function state(map,date=new Date()){
- const c=map.getCenter(),sun=sunPosition(date,c.lng,c.lat),mode=theme();
- return {sun,night:mode==="dark"||(mode!=="light"&&sun.elevation<-.833),mode,minute:Math.floor(date.getTime()/60000)};
+function correctSurfaceMaterial(T,mat){
+ // The map's combined projection reverses screen winding. Authored world
+ // normals on closed meshes must not be reversed again by DoubleSide.
+ mat.onBeforeCompile=shader=>{
+   const chunk=T.ShaderChunk.normal_fragment_begin.replace(/float faceDirection = gl_FrontFacing \? 1\.0 : - 1\.0;/,"float faceDirection = 1.0;");
+   shader.fragmentShader=shader.fragmentShader.replace("#include <normal_fragment_begin>",chunk);
+ };
+ mat.customProgramCacheKey=()=>"ve-authored-world-normals-v1";
+ return mat;
 }
-const api={sunPosition,shadowProjection,state};
+function mount(){
+ const anchor=document.getElementById("thmseg");if(!anchor){setTimeout(mount,250);return;}
+ if(document.getElementById("veSceneOverride"))return;
+ const seg=document.createElement("div");seg.id="veSceneOverride";seg.className="thmseg";
+ seg.style.cssText="display:flex;width:max-content;max-width:100%;margin-top:5px;align-self:flex-end";
+ seg.setAttribute("role","group");seg.setAttribute("aria-label","Осветление на 3D сцената");
+ seg.innerHTML='<button type="button" data-scene="day">☀ Ден</button><button type="button" data-scene="night">☾ Нощ</button>';
+ anchor.after(seg);
+ function paint(){for(const b of seg.children){const on=b.dataset.scene===override;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on));b.title=on?"Повторно натискане връща реалния час":"Ръчен режим на 3D сцената, независимо от реалния час";}}
+ for(const b of seg.children)b.addEventListener("click",()=>{
+   override=override===b.dataset.scene?"auto":b.dataset.scene;
+   try{localStorage.setItem("veSceneOverride",override);}catch{}
+   paint();root.dispatchEvent(new CustomEvent("veSceneModeChanged"));root.map?.triggerRepaint();
+ });
+ paint();
+}
+const api={sunPosition,shadowProjection,state,correctSurfaceMaterial};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;
-else root.veSolarScene=api;
+else{root.veSolarScene=api;if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount);else mount();}
 })(typeof window!=="undefined"?window:globalThis);

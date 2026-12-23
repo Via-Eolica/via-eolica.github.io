@@ -248,6 +248,7 @@ function syncSky(){
   flatBackground();
   dome?.draw();
 }
+window.addEventListener("veSceneModeChanged",()=>{syncSky();map.triggerRepaint();});
 map.on("terrain",syncSky);
 map.on("style.load",syncSky);
 map.once("load",syncSky);

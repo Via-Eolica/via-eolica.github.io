@@ -124,106 +124,11 @@ ml.addProtocol("vechm",async(req,controller)=>{
  }catch(e){if(!controller.signal.aborted){failedCount++;refreshUI();}throw e;}
 });
 function getMap(){try{return typeof map!=="undefined"&&map?.getStyle?map:window.map;}catch(_){return window.map;}}
-// Three.js instancing keeps the per-pixel models inexpensive: one crown batch and one trunk batch.
-function createVegetationModels(map,visible){
- const T=window.THREE;
- if(!T)throw Error("Three.js не е зареден.");
- let points=[],dirty=true,opacity=1,scene,camera,renderer,crownGeometry,trunkGeometry,
-     crownMaterial,trunkMaterial,crowns,trunks,capacity=0,origin;
- const transform=new T.Matrix4(),projection=new T.Matrix4(),originMatrix=new T.Matrix4();
- const tint=new T.Color();
- function releaseMeshes(){
-   for(const mesh of [crowns,trunks])if(mesh){scene?.remove(mesh);mesh.dispose();}
-   crowns=trunks=null;capacity=0;
- }
- function makeMeshes(n){
-   if(capacity>=n)return;
-   releaseMeshes();
-   capacity=Math.max(1024,Math.ceil(n/1024)*1024);
-   crowns=new T.InstancedMesh(crownGeometry,crownMaterial,capacity);
-   trunks=new T.InstancedMesh(trunkGeometry,trunkMaterial,capacity);
-   for(const mesh of [crowns,trunks]){
-     mesh.count=0;mesh.frustumCulled=false;
-     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(mesh);
-   }
- }
- function updateOpacity(){
-   for(const mat of [crownMaterial,trunkMaterial]){
-     if(!mat)continue;
-     const transparent=opacity<.999;
-     if(mat.transparent!==transparent){mat.transparent=transparent;mat.needsUpdate=true;}
-     mat.opacity=opacity;
-   }
- }
- function rebuild(){
-   dirty=false;if(!scene||!points.length){
-     if(crowns)crowns.count=0;if(trunks)trunks.count=0;return;
-   }
-   makeMeshes(points.length);
-   origin=ml.MercatorCoordinate.fromLngLat(points[0].coordinates,0);
-   originMatrix.makeTranslation(origin.x,origin.y,0);
-   let treeCount=0,crownCount=0;
-   for(const p of points){
-     const anchor=ml.MercatorCoordinate.fromLngLat(p.coordinates,0);
-     const scale=anchor.meterInMercatorCoordinateUnits();
-     const el=map.queryTerrainElevation?.(p.coordinates);
-     // queryTerrainElevation includes map terrain exaggeration, but vegetation height remains 1:1.
-     const z=Number.isFinite(el)?el*scale:0;
-     const x=anchor.x-origin.x,y=anchor.y-origin.y;
-     const d=vegetationDimensions(p.height,p.spacing);
-     transform.makeScale(d.crownWidth*scale,d.crownWidth*scale,d.crownHeight*scale);
-     transform.setPosition(x,y,z+d.crownCenter*scale);
-     crowns.setMatrixAt(crownCount,transform);
-     tint.set(color(p.height));crowns.setColorAt(crownCount++,tint);
-     if(!d.shrub){
-       transform.makeScale(d.trunkWidth*scale,d.trunkWidth*scale,d.trunkHeight*scale);
-       transform.setPosition(x,y,z+d.trunkHeight*scale/2);
-       trunks.setMatrixAt(treeCount++,transform);
-     }
-   }
-   crowns.count=crownCount;trunks.count=treeCount;
-   crowns.instanceMatrix.needsUpdate=true;trunks.instanceMatrix.needsUpdate=true;
-   if(crowns.instanceColor)crowns.instanceColor.needsUpdate=true;
- }
- const layer={
-   id:VOLUME,type:"custom",renderingMode:"3d",
-   onAdd(m,gl){
-     // Both geometries are unit height, aligned to MapLibre's vertical Z axis.
-     crownGeometry=new T.SphereGeometry(.5,8,6);crownGeometry.rotateX(Math.PI/2);
-     trunkGeometry=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeometry.rotateX(Math.PI/2);
-     crownMaterial=new T.MeshLambertMaterial({color:0xffffff});
-     trunkMaterial=new T.MeshLambertMaterial({color:0x705038});
-     camera=new T.Camera();scene=new T.Scene();
-     scene.add(new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.4));
-     const light=new T.DirectionalLight(0xfff1d5,1.6);light.position.set(-1,-1,3);scene.add(light);
-     renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;
-     updateOpacity();dirty=true;
-   },
-   render(gl,matrix){
-     if(!renderer||!visible()||!points.length||opacity<=0)return;
-     if(dirty)rebuild();
-     if(!origin||!crowns?.count)return;
-     projection.fromArray(matrix).multiply(originMatrix);
-     camera.projectionMatrix.copy(projection);
-     camera.projectionMatrixInverse.copy(projection).invert();
-     renderer.resetState();renderer.render(scene,camera);
-   },
-   onRemove(){
-     releaseMeshes();
-     for(const r of [crownGeometry,trunkGeometry,crownMaterial,trunkMaterial,renderer])r?.dispose();
-     renderer=scene=camera=crownGeometry=trunkGeometry=crownMaterial=trunkMaterial=null;
-     points=[];origin=null;dirty=true;
-   }
- };
- return {layer,setPoints(list){points=list;dirty=true;map.triggerRepaint();},
-   setOpacity(value){opacity=value;updateOpacity();map.triggerRepaint();},
-   invalidate(){dirty=true;map.triggerRepaint();}};
-}
 function init(){
  const m=getMap(),panel=document.getElementById("panel");
  if(!m||!panel){setTimeout(init,250);return;}
  if(mounted)return;mounted=true;
- let enabled=false,opacity=75,detail=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null;
+ let enabled=false,opacity=75,vegOpacity=100,detail=true,rasterIn3d=false,timer=null,volumeNote="",ui,models=null,terrainTimer=null;
  function syncText(){
    if(!ui?.isConnected)return;
    ui.querySelector("#veChmStatus").textContent=!enabled?"Слоят е изключен.":(volumeNote||"CHM: "+(readCount?"растерни данни заредени.":"зареждане…"))+(failedCount?" Някои плочки не са достъпни ("+failedCount+").":"");
@@ -233,7 +138,7 @@ function init(){
    const p=document.getElementById("panel");if(!p)return;
    if(p.querySelector("#veChmPanel"))return;
    ui=document.createElement("div");ui.id="veChmPanel";ui.className="psec";
-   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Непрозрачност <input type="range" id="veChmOpacity" min="0" max="100" value="75" aria-label="Непрозрачност на CHM"></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D дървета и храсти при приближение</label><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Под 5 m: стилизиран храст; от 5 m: дърво.</small></div>';
+   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Непрозрачност на растера <input type="range" id="veChmOpacity" min="0" max="100" value="75" aria-label="Непрозрачност на CHM"></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност при приближение</label><label>Непрозрачност на 3D растителността <input type="range" id="veChmVegOpacity" min="0" max="100" value="100"></label><label><input id="veChmRaster3d" type="checkbox"> Показвай и растера в 3D</label><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D контури и височини от CHM. Детайлът се адаптира към мащаба; короните са приблизителни модели, не инвентаризация на растения. Под 5 m: храстова форма.</small></div>';
    const legend=ui.querySelector("#veChmLegend");
    for(let i=0;i<STOPS.length;i++){
      const [lo,col]=STOPS[i],hi=STOPS[i+1]?.[0],row=document.createElement("div"),sw=document.createElement("span");
@@ -246,81 +151,67 @@ function init(){
    cb.checked=enabled;op.value=opacity;three.checked=detail;
    cb.onchange=()=>{enabled=cb.checked;if(enabled){readCount=failedCount=0;}apply();};
    op.oninput=()=>{opacity=Number(op.value);paint();};
-   three.onchange=()=>{detail=three.checked;schedule(true);};
+   three.onchange=()=>{detail=three.checked;apply();};
+   const veg=ui.querySelector("#veChmVegOpacity"),raster=ui.querySelector("#veChmRaster3d");veg.value=vegOpacity;raster.checked=rasterIn3d;
+   veg.oninput=()=>{vegOpacity=Number(veg.value);models?.setOpacity(vegOpacity/100);apply();};raster.onchange=()=>{rasterIn3d=raster.checked;paint();};
    syncText();
  }
+ function in3d(){return typeof window.wxMode==="string"?window.wxMode==="3d":!!m.getTerrain?.()||m.getPitch()>15;}
+ function wants3d(){return enabled&&detail&&in3d()&&m.getZoom()>=13&&vegOpacity>0;}
  function paint(){
-   if(m.getLayer(FLAT))m.setPaintProperty(FLAT,"raster-opacity",opacity/100);
-   models?.setOpacity(opacity/100);
+   if(m.getLayer(FLAT)){
+     m.setPaintProperty(FLAT,"raster-opacity",opacity/100);
+     m.setLayoutProperty(FLAT,"visibility",enabled&&(!wants3d()||rasterIn3d)&&opacity>0?"visible":"none");
+   }
  }
  function beforeLabels(){return m.getStyle()?.layers?.find(l=>l.type==="symbol")?.id;}
  function install(){
    if(!m.getSource(ID))m.addSource(ID,{type:"raster",tiles:["vechm://{z}/{x}/{y}"],tileSize:256,minzoom:6,maxzoom:17,bounds:LIMIT,attribution:ATTR});
-   if(!m.getLayer(FLAT))m.addLayer({id:FLAT,type:"raster",source:ID,minzoom:6,paint:{"raster-opacity":opacity/100,"raster-resampling":"nearest","raster-fade-duration":0}},beforeLabels());
-
+   if(!m.getLayer(FLAT))m.addLayer({id:FLAT,type:"raster",source:ID,minzoom:6,layout:{visibility:"none"},paint:{"raster-opacity":opacity/100,"raster-resampling":"nearest","raster-fade-duration":0}},beforeLabels());
  }
- function clearVolume(){
-   if(abort){abort.abort();abort=null;}
-   signature="";lastCount=0;
-   models?.setPoints([]);
- }
- function in3d(){return typeof window.wxMode==="string"?window.wxMode==="3d":!!m.getTerrain?.()||m.getPitch()>15;}
  function apply(){
-   try{
-     if(enabled){install();m.setLayoutProperty(FLAT,"visibility","visible");schedule(true);}
-     else{clearVolume();if(m.getLayer(FLAT))m.setLayoutProperty(FLAT,"visibility","none");volumeNote="";syncText();}
-   }catch(e){volumeNote="CHM: "+e.message;syncText();}
+   try{if(enabled)install();paint();if(wants3d())schedule();else{clearTimeout(timer);models?.clear();volumeNote=enabled?"2D височини. За 3D включете релеф и приближете (zoom 13+).":"";syncText();}}catch(e){volumeNote="CHM: "+e.message;syncText();}
  }
- function schedule(force){
+ function schedule(){
    clearTimeout(timer);
-   if(force){signature="";if(abort)abort.abort();}
-   timer=setTimeout(()=>updateVolume(),180);
+   if(!wants3d()){apply();return;}
+   if(m.isMoving())return;
+   timer=setTimeout(updateVolume,220);
  }
- async function updateVolume(){
-   if(!enabled)return;
-   if(!m.getSource(ID)){try{install();}catch(e){volumeNote=e.message;syncText();return;}}
-   if(!detail||!in3d()||m.getZoom()<15.5){
-     clearVolume();
-     volumeNote="2D височини. За 3D включете релеф и приближете (zoom 15.5+).";syncText();return;
-   }
-   try{
-     if(!models)models=createVegetationModels(m,()=>enabled&&detail&&in3d()&&m.getZoom()>=15.5);
-     if(!m.getLayer(VOLUME))m.addLayer(models.layer);
-     models.setOpacity(opacity/100);
-   }catch(e){volumeNote="3D CHM: "+e.message;syncText();return;}
-   const b=m.getBounds(),list=tilesFor([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()],m.getZoom());
-   if(!list.length){clearVolume();volumeNote="Извън областта или твърде широк 3D изглед.";syncText();return;}
-   const key=JSON.stringify(list);
-   if(key===signature)return;
-   if(abort)abort.abort();const ctl=new AbortController();abort=ctl;signature=key;
-   // Do not display stale 3D models from a previous viewport.
-   models.setPoints([]);
-   volumeNote="Зареждане на 3D растителност…";syncText();
-   const points=[];let errors=0;
-   // Bound concurrent COG reads and total geometry.
-   for(let i=0;i<list.length;i+=4){
-     const result=await Promise.allSettled(list.slice(i,i+4).map(([z,x,y])=>readPopulation(z,x,y,ctl.signal)));
-     if(ctl.signal.aborted||!enabled)return;
-     for(const r of result){if(r.status==="fulfilled")points.push(...r.value);else errors++;}
-   }
-   if(ctl.signal.aborted||!enabled||!m.getLayer(VOLUME))return;
-   models.setPoints(points);
-   const native=list[0][0]===NATIVE_ZOOM;
-   lastCount=points.length;
-   const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" символа, "+(native?"1 на валиден изходен пиксел":"опростен изглед, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":"Няма положителни CHM стойности в този изглед.";
-   if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
+ function status(s){
+   if(!wants3d())return;
+   volumeNote=s.busy?"Зареждане на 3D растителност… "+s.completed+"/"+s.total:
+     (s.positive?"3D CHM: "+s.positive.toLocaleString("bg-BG")+" проби · адаптивен детайл"+(s.classified?" · DLT "+s.source:" · без потвърден тип листа"):"Няма заредени положителни CHM стойности в този изглед.")+(s.errors?" Недостъпни плочки: "+s.errors+".":"");
    syncText();
+ }
+ function updateVolume(){
+   if(!wants3d()||m.isMoving())return;
+   try{
+     if(!models)models=window.veCreateCanopyLandscape(m,wants3d,status);
+     if(!m.getLayer(VOLUME))m.addLayer(models.layer);
+     models.setOpacity(vegOpacity/100);
+     const z=m.getZoom(),b=m.getBounds(),c=m.getCenter(),canvas=m.getCanvas(),w=canvas.clientWidth,h=canvas.clientHeight;
+     let f=m.unproject([w*.5,h*.78]);if(!Number.isFinite(f.lng)||!Number.isFinite(f.lat))f=c;
+     const radius=Math.max(150,Math.min(11000,40075016*Math.cos(c.lat*Math.PI/180)/(512*2**z)*Math.max(w,h)*5));
+     const dy=radius/111320,dx=dy/Math.cos(c.lat*Math.PI/180);
+     const bounds=[Math.max(b.getWest(),c.lng-dx),Math.max(b.getSouth(),c.lat-dy),Math.min(b.getEast(),c.lng+dx),Math.min(b.getNorth(),c.lat+dy)];
+     f={lng:Math.min(c.lng+dx,Math.max(c.lng-dx,f.lng)),lat:Math.min(c.lat+dy,Math.max(c.lat-dy,f.lat))};
+     const mobile=matchMedia("(pointer:coarse)").matches||w<700;
+     const list=window.VECanopyCore.plan(bounds,z,[f.lng,f.lat],mobile?14:22,mobile?100000:190000);
+     if(!list.length){models.clear();volumeNote="Извън областта на CHM.";syncText();return;}
+     models.setPlan(list);
+   }catch(e){volumeNote="3D CHM: "+e.message;syncText();}
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
- m.on("moveend",()=>{if(enabled)schedule(false);});
- m.on("terrain",()=>{if(enabled){models?.invalidate();schedule(true);}});
+ m.on("movestart",()=>clearTimeout(timer));
+ m.on("moveend",()=>{if(enabled){paint();schedule();}});
+ m.on("terrain",()=>{if(enabled){apply();clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>models?.invalidateTerrain(),1200);}});
  m.on("sourcedata",e=>{
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
-   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>models?.invalidate(),250);
+   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>models?.invalidateTerrain(),1500);
  });
- m.on("style.load",()=>{signature="";if(enabled)apply();});
+ m.on("style.load",()=>{if(enabled)apply();});
  m.on("load",()=>{if(enabled)apply();});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();

@@ -450,7 +450,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    }
    rotor.instanceMatrix.needsUpdate=true;
    shadowParts[1].instanceMatrix.needsUpdate=true;
-   if(lights.visible)lights.material.uniforms.pulse.value=.58+.42*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),6);
+   if(lights.visible)lights.material.uniforms.pulse.value= .035+.965*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),7);
  }
  function animateVisibleRotors(){
    if(repaintTimer)return;
@@ -487,6 +487,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      scene.add(daylight);
      material=new three.MeshPhongMaterial({vertexColors:true,side:three.DoubleSide,
        specular:0x282828,shininess:24});
+     window.veSolarScene?.correctSurfaceMaterial(three,material);
      shadowMesh=makeContactShadow(three,locations.length);
      scene.add(shadowMesh);
      castMaterial=new three.MeshBasicMaterial({color:0x273125,opacity:.30,transparent:true,depthWrite:false,

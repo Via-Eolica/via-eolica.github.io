@@ -422,9 +422,9 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("window.wxWindCfg = {", "window.veWind120At = function(lon,lat){return window.wxWindSample(lon,lat,120);};\nwindow.wxWindCfg = {",1)
     subprocess.run(["node","tests/solar-scene.cjs"],check=True)
     shutil.copy2("solar-scene.js",dest/"solar-scene.js")
-    s=s.replace("</body>",'<script src="solar-scene.js?v=1" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="solar-scene.js?v=2" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=14" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=15" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
@@ -446,8 +446,15 @@ with tempfile.TemporaryDirectory() as tmp:
     # Meta/WRI CHMv2 is streamed from CORS-enabled COGs; no nationwide raster archive is needed.
     subprocess.run(["node","--check","canopy-height.js"],check=True)
     subprocess.run(["node","tests/canopy-height.cjs"],check=True)
+    subprocess.run(["node","tests/canopy-landscape.cjs"],check=True)
+    from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
+    stage_dlt_fallback(dest)
+    for name in ("canopy-landscape-core.js","canopy-landscape-worker.js","canopy-landscape-layer.js"):
+        subprocess.run(["node","--check",name],check=True)
+        shutil.copy2(name,dest/name)
+    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=1" defer></script>\n<script src="canopy-landscape-layer.js?v=1" defer></script>\n</body>',1)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=18-restored" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=19" defer></script>\n</body>',1)
     subprocess.run(["node","--check","canopy-loading.js"],check=True)
     shutil.copy2("canopy-loading.js",dest/"canopy-loading.js")
     s=s.replace("</body>",'<script src="canopy-loading.js?v=1" defer></script>\n</body>',1)
@@ -455,7 +462,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("sky-3d.js",dest/"sky-3d.js")
     (dest/"assets").mkdir(exist_ok=True)
     shutil.copy2("assets/sky-sunny.webp",dest/"assets/sky-sunny.webp")
-    s=s.replace("</body>",'<script src="sky-3d.js?v=11" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="sky-3d.js?v=12" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
