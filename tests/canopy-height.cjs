@@ -206,3 +206,8 @@ assert.ok(shrubs.d.crownWidth<5);
 const representatives=chm.representativeSamples(individual,300);
 assert.ok(representatives.length<=300&&representatives.length>0&&representatives.every(p=>individual.includes(p)));
 console.log("PASS individual compact plants rather than enlarged square cells");
+const frontTiles=chm.cameraTiles([28.45,43.4],16.4,0,800);
+assert.ok(frontTiles.length>0&&frontTiles.length<=12&&frontTiles.every(t=>t[0]===17));
+assert.ok(chm.cameraTiles([28.45,43.4],20,0,40).every(t=>t[0]===20));
+assert.deepEqual(chm.cameraTiles([0,0],16,0,400),[]);
+console.log("PASS local near-horizon high detail tile selection");

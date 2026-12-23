@@ -144,6 +144,30 @@ function tilesFor(bounds,zoom){
  }
  return [];
 }
+// Near-horizontal viewing can make getBounds span many kilometres. Do
+// not reduce the entire foreground to one very coarse LOD because of it.
+// Cover a bounded strip in front of the actual eye with finer tiles.
+function cameraTiles(eye,zoom,bearing,distance){
+ if(!eye.every(Number.isFinite)||!Number.isFinite(zoom)||!Number.isFinite(distance))return [];
+ const z=Math.min(NATIVE_ZOOM,Math.max(10,Math.floor(zoom)+1));
+ const scale=Math.max(.2,Math.cos(eye[1]*Math.PI/180));
+ const [cx,cy]=xy(...eye,z),tileM=WORLD*scale/2**z;
+ const rad=bearing*Math.PI/180,fx=Math.sin(rad),fy=-Math.cos(rad);
+ const length=Math.max(1.5,Math.min(5,distance/tileM*1.6));
+ const pad=2,found=[];
+ for(let y=Math.floor(cy+Math.min(0,fy*length)-pad);y<=Math.floor(cy+Math.max(0,fy*length)+pad);y++)
+ for(let x=Math.floor(cx+Math.min(0,fx*length)-pad);x<=Math.floor(cx+Math.max(0,fx*length)+pad);x++){
+   if(x<0||y<0||x>=2**z||y>=2**z)continue;
+   const [w,s,e,n]=tileBounds(z,x,y);
+   if(lon(e)<LIMIT[0]||lon(w)>LIMIT[2]||lat(n)<LIMIT[1]||lat(s)>LIMIT[3])continue;
+   const dx=x+.5-cx,dy=y+.5-cy,along=dx*fx+dy*fy;
+   const t=Math.max(0,Math.min(length,along));
+   const cross=Math.hypot(dx-t*fx,dy-t*fy);
+   // Front-of-eye detail first, with a tighter penalty for off-axis tiles.
+   found.push({tile:[z,x,y],score:cross*1.6+Math.hypot(dx,dy)*.6+Math.max(0,-along)*.8});
+ }
+ return found.sort((a,b)=>a.score-b.score).slice(0,MAX_TILES).map(p=>p.tile);
+}
 // Use a single plant symbol per positive sample. Width is illustrative, height is measured.
 function sample(h,x,y,spacing,native){
  const lng=lon(x),phi=lat(y);
@@ -530,7 +554,7 @@ function fastWoodMeshData(kind){
  return data;
 }
 if(typeof module==="object"&&module.exports){
- module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells,sampleEvenly,localVegetationBounds,spatialLOD,fastKind,fastCrownMeshData,fastWoodMeshData,MOBILE_TRIANGLES,DESKTOP_TRIANGLES,MOBILE_POINTS,DESKTOP_POINTS,representativeSamples,individualModel};return;
+ module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells,sampleEvenly,localVegetationBounds,spatialLOD,fastKind,fastCrownMeshData,fastWoodMeshData,MOBILE_TRIANGLES,DESKTOP_TRIANGLES,MOBILE_POINTS,DESKTOP_POINTS,representativeSamples,individualModel,cameraTiles};return;
 }
 if(!window.maplibregl)return;
 const ml=window.maplibregl, cache=new Map(), populationCache=new Map(), leafCache=new Map();
@@ -576,8 +600,11 @@ async function read(z,x,y,size,signal){
 }
 async function readPopulationUncached(z,x,y,signal){
  if(z<NATIVE_ZOOM){
-   const factor=Math.min(mobile?2:4,2**(NATIVE_ZOOM-z));
-   return expandForestCells(aggregatePoints(await read(z,x,y,SIZE*factor,signal),z,x,y,SIZE,factor));
+   const factor=Math.min(mobile?(z>=16?3:2):4,2**(NATIVE_ZOOM-z));
+   const size=SIZE*factor;
+   // Preserve the actual positive resampling locations instead of placing
+   // one giant crown at a coarse cell centroid.
+   return samplePoints(await read(z,x,y,size,signal),z,x,y,size);
  }
  if(!window.GeoTIFF)throw Error("GeoTIFF.js не е зареден.");
  return limitedRead(signal,async()=>{
@@ -983,17 +1010,16 @@ function init(){
      models.setOpacity(vegetationOpacity/100);
      models.setNaturalColors(naturalColors);
    }catch(e){volumeNote="3D CHM: "+e.message;syncText();return;}
-   let bounds;
-   if(m.getPitch()>=70&&m.transform?.getCameraLngLat){
-     const eye=m.transform.getCameraLngLat();
+   const eye=m.transform?.getCameraLngLat?.()||m.getCenter();
+   let list;
+   if(m.getPitch()>=65){
      const distance=m.transform.cameraToCenterDistance/m.transform.worldSize/
        ml.MercatorCoordinate.fromLngLat(eye).meterInMercatorCoordinateUnits();
-     bounds=localVegetationBounds([eye.lng,eye.lat],distance,m.getBearing());
+     list=cameraTiles([eye.lng,eye.lat],m.getZoom(),m.getBearing(),distance);
    }else{
-     const b=m.getBounds();bounds=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
+     const b=m.getBounds();
+     list=tilesFor([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()],m.getZoom());
    }
-   const list=tilesFor(bounds,m.getZoom());
-   const eye=m.transform?.getCameraLngLat?.()||m.getCenter();
    // Load near the camera first, not an arbitrary top-left tile.
    list.sort((a,b)=>{
      const dist=([z,x,y])=>{const [u,v]=xy(eye.lng,eye.lat,z);return Math.hypot(u-x-.5,v-y-.5)/2**z;};
