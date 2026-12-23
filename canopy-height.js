@@ -7,39 +7,49 @@ const R=20037508.342789244, WORLD=2*R, LIMIT=[22.2,41.0,28.8,44.4];
 const DLT_ROOT="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLandPublic/HRL_DominanteLeafType_2018/ImageServer";
 const DLT_LINK="https://www.eea.europa.eu/en/datahub/datahubitem-view/7e5a685c-7890-47da-910b-2942f06a287a";
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0 · <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus CLMS / EEA DLT 2018 (10 m)</a>';
-// Bounded CPU/GPU work; reserve most of the frame for the map and terrain.
-const DESKTOP_TRIANGLES=900000, MOBILE_TRIANGLES=450000;
-const DESKTOP_POINTS=16000, MOBILE_POINTS=8000;
-const BUILD_SLICE_MS=5, QUIET_MS=240;
+// Keep the GPU workload small enough for a phone recording a 3D map.
+const DESKTOP_TRIANGLES=100000, MOBILE_TRIANGLES=40000;
+const DESKTOP_POINTS=2400, MOBILE_POINTS=1000;
+const BUILD_SLICE_MS=3, QUIET_MS=450;
+const mobile=typeof window!=="undefined"&&(matchMedia("(pointer:coarse)").matches||window.innerWidth<700);
+const pointBudget=mobile?MOBILE_POINTS:DESKTOP_POINTS;
+const triangleBudget=mobile?MOBILE_TRIANGLES:DESKTOP_TRIANGLES;
+// Coarsen occupied spatial cells instead of dropping isolated trees.
+// Fixed Mercator scale per view, bounded number of passes. The tallest
+// observed positive height in a coarse cell is retained, never amplified.
+function spatialLOD(list,limit){
+ if(list.length<=limit)return list;
+ if(limit<1)return [];
+ const scale=Math.max(.2,Math.cos(list[0].coordinates[1]*Math.PI/180));
+ const points=list.map(p=>{const [x,y]=xy(...p.coordinates,0);return {p,x:x*WORLD*scale,y:y*WORLD*scale};});
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const {x,y} of points){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+ const w=maxX-minX,h=maxY-minY;
+ let size=Math.max(list[0].spacing||1,Math.sqrt(w*h/limit),Math.max(w,h)/limit,1);
+ let cells;
+ do{
+   cells=new Map();
+   for(const {p,x,y} of points){
+     const key=Math.floor((x-minX)/size)+"/"+Math.floor((y-minY)/size);
+     let c=cells.get(key);
+     if(!c){c={x:0,y:0,area:0,height:0,conifer:0,classified:0};cells.set(key,c);}
+     const area=p.spacing*p.spacing*(p.coverage??1);
+     c.x+=p.coordinates[0]*area;c.y+=p.coordinates[1]*area;c.area+=area;
+     c.height=Math.max(c.height,p.height);
+     if(p.leafType)c.classified+=area;
+     if(p.leafType===2)c.conifer+=area;
+   }
+   if(cells.size<=limit)break;
+   size*=1.8;
+ }while(true);
+ return [...cells.values()].filter(c=>c.area>0).map(c=>({coordinates:[c.x/c.area,c.y/c.area],height:c.height,spacing:size,coverage:Math.min(1,c.area/(size*size)),native:false,leafType:c.classified?(c.conifer>c.classified/2?2:1):0}));
+}
 function spreadOrder(list){
  const n=list.length;if(n<2)return list;
  let step=Math.max(1,Math.floor(n*.618));
  const gcd=(a,b)=>b?gcd(b,a%b):a;
  while(gcd(step,n)!==1)step--;
  return Array.from({length:n},(_,i)=>list[i*step%n]);
-}
-// Coarsen occupied spatial cells instead of dropping isolated samples.
-function spatialLOD(list,limit){
- if(list.length<=limit)return list;
- let size=Math.max(1,list[0].spacing||1);
- let cells;
- do{
-   size*=1.5;cells=new Map();
-   for(const p of list){
-     const [x,y]=xy(...p.coordinates,0);
-     const scale=Math.cos(p.coordinates[1]*Math.PI/180);
-     const step=size/(WORLD*Math.max(.2,scale));
-     const key=Math.floor(x/step)+"/"+Math.floor(y/step);
-     let c=cells.get(key);
-     if(!c){c={x:0,y:0,n:0,area:0,height:0,conifer:0,classified:0};cells.set(key,c);}
-     const area=p.spacing*p.spacing*(p.coverage??1);
-     c.x+=p.coordinates[0]*area;c.y+=p.coordinates[1]*area;c.area+=area;c.n++;
-     c.height=Math.max(c.height,p.height);
-     if(p.leafType)c.classified+=area;
-     if(p.leafType===2)c.conifer+=area;
-   }
- }while(cells.size>limit&&size<20000);
- return [...cells.values()].filter(c=>c.area>0).map(c=>({coordinates:[c.x/c.area,c.y/c.area],height:c.height,spacing:size,coverage:Math.min(1,c.area/(size*size)),native:false,leafType:c.classified?(c.conifer>c.classified/2?2:1):0}));
 }
 function sampleEvenly(list,limit){
  if(list.length<=limit)return list;
@@ -50,7 +60,7 @@ function sampleEvenly(list,limit){
 // intersection. Render only a local neighborhood of the actual camera.
 function localVegetationBounds(camera,distance,bearing){
  const angle=bearing*Math.PI/180;
- const radius=Math.min(12000,Math.max(120,distance*9));
+ const radius=Math.min(5000,Math.max(35,distance*(mobile?3:4)));
  const [lng,phi]=camera,scale=Math.max(.2,Math.cos(phi*Math.PI/180));
  const [cx,cy]=xy(lng,phi,0);
  const d=radius/(WORLD*scale);
@@ -58,7 +68,7 @@ function localVegetationBounds(camera,distance,bearing){
  return [lon((cx+dx-d-.5)*WORLD),lat((.5-cy-dy-d)*WORLD),
          lon((cx+dx+d-.5)*WORLD),lat((.5-cy-dy+d)*WORLD)];
 }
-const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=32, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
+const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=mobile?20:28, MAX_TILES=mobile?8:12, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function tileBounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
@@ -456,35 +466,89 @@ function woodyMeshData(kind){
  }
  return data;
 }
+// Three-dimensional silhouettes with a handful of faces: no multilobed
+// crown surfaces, distant 25-tree geometry or separate branches. Use four
+// inexpensive 3D crowns for aggregate patches; keep the CHM footprint.
+function fastKind(kind){
+ if(isGrove(kind))return "grove-"+kind.split("-")[1]+"-2-0";
+ if(kind==="shrub-conifer")return kind;
+ if(kind==="spire"||kind==="conical")return "conical";
+ if(kind.startsWith("shrub"))return "shrub-round";
+ return kind==="upright"?"upright":"broad";
+}
+function fastCrownMeshData(kind){
+ const data=meshData();
+ const grove=isGrove(kind);
+ const type=grove?kind.split("-")[1]:(kind==="conical"||kind==="shrub-conifer")?"conifer":kind==="shrub-round"?"shrub":"broad";
+ const layout=grove?groveLayout(kind):[{x:0,y:0,rx:1,ry:1,base:0,top:1,seed:113}];
+ const conifer=type==="conifer",shrub=type==="shrub";
+ for(const c of layout){
+   // A narrow tapered conical top or a broad irregular crown, not a cube.
+   const levels=conifer?[[0,0],[.12,1],[.48,.65],[1,0]]:
+     shrub?[[0,0],[.20,1],[.59,.78],[1,0]]:
+     [[0,0],[.24,.93],[.60,1],[1,0]];
+   const span=c.top-c.base;
+   addSurface(data,levels.map(([z,r])=>[c.base+z*span,r]),c.x,c.y,c.rx,c.ry,grove?4:5,c.seed,.12);
+ }
+ return normalizeCrown(data);
+}
+function fastWoodMeshData(kind){
+ const data=meshData();
+ if(!isGrove(kind)&&!kind.startsWith("shrub"))addTube(data,[0,0,0],[.015,0,.68],.035,.018,4);
+ return data;
+}
 if(typeof module==="object"&&module.exports){
- module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells,sampleEvenly,localVegetationBounds};return;
+ module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells,sampleEvenly,localVegetationBounds,spatialLOD,fastKind,fastCrownMeshData,fastWoodMeshData,MOBILE_TRIANGLES,DESKTOP_TRIANGLES,MOBILE_POINTS,DESKTOP_POINTS};return;
 }
 if(!window.maplibregl)return;
 const ml=window.maplibregl, cache=new Map(), populationCache=new Map(), leafCache=new Map();
 let leafRetryAt=0,fallbackTiff=null,fallbackRetryAt=0;
 let readCount=0, failedCount=0, mounted=false, refreshUI=()=>{};
+let runningReads=0;const readQueue=[];
+function drainReads(){
+ while(runningReads<(mobile?1:2)&&readQueue.length){
+   const item=readQueue.shift();
+   item.signal?.removeEventListener("abort",item.cancel);
+   if(item.signal?.aborted){item.reject(new DOMException("Aborted","AbortError"));continue;}
+   runningReads++;
+   Promise.resolve().then(item.fn).then(item.resolve,item.reject).finally(()=>{runningReads--;drainReads();});
+ }
+}
+function limitedRead(signal,fn){
+ return new Promise((resolve,reject)=>{
+   if(signal?.aborted){reject(new DOMException("Aborted","AbortError"));return;}
+   const item={signal,fn,resolve,reject,cancel:()=>{
+     const index=readQueue.indexOf(item);
+     if(index>=0){readQueue.splice(index,1);reject(new DOMException("Aborted","AbortError"));}
+   }};
+   signal?.addEventListener("abort",item.cancel,{once:true});readQueue.push(item);drainReads();
+ });
+}
 function getTiff(url){
  if(!cache.has(url)){
-   const pending=window.GeoTIFF.fromUrl(url,{allowFullFile:false,blockSize:65536,cacheSize:64});
+   const pending=window.GeoTIFF.fromUrl(url,{allowFullFile:false,blockSize:65536,cacheSize:mobile?24:48});
    cache.set(url,pending);pending.catch(()=>{if(cache.get(url)===pending)cache.delete(url);});
-   if(cache.size>24)cache.delete(cache.keys().next().value);
+   if(cache.size>(mobile?6:12))cache.delete(cache.keys().next().value);
  }else{const p=cache.get(url);cache.delete(url);cache.set(url,p);}
  return cache.get(url);
 }
 async function read(z,x,y,size,signal){
  if(!window.GeoTIFF)throw Error("GeoTIFF.js не е зареден.");
- const tiff=await getTiff(urlFor(z,x,y));
- if(signal?.aborted)throw new DOMException("Aborted","AbortError");
- const values=await tiff.readRasters({bbox:tileBounds(z,x,y),width:size,height:size,samples:[0],interleave:true,resampleMethod:"nearest",fillValue:0,signal});
+ const values=await limitedRead(signal,async()=>{
+   const tiff=await getTiff(urlFor(z,x,y));
+   if(signal?.aborted)throw new DOMException("Aborted","AbortError");
+   return tiff.readRasters({bbox:tileBounds(z,x,y),width:size,height:size,samples:[0],interleave:true,resampleMethod:"nearest",fillValue:0,signal});
+ });
  if(values.length!==size*size)throw Error("Невалиден CHM растер.");
  return values;
 }
 async function readPopulationUncached(z,x,y,signal){
  if(z<NATIVE_ZOOM){
-   const factor=Math.min(4,2**(NATIVE_ZOOM-z));
+   const factor=Math.min(mobile?2:4,2**(NATIVE_ZOOM-z));
    return expandForestCells(aggregatePoints(await read(z,x,y,SIZE*factor,signal),z,x,y,SIZE,factor));
  }
  if(!window.GeoTIFF)throw Error("GeoTIFF.js не е зареден.");
+ return limitedRead(signal,async()=>{
  const tiff=await getTiff(urlFor(z,x,y));
  const image=await tiff.getImage(0);
  if(signal.aborted)throw new DOMException("Aborted","AbortError");
@@ -496,6 +560,7 @@ async function readPopulationUncached(z,x,y,signal){
  const values=await image.readRasters({window:pixelWindow,samples:[0],interleave:true,signal});
  if(values.length!==width*height)throw Error("Невалиден изходен CHM прозорец.");
  return nativePoints(values,pixelWindow,origin,resolution,offset);
+ });
 }
 async function readPopulation(z,x,y,signal){
  const key=z+"/"+x+"/"+y;
@@ -507,49 +572,51 @@ async function readPopulation(z,x,y,signal){
  const points=await readPopulationUncached(z,x,y,signal);
  if(!signal.aborted){
    populationCache.set(key,points);
-   if(populationCache.size>64)populationCache.delete(populationCache.keys().next().value);
+   if(populationCache.size>(mobile?16:32))populationCache.delete(populationCache.keys().next().value);
  }
  return points;
 }
 // Fetch the categorical TIFF directly, not a rendered map colour. Each grid
 // is shared by all native descendant CHM tiles. Failures never fabricate type.
-async function readLeafFallback(tile){
- if(Date.now()<fallbackRetryAt)return null;
+async function readLeafFallback(tile,signal){
+ if(signal?.aborted||Date.now()<fallbackRetryAt)return null;
  try{
    if(!fallbackTiff)fallbackTiff=window.GeoTIFF.fromUrl("data/dlt2018-bg-100m.tif",{allowFullFile:true});
    const tiff=await fallbackTiff;
    const [z,x,y,size]=tile;
-   const values=await tiff.readRasters({bbox:tileBounds(z,x,y),width:size,height:size,samples:[0],interleave:true,resampleMethod:"nearest",fillValue:0});
+   const values=await limitedRead(signal,()=>tiff.readRasters({bbox:tileBounds(z,x,y),width:size,height:size,samples:[0],interleave:true,resampleMethod:"nearest",fillValue:0,signal}));
    if(values.length!==size*size)throw Error("Invalid DLT fallback");
    return {tile,values,fallback:true};
- }catch(e){fallbackRetryAt=Date.now()+60000;fallbackTiff=null;return null;}
+ }catch(e){if(!signal?.aborted){fallbackRetryAt=Date.now()+60000;fallbackTiff=null;}return null;}
 }
-async function readLeafGrid(tile){
+async function readLeafGrid(tile,signal){
+ if(signal?.aborted)return null;
  const key=tile.join("/");
  if(leafCache.has(key)){
    const cached=leafCache.get(key);
-   leafCache.delete(key);leafCache.set(key,cached);return (await cached)||readLeafFallback(tile);
+   leafCache.delete(key);leafCache.set(key,cached);return (await cached)||readLeafFallback(tile,signal);
  }
- if(Date.now()<leafRetryAt)return readLeafFallback(tile);
+ if(Date.now()<leafRetryAt)return readLeafFallback(tile,signal);
  const pending=(async()=>{
-   const control=new AbortController(),timeout=setTimeout(()=>control.abort(),8000);
+   const control=new AbortController(),timeout=setTimeout(()=>control.abort(),mobile?3500:6000);
+   const cancel=()=>control.abort();signal?.addEventListener("abort",cancel,{once:true});
    try{
      const response=await fetch(leafUrl(...tile),{signal:control.signal});
      if(!response.ok)throw Error("DLT HTTP "+response.status);
      const tiff=await window.GeoTIFF.fromArrayBuffer(await response.arrayBuffer());
      const im=await tiff.getImage(),size=tile[3];
      if(im.getWidth()!==size||im.getHeight()!==size||im.getSamplesPerPixel()!==1)throw Error("Invalid DLT grid");
-     const values=await im.readRasters({samples:[0],interleave:true});
+     const values=await limitedRead(control.signal,()=>im.readRasters({samples:[0],interleave:true,signal:control.signal}));
      if(values.length!==size*size||!values.every(v=>v===0||v===1||v===2||v===255))throw Error("Invalid DLT classes");
      return {tile,values};
-   }catch(e){leafRetryAt=Date.now()+30000;return null;}
-   finally{clearTimeout(timeout);}
+   }catch(e){if(!signal?.aborted)leafRetryAt=Date.now()+30000;return null;}
+   finally{clearTimeout(timeout);signal?.removeEventListener("abort",cancel);}
  })();
  leafCache.set(key,pending);
- if(leafCache.size>96)leafCache.delete(leafCache.keys().next().value);
+ if(leafCache.size>(mobile?24:48))leafCache.delete(leafCache.keys().next().value);
  const grid=await pending;
  if(!grid&&leafCache.get(key)===pending)leafCache.delete(key);
- return grid||readLeafFallback(tile);
+ return grid||readLeafFallback(tile,signal);
 }
 async function classifyPopulation(groups,signal){
  const grids=new Map();
@@ -559,10 +626,10 @@ async function classifyPopulation(groups,signal){
    grids.get(key).points.push(...group.points);
  }
  const entries=[...grids.values()];let failed=0,classified=0,conifer=0,fallback=0;
- for(let i=0;i<entries.length;i+=4){
+ for(let i=0;i<entries.length;i+=mobile?1:2){
    if(signal.aborted)return null;
-   const batch=entries.slice(i,i+4);
-   const loaded=await Promise.all(batch.map(e=>readLeafGrid(e.tile)));
+   const batch=entries.slice(i,i+(mobile?1:2));
+   const loaded=await Promise.all(batch.map(e=>readLeafGrid(e.tile,signal)));
    if(signal.aborted)return null;
    for(let j=0;j<batch.length;j++){
      const grid=loaded[j];
@@ -575,15 +642,19 @@ async function classifyPopulation(groups,signal){
  }
  return {failed,classified,conifer,fallback};
 }
+const rgba=Array.from({length:256},(_,h)=>valid(h)?parseInt(color(h).slice(1),16):0);
 function png(data,z,x,y){
  const c=document.createElement("canvas");c.width=c.height=256;
  const ctx=c.getContext("2d"),im=ctx.createImageData(256,256);
- const [w,s,e,n]=tileBounds(z,x,y),d=(e-w)/256;
- for(let j=0;j<256;j++)for(let i=0;i<256;i++){
-   const k=j*256+i,h=data[k];
-   if(!valid(h)||!within(lon(w+(i+.5)*d),lat(n-(j+.5)*d)))continue;
-   const col=parseInt(color(h).slice(1),16);
-   im.data[k*4]=col>>16;im.data[k*4+1]=(col>>8)&255;im.data[k*4+2]=col&255;im.data[k*4+3]=255;
+ const [w,,e,n]=tileBounds(z,x,y),d=(e-w)/256;
+ const columns=Array.from({length:256},(_,i)=>{const lng=lon(w+(i+.5)*d);return lng>=LIMIT[0]&&lng<=LIMIT[2];});
+ for(let j=0;j<256;j++){
+   const phi=lat(n-(j+.5)*d);if(phi<LIMIT[1]||phi>LIMIT[3])continue;
+   for(let i=0;i<256;i++){
+     if(!columns[i])continue;
+     const k=j*256+i,col=rgba[data[k]];if(!col)continue;
+     im.data[k*4]=col>>16;im.data[k*4+1]=(col>>8)&255;im.data[k*4+2]=col&255;im.data[k*4+3]=255;
+   }
  }
  ctx.putImageData(im,0,0);
  return new Promise((resolve,reject)=>c.toBlob(async b=>{if(!b)reject(Error("PNG"));else resolve({data:await b.arrayBuffer()});},"image/png"));
@@ -604,16 +675,13 @@ function createVegetationModels(map,visible){
  let points=[],opacity=1,naturalColors=true,scene,camera,renderer,
      crownMaterial,trunkMaterial,origin,bundles=new Map(),work=null,workFrame=0,
      quietUntil=0,settleTimer=null;
- const mobile=matchMedia("(pointer:coarse)").matches||window.innerWidth<700;
- const triangleBudget=mobile?MOBILE_TRIANGLES:DESKTOP_TRIANGLES;
- const pointBudget=mobile?MOBILE_POINTS:DESKTOP_POINTS;
  const transform=new T.Matrix4(),projection=new T.Matrix4(),originMatrix=new T.Matrix4();
  const tint=new T.Color(),dimensions=new T.Vector3();
  function makeGeometry(data){
    const g=new T.BufferGeometry();
    g.setAttribute("position",new T.Float32BufferAttribute(data.positions,3));
    g.setAttribute("color",new T.Float32BufferAttribute(data.colors,3));
-   g.setIndex(data.indices);g.computeVertexNormals();return g;
+   g.setIndex(data.indices);return g;
  }
  function releaseMeshes(b){
    for(const mesh of [b.crowns,b.wood])if(mesh){scene?.remove(mesh);mesh.dispose();}
@@ -622,8 +690,8 @@ function createVegetationModels(map,visible){
  function geometryBundle(kind){
    let b=bundles.get(kind);
    if(!b){
-     const wood= isGrove(kind)?meshData():woodyMeshData(kind);
-     b={crownGeometry:makeGeometry(crownMeshData(kind,true)),woodGeometry:wood.positions.length?makeGeometry(wood):null,
+     const wood=fastWoodMeshData(kind);
+     b={crownGeometry:makeGeometry(fastCrownMeshData(kind)),woodGeometry:wood.positions.length?makeGeometry(wood):null,
         crowns:null,wood:null,capacity:0};
      bundles.set(kind,b);
    }
@@ -663,10 +731,11 @@ function createVegetationModels(map,visible){
  function* prepare(list){
    if(!scene||!list.length)return null;
    const groups=new Map();
-   for(const p of spatialLOD(list,Math.min(pointBudget,Math.floor(triangleBudget/350)))){
+   for(const p of spatialLOD(list,Math.min(pointBudget,Math.floor(triangleBudget/64)))){
      const a=vegetationAppearance(p);
-     if(!groups.has(a.kind))groups.set(a.kind,[]);
-     groups.get(a.kind).push({p,a});
+     const key=fastKind(a.kind);
+     if(!groups.has(key))groups.set(key,[]);
+     groups.get(key).push({p,a});
      yield;
    }
    const nextOrigin=ml.MercatorCoordinate.fromLngLat(list[0].coordinates,0);
@@ -742,7 +811,9 @@ function createVegetationModels(map,visible){
  function step(){
    workFrame=0;
    if(!work||!scene)return;
-   if(map.isMoving()||performance.now()<quietUntil){workFrame=requestAnimationFrame(step);return;}
+   if(map.isMoving()||performance.now()<quietUntil){
+     clearTimeout(settleTimer);settleTimer=setTimeout(()=>{if(work)workFrame=requestAnimationFrame(step);},QUIET_MS);return;
+   }
    const deadline=performance.now()+BUILD_SLICE_MS;
    // At least one unit of work, then yield until the next display frame.
    do{
@@ -753,26 +824,20 @@ function createVegetationModels(map,visible){
  }
  function invalidate(){
    if(workFrame)cancelAnimationFrame(workFrame);
-   workFrame=0;work=null;
+   clearTimeout(settleTimer);workFrame=0;work=null;
    if(!scene)return;
    if(!points.length){commit(null);return;}
    work=prepare(points);
    workFrame=requestAnimationFrame(step);
  }
- function markMoving(){
-   quietUntil=performance.now()+QUIET_MS;
-   clearTimeout(settleTimer);
-   settleTimer=setTimeout(()=>map.triggerRepaint(),QUIET_MS+20);
- }
+ function markMoving(){quietUntil=performance.now()+QUIET_MS;}
  const layer={
    id:VOLUME,type:"custom",renderingMode:"3d",
    onAdd(m,gl){
      // Smooth shading, with subtle foliage and bark vertex tones.
-     crownMaterial=new T.MeshLambertMaterial({color:0xffffff,vertexColors:true});
-     trunkMaterial=new T.MeshLambertMaterial({color:0xffffff,vertexColors:true});
+     crownMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true});
+     trunkMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true});
      camera=new T.Camera();scene=new T.Scene();
-     scene.add(new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.35));
-     const light=new T.DirectionalLight(0xfff1d5,1.6);light.position.set(-1,-1,3);scene.add(light);
      renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;
      updateOpacity();invalidate();
    },
@@ -780,19 +845,11 @@ function createVegetationModels(map,visible){
      const matrix=input?.defaultProjectionData?.mainMatrix||input;
      if(!matrix||matrix.length!==16||!renderer||!visible()||!points.length||opacity<=0)return;
      if(!origin||!bundles.size)return;
-     // Keep a lightweight, representative subset while moving. Never run
-     // terrain sampling or instance reconstruction inside the render loop.
-     const moving=map.isMoving()||performance.now()<quietUntil;
-     const fraction=1;
-     for(const b of bundles.values()){
-       if(!b.activeCount)continue;
-       const count=Math.max(1,Math.floor(b.activeCount*fraction));
-       if(b.crowns)b.crowns.count=count;
-       if(b.wood)b.wood.count=count;
-     }
+     // Same lightweight, complete model while moving: no disappear/rebuild
+     // cycle. Terrain sampling and instance reconstruction stay off render.
+
      projection.fromArray(matrix).multiply(originMatrix);
      camera.projectionMatrix.copy(projection);
-     camera.projectionMatrixInverse.copy(projection).invert();
      renderer.resetState();renderer.render(scene,camera);
    },
    onRemove(){
@@ -814,7 +871,7 @@ function init(){
  const m=getMap(),panel=document.getElementById("panel");
  if(!m||!panel){setTimeout(init,250);return;}
  if(mounted)return;mounted=true;
- let enabled=false,rasterOpacity=100,vegetationOpacity=100,detail=true,naturalColors=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null;
+ let enabled=false,rasterOpacity=100,vegetationOpacity=100,detail=true,naturalColors=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null,lastTerrainRefresh=0;
  function syncText(){
    if(!ui?.isConnected)return;
    ui.querySelector("#veChmStatus").textContent=!enabled?"Слоят е изключен.":(volumeNote||"CHM: "+(readCount?"растерни данни заредени.":"зареждане…"))+(failedCount?" Някои плочки не са достъпни ("+failedCount+").":"");
@@ -824,7 +881,7 @@ function init(){
    const p=document.getElementById("panel");if(!p)return;
    if(p.querySelector("#veChmPanel"))return;
    ui=document.createElement("div");ui.id="veChmPanel";ui.className="psec";
-   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност (адаптивен детайл)</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Детайлът и броят на моделите се адаптират към мащаба и устройството; растерът запазва данните. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
+   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност (лек модел)</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Леки 3D корони; при гъста растителност пробите се обобщават пространствено. Растерът запазва изходните височини. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
    const legend=ui.querySelector("#veChmLegend");
    for(let i=0;i<STOPS.length;i++){
      const [lo,col]=STOPS[i],hi=STOPS[i+1]?.[0],row=document.createElement("div"),sw=document.createElement("span");
@@ -842,7 +899,7 @@ function init(){
    updateReadouts();
    cb.onchange=()=>{enabled=cb.checked;if(enabled){readCount=failedCount=0;}apply();};
    op.oninput=()=>{rasterOpacity=Number(op.value);updateReadouts();paintRaster();};
-   vo.oninput=()=>{vegetationOpacity=Number(vo.value);updateReadouts();paintVegetation();};
+   vo.oninput=()=>{const wasHidden=vegetationOpacity<=0;vegetationOpacity=Number(vo.value);updateReadouts();paintVegetation();if(wasHidden||vegetationOpacity<=0)schedule(true);};
    three.onchange=()=>{detail=three.checked;schedule(true);};
    natural.onchange=()=>{naturalColors=natural.checked;models?.setNaturalColors(naturalColors);};
    syncText();
@@ -875,14 +932,14 @@ function init(){
  }
  function schedule(force){
    clearTimeout(timer);
-   if(force){signature="";if(abort)abort.abort();}
+   if(force){signature="";if(abort){abort.abort();abort=null;}}
    timer=setTimeout(()=>updateVolume(),QUIET_MS);
  }
  async function updateVolume(){
    if(!enabled)return;
    if(m.isMoving()){schedule(false);return;}
    if(!m.getSource(ID)){try{install();}catch(e){volumeNote=e.message;syncText();return;}}
-   if(!detail||!in3d()||m.getZoom()<MIN_3D_ZOOM){
+   if(!detail||!in3d()||m.getZoom()<MIN_3D_ZOOM||vegetationOpacity<=0){
      clearVolume();
      volumeNote="2D височини. За 3D включете релеф и приближете (zoom 12.5+).";syncText();return;
    }
@@ -906,6 +963,7 @@ function init(){
    const key=JSON.stringify(list);
    if(key===signature)return;
    if(abort)abort.abort();const ctl=new AbortController();abort=ctl;signature=key;
+   try{
    // Keep the previous models during the asynchronous LOD transition; swap atomically.
    volumeNote="Зареждане на 3D растителност…";syncText();
    const points=[],groups=[];let errors=0,sourceCount=0;
@@ -924,7 +982,7 @@ function init(){
    if(ctl.signal.aborted||!enabled||!m.getLayer(VOLUME))return;
    // Allocate samples proportionally to actual positive pixels, so sparse
    // neighboring tiles do not reduce the native detail of an isolated grove.
-   const fraction=Math.min(1,DESKTOP_POINTS*2/Math.max(1,sourceCount));
+   const fraction=Math.min(1,pointBudget*2/Math.max(1,sourceCount));
    for(const group of groups){
      group.points=spatialLOD(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
      points.push(...group.points);
@@ -934,7 +992,7 @@ function init(){
    const native=list[0][0]===NATIVE_ZOOM;
    lastCount=sourceCount;
    const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивна 3D геометрия), "+(native?"центроиди на изходни пиксели":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
+   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивна 3D геометрия), "+(native?"изходни пиксели, с адаптивно пространствено обобщаване":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
    if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
    const heightNote=volumeNote;
    if(!points.length){syncText();return;}
@@ -946,19 +1004,26 @@ function init(){
    if(types.fallback)volumeNote+=" За "+types.fallback.toLocaleString("bg-BG")+" символа: резервна извадка ~100 m (проекция).";
    if(types.failed){volumeNote+=" Някои DLT плочки са недостъпни; неутрални корони.";signature="";}
    syncText();
+   }finally{if(abort===ctl)abort=null;}
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
- m.on("move",()=>{if(enabled)models?.markMoving();});
+ m.on("movestart",()=>{
+   if(!enabled)return;
+   clearTimeout(timer);clearTimeout(terrainTimer);
+   if(abort){abort.abort();abort=null;signature="";}
+   models?.markMoving();
+ });
  m.on("moveend",()=>{if(enabled)schedule(false);});
  m.on("terrain",()=>{if(enabled){models?.invalidate();schedule(true);}});
  m.on("sourcedata",e=>{
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
-   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>{if(!m.isMoving()&&enabled&&detail&&in3d())models?.invalidate();},1100);
+   clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>{if(!m.isMoving()&&enabled&&detail&&in3d()&&Date.now()-lastTerrainRefresh>2500){lastTerrainRefresh=Date.now();models?.invalidate();}},1500);
  });
  m.on("style.load",()=>{signature="";if(enabled)apply();});
  m.on("load",()=>{if(enabled)apply();});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
+
 

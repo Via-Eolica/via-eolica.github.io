@@ -12,8 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
     p=dest/"index.html"
     import re
     s=remove_inherited_services(p.read_text(encoding="utf-8"))
-    # v4.7.1 has a hard 85-degree pitch limit. v5 has a supported
-    # off-terrain center and permits above-horizon viewing.
+    # Keep the pinned current engine, with native terrain navigation.
     maplibre_version = "5.24.2"
     vendor_dir = dest/"vendor"
     vendor_dir.mkdir(exist_ok=True)
@@ -31,8 +30,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     "-o", str(vendor_dir/"three-0.160.1.min.js")],check=True)
     assert "maxPitch: 80, attributionControl: false" in s
     assert "map.setMaxPitch(d2 ? 0 : 80);" in s
-    s=s.replace("maxPitch: 80, attributionControl: false","maxPitch: 85, attributionControl: false",1)
-    s=s.replace("map.setMaxPitch(d2 ? 0 : 80);","map.setMaxPitch(d2 ? 0 : 85);",1)
+    # The country overview is constrained in 2D only. Native 3D panning must not hit a geographical lock.
+    bound_anchor = '  map.setMaxBounds([[cLng - lngHalf, invY(cy + yHalf)], [cLng + lngHalf, invY(cy - yHalf)]]);'
+    assert bound_anchor in s
+    s=s.replace(bound_anchor, "  if (window.wxMode === '3d') map.setMaxBounds(null); else "+bound_anchor.strip(),1)
     s=re.sub(r"<title>.*?</title>","<title>Via Eolica – Interactive RES GIS and Environmental Map of Bulgaria</title>",s,count=1,flags=re.S)
     # Replace inherited social preview metadata without altering license attribution.
     def keep_preview_meta(match):
@@ -425,11 +426,11 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
     stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=12" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=13" defer></script>\n</body>',1)
     subprocess.run(["node","--check","camera-look.js"],check=True)
     subprocess.run(["node","tests/camera-look.cjs"],check=True)
     shutil.copy2("camera-look.js",dest/"camera-look.js")
-    s=s.replace("</body>",'<script src="camera-look.js?v=5" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="camera-look.js?v=6" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
@@ -441,6 +442,7 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["node","tests/camera-maplibre-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):
         raise RuntimeError("Chrome required for the camera migration test")
+
 
 
 

@@ -108,7 +108,17 @@ for(const kind of Object.keys(chm.FORMS)){
  assert.ok(crown.positions.every(Number.isFinite)&&crown.colors.every(Number.isFinite));
  assert.ok(crown.indices.every(i=>Number.isInteger(i)&&i>=0&&i<crown.positions.length/3));
  assert.equal(crown.indices.length%3,0);
- assert.ok(crown.indices.length/3<=500,"mesh should stay inexpensive: "+kind);
+ // Full legacy geometry is no longer used for rendering. Check the actual
+   // lightweight geometry for every possible appearance instead.
+   const fast=chm.fastCrownMeshData(chm.fastKind(kind)),woodFast=chm.fastWoodMeshData(chm.fastKind(kind));
+   assert.ok(fast.positions.length>0&&fast.indices.length>0);
+   assert.ok(fast.indices.length/3+woodFast.indices.length/3<=64,"runtime mesh budget: "+kind);
+   assert.ok(fast.positions.every(Number.isFinite));
+   assert.ok(fast.indices.every(i=>i>=0&&i<fast.positions.length/3));
+   for(let axis=0;axis<3;axis++){
+     const coords=fast.positions.filter((_,i)=>i%3===axis);
+     assert.ok(Math.abs(Math.max(...coords)-.5)<1e-10&&Math.abs(Math.min(...coords)+.5)<1e-10);
+   }
  for(let axis=0;axis<3;axis++){
    const coords=crown.positions.filter((_,i)=>i%3===axis);
    assert.ok(Math.abs(Math.max(...coords)-.5)<1e-10&&Math.abs(Math.min(...coords)+.5)<1e-10);
@@ -178,3 +188,12 @@ assert.equal(selected.length,2000);assert.equal(new Set(selected).size,2000);
 assert.ok(selected[0]<20&&selected.at(-1)>24980);
 assert.deepEqual(chm.sampleEvenly([1,2],20),[1,2]);
 console.log("PASS bounded horizon tile footprint and representative sample budget");
+
+const individual=Array.from({length:4000},(_,i)=>({coordinates:[25+(i%80)*.00001,42.7+Math.floor(i/80)*.00001],height:3+i%20,spacing:1,native:true,leafType:i%2+1}));
+const coarsened=chm.spatialLOD(individual,300);
+assert.ok(coarsened.length>0&&coarsened.length<=300);
+assert.ok(coarsened.every(p=>p.height>=3&&p.height<=22&&p.coverage>0&&p.coverage<=1));
+assert.equal(chm.spatialLOD(individual.slice(0,20),300).length,20);
+assert.equal(chm.MOBILE_TRIANGLES,40000);
+assert.equal(chm.DESKTOP_TRIANGLES,100000);
+console.log("PASS lightweight 3D silhouettes, spatial aggregation, and device GPU limits");
