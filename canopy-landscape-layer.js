@@ -5,12 +5,12 @@
 window.veCreateCanopyLandscape=function(map,visible,onBusy){
  const T=window.THREE,C=window.VECanopyCore,ML=window.maplibregl;
  if(!T||!C)throw Error("3D CHM engine unavailable");
- let scene,camera,renderer,origin,worker,ambient,sun,texture,material,crownMat,trunkMat,trunkGeo,geos;
+ let scene,camera,renderer,origin,worker,ambient,sun,texture,forestTexture,material,crownMat,trunkMat,trunkGeo,geos,viewPose=null,viewMatrix=null;
  let active=new Map(),staged=new Map(),pending=new Map(),queue=[],plan=[],signature="",serial=0,opacity=1,errors=0,working=false,scheduled=0,initial=false;
- const projection=new T.Matrix4(),originMatrix=new T.Matrix4(),matrix=new T.Matrix4(),position=new T.Vector3(),scale=new T.Vector3(),rotation=new T.Quaternion(),tint=new T.Color();
+ const projection=new T.Matrix4(),originMatrix=new T.Matrix4(),matrix=new T.Matrix4(),scaleMatrix=new T.Matrix4(),position=new T.Vector3(),scale=new T.Vector3(),tint=new T.Color();
  function release(tile){if(!tile?.group)return;scene?.remove(tile.group);tile.group.traverse(m=>{if(m.isInstancedMesh)m.dispose();else if(m.isMesh)m.geometry.dispose();});}
  function allTiles(){return new Set([...active.values(),...staged.values()]);}
- function notify(){const rows=[...staged.values()];onBusy({busy:working,total:plan.length,completed:rows.length+errors,errors,positive:rows.reduce((n,t)=>n+t.mesh.positive,0),classified:rows.reduce((n,t)=>n+t.mesh.classified,0),source:rows.some(t=>t.mesh.source==="10m")?"10m":rows.some(t=>t.mesh.source==="100m")?"100m":"none"});}
+ function notify(){const rows=[...staged.values()];onBusy({busy:working,total:plan.length,completed:rows.length+errors,errors,positive:rows.reduce((n,t)=>n+t.mesh.positive,0),crowns:rows.reduce((n,t)=>n+t.mesh.trees.length,0),classified:rows.reduce((n,t)=>n+t.mesh.classified,0),source:rows.some(t=>t.mesh.source==="10m")?"10m":rows.some(t=>t.mesh.source==="100m")?"100m":"none"});}
  function resetPending(){for(const id of pending.keys())worker?.postMessage({id,cancel:true});pending.clear();queue=[];clearTimeout(scheduled);scheduled=0;}
  function finish(){
    if(pending.size||queue.length||!working)return;
@@ -29,9 +29,37 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    }
    const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
  }
- function crown(type){
-   const shrub=type===0,conifer=type===2,levels=shrub?[[.04,.23],[.25,.44],[.49,.50],[.73,.40],[.89,.25]]:conifer?[[.04,.39],[.25,.49],[.48,.37],[.70,.24],[.89,.12]]:[[.05,.17],[.24,.39],[.49,.49],[.73,.42],[.90,.25]];
-   const p=[],col=[],uv=[],idx=[],N=12,rows=levels.length;
+ // The skin has a seamless world-metric crown-cluster texture. It adds
+ // forest structure at medium/far distances without a tree per screen pixel.
+ // This is procedural shading only; the geometry/mask still comes from CHM.
+ function makeForestTexture(){
+   const size=256,canvas=document.createElement("canvas");canvas.width=canvas.height=size;
+   const ctx=canvas.getContext("2d");ctx.fillStyle="#999";ctx.fillRect(0,0,size,size);
+   for(let j=0;j<90;j++){
+     const a=C.hash(j*17431+993),b=C.hash(j*23609+2749),x=a%size,y=b%size,r=12+(a>>>10)%19,g=182+(b>>>11)%58;
+     for(let dx=-size;dx<=size;dx+=size)for(let dy=-size;dy<=size;dy+=size){
+       const X=x+dx,Y=y+dy;if(X+r<0||Y+r<0||X-r>size||Y-r>size)continue;
+       const grd=ctx.createRadialGradient(X,Y,0,X,Y,r);
+       grd.addColorStop(0,"rgb("+g+","+g+","+g+")");grd.addColorStop(.52,"rgb("+Math.round(g*.94)+","+Math.round(g*.94)+","+Math.round(g*.94)+")");grd.addColorStop(.87,"rgba(145,145,145,.65)");grd.addColorStop(1,"rgba(117,117,117,0)");
+       ctx.fillStyle=grd;ctx.fillRect(X-r,Y-r,2*r,2*r);
+     }
+   }
+   for(let j=0;j<2800;j++){const a=C.hash(j*9929+28),b=C.hash(j*21341+39),g=155+(b>>>12)%101;ctx.fillStyle="rgba("+g+","+g+","+g+",.26)";ctx.fillRect(a%size,b%size,1+(a>>>10)%3,1+(b>>>10)%3);}
+   const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
+ }
+ function cameraPose(){
+   // Read the latest native render matrix. Fallback only for the first
+   // frame, before MapLibre has invoked this custom layer's render method.
+   const c=map.getCenter(),g=Number(map.queryTerrainElevation?.(c))||0,anchor=ML.MercatorCoordinate.fromLngLat(c,g);
+   if(viewPose)return {...viewPose,ground:anchor.z};
+   const w=map.getCanvas().clientWidth,h=map.getCanvas().clientHeight,pitch=map.getPitch()*Math.PI/180,bearing=map.getBearing()*Math.PI/180;
+   const f=Number(map.transform?.cameraToCenterDistance)||h*1.5,d=f/(512*2**map.getZoom());
+   return {x:anchor.x-Math.sin(bearing)*d*Math.sin(pitch),y:anchor.y+Math.cos(bearing)*d*Math.sin(pitch),z:anchor.z+d*Math.cos(pitch),ground:anchor.z,focal:f};
+ }
+ function crown(type,lod){
+   const shrub=type===0,conifer=type===2,profile=shrub?[[.04,.23],[.25,.44],[.49,.50],[.73,.40],[.89,.25]]:conifer?[[.04,.39],[.25,.49],[.48,.37],[.70,.24],[.89,.12]]:[[.05,.17],[.24,.39],[.49,.49],[.73,.42],[.90,.25]];
+   const levels=lod==="near"?profile:lod==="mid"?[profile[0],profile[1],profile[2],profile[4]]:[profile[0],profile[2],profile[4]];
+   const p=[],col=[],uv=[],idx=[],N=lod==="near"?12:lod==="mid"?8:6,rows=levels.length;
    for(let j=0;j<rows;j++)for(let i=0;i<N;i++){
      const a=i*Math.PI*2/N,noise=C.hash(i*113+j*791+type*39)/4294967296;
      // Distinct rounded lobes, rather than a cone or single pyramid.
@@ -47,50 +75,64 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;
  }
  function terrain(job){
-   const n=job.near?5:7,q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
+   const n=job.lod==="near"?5:job.lod==="mid"?7:9,q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
    for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){const c=C.lnglat(job.x+x/n,job.y+y/n,job.z),h=map.queryTerrainElevation?.(c);const i=y*(n+1)+x;values[i]=Number.isFinite(h)?h:NaN;if(Number.isFinite(h)){sum+=h;count++;}}
    const mean=count?sum/count:0;for(let i=0;i<values.length;i++)if(!Number.isFinite(values[i]))values[i]=mean;
    return {values,n,at(u,v){const x=Math.min(n-1,Math.floor(u*n)),y=Math.min(n-1,Math.floor(v*n)),a=u*n-x,b=v*n-y,i=y*(n+1)+x;
      return (values[i]*(1-a)+values[i+1]*a)*(1-b)+(values[i+n+1]*(1-a)+values[i+n+2]*a)*b;}};
  }
  function buildTile(job,mesh,ground=terrain(job)){
-   const tile={job,mesh,ground,group:null};if(!mesh.indices.length&&!mesh.trees.length)return tile;
+   const lod=job.lod||"near",tile={job,mesh,ground,group:null};if(!mesh.indices.length&&!mesh.trees.length)return tile;
    const group=tile.group=new T.Group(),q=2**job.z,side=1/q;
    function coords(u,v,h){const ll=C.lnglat(job.x+u,job.y+v,job.z),meter=1/(C.WORLD*Math.cos(ll[1]*Math.PI/180));return [(job.x+u)*side-origin.x,(job.y+v)*side-origin.y,(ground.at(u,v)+h)*meter,meter];}
    function surface(heights,kind){
-     const n=heights.length,p=new Float32Array(n*3),uv=new Float32Array(n*2);
-     for(let i=0;i<n;i++){const u=mesh.uv[i*2],v=mesh.uv[i*2+1],xyz=coords(u,v,heights[i]);p.set(xyz.slice(0,3),i*3);uv[i*2]=u*job.metres/5;uv[i*2+1]=v*job.metres/5;}
+     const n=heights.length,p=new Float32Array(n*3),uv=new Float32Array(n*2),unit=origin.meterInMercatorCoordinateUnits();
+     for(let i=0;i<n;i++){const u=mesh.uv[i*2],v=mesh.uv[i*2+1],xyz=coords(u,v,heights[i]);p.set(xyz.slice(0,3),i*3);uv[i*2]=xyz[0]/unit/24;uv[i*2+1]=xyz[1]/unit/24;}
      const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(p,3));g.setAttribute("uv",new T.BufferAttribute(uv,2));g.setAttribute("color",new T.BufferAttribute(mesh.colors,3));g.setIndex(new T.BufferAttribute(mesh.indices,1));g.computeVertexNormals();g.computeBoundingSphere();
-     const m=new T.Mesh(g,material);m.userData={veCanopyRole:"surface",positive:mesh.positive};group.add(m);return m;
+     const m=new T.Mesh(g,material);m.userData={veCanopyRole:"surface",veCanopyLOD:lod,positive:mesh.positive};group.add(m);return m;
    }
    if(mesh.indices.length)tile.full=surface(mesh.trees.length?mesh.detail:mesh.full,mesh.trees.length?"detail":"full");
    if(mesh.trees.length){
      const plants=[[],[],[]];for(const p of mesh.trees)plants[p.h<5?0:p.type===2?2:1].push(p);
      tile.crowns=new T.Group();group.add(tile.crowns);
-     const trunks=mesh.trees.filter(p=>p.h>=5),stems=new T.InstancedMesh(trunkGeo,trunkMat,trunks.length);
+     const trunks=lod==="near"?mesh.trees.filter(p=>p.h>=5):[],stems=trunks.length?new T.InstancedMesh(trunkGeo,trunkMat,trunks.length):null;
      for(let type=0;type<3;type++){
        if(!plants[type].length)continue;
-       const batch=new T.InstancedMesh(geos[type],crownMat,plants[type].length);
-       batch.userData.veCanopyRole="crowns";batch.frustumCulled=false;
+       const batch=new T.InstancedMesh(geos[lod][type],crownMat,plants[type].length);
+       batch.userData.veCanopyRole="crowns";batch.userData.veCanopyLOD=lod;batch.userData.veCanopyDistance=job.distanceM;
        plants[type].forEach((p,i)=>{
-         const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(type===2?.18:.30);
+         const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(lod==="far"?.48:lod==="mid"?.30:type===2?.18:.30);
          // Independent x/y width is constrained by actual occupied samples.
          position.set(x,y,z+base*m);scale.set(p.wx*m,p.wy*m,(p.h-base)*m);
-         const rot=p.seed/4294967296*Math.PI*2;matrix.makeRotationZ(rot);matrix.premultiply(new T.Matrix4().makeScale(scale.x,scale.y,scale.z));matrix.setPosition(position);batch.setMatrixAt(i,matrix);
+         const rot=p.seed/4294967296*Math.PI*2;matrix.makeRotationZ(rot);matrix.premultiply(scaleMatrix.makeScale(scale.x,scale.y,scale.z));matrix.setPosition(position);batch.setMatrixAt(i,matrix);
          tint.setRGB(...C.leafColor(p.h,p.type,(p.seed%1024)/1024));batch.setColorAt(i,tint);
        });
-       batch.instanceMatrix.needsUpdate=true;batch.instanceColor.needsUpdate=true;tile.crowns.add(batch);
+       batch.instanceMatrix.needsUpdate=true;batch.instanceColor.needsUpdate=true;batch.computeBoundingSphere();tile.crowns.add(batch);
      }
-     if(trunks.length){stems.frustumCulled=false;trunks.forEach((p,i)=>{const [x,y,z,m]=coords(p.u,p.v,0),h=p.h*.46*m,w=Math.max(.08,Math.min(p.wx*.18,p.h*.028))*m;matrix.makeScale(w,w,h);matrix.setPosition(x,y,z+h/2);stems.setMatrixAt(i,matrix);});stems.instanceMatrix.needsUpdate=true;tile.crowns.add(stems);}else stems.dispose();
+     if(stems){trunks.forEach((p,i)=>{const [x,y,z,m]=coords(p.u,p.v,0),h=p.h*.46*m,w=Math.max(.08,Math.min(p.wx*.18,p.h*.028))*m;matrix.makeScale(w,w,h);matrix.setPosition(x,y,z+h/2);stems.setMatrixAt(i,matrix);});stems.instanceMatrix.needsUpdate=true;stems.computeBoundingSphere();tile.crowns.add(stems);}
    }
    return tile;
+ }
+ function overlaps(a,b){const z=Math.min(a.z,b.z),da=2**(a.z-z),db=2**(b.z-z);return Math.floor(a.x/da)===Math.floor(b.x/db)&&Math.floor(a.y/da)===Math.floor(b.y/db);}
+ function promote(){
+   // Replace an old tile as soon as every requested descendant/intersecting
+   // replacement is ready; avoid double layers or waiting for the horizon.
+   for(const [key,old] of [...active]){
+     if(staged.has(key))continue;
+     const replacements=plan.filter(job=>overlaps(job,old.job));
+     if(replacements.length&&replacements.every(job=>staged.has(job.key))){release(old);active.delete(key);}
+   }
+   for(const [key,t] of staged)if(!active.has(key)&&![...active.values()].some(old=>overlaps(t.job,old.job))){
+     active.set(key,t);if(t.group&&!t.group.parent)scene.add(t.group);
+   }
+   map.triggerRepaint();
  }
  function drain(){
    scheduled=0;if(!scene||!working)return;
    if(map.isMoving()){scheduled=setTimeout(drain,180);return;}
    if(queue.length){
      const {job,mesh}=queue.shift();
-     try{const tile=buildTile(job,mesh);staged.set(job.key,tile);if(initial){active.set(job.key,tile);if(tile.group)scene.add(tile.group);map.triggerRepaint();}}catch(e){errors++;console.warn("Via Eolica CHM tile",e);}
+     try{const tile=buildTile(job,mesh);staged.set(job.key,tile);promote();}catch(e){errors++;console.warn("Via Eolica CHM tile",e);}
      notify();
    }
    if(queue.length)scheduled=setTimeout(drain,20);else finish();
@@ -107,23 +149,27 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  const layer={id:"ve-chm-3d",type:"custom",renderingMode:"3d",
   onAdd(m,gl){
    scene=new T.Scene();camera=new T.Camera();origin=ML.MercatorCoordinate.fromLngLat(m.getCenter(),0);originMatrix.makeTranslation(origin.x,origin.y,0);
-   texture=makeTexture();material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:texture});
+   texture=makeTexture();forestTexture=makeForestTexture();material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:forestTexture});
    crownMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:texture});trunkMat=new T.MeshLambertMaterial({color:0x705038,side:T.DoubleSide});
    for(const mat of [material,crownMat,trunkMat])window.veSolarScene?.correctSurfaceMaterial(T,mat);
-   geos=[crown(0),crown(1),crown(2)];trunkGeo=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeo.rotateX(Math.PI/2);
+   geos=Object.fromEntries(["near","mid","far"].map(lod=>[lod,[crown(0,lod),crown(1,lod),crown(2,lod)]]));trunkGeo=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeo.rotateX(Math.PI/2);
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
    renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;setOpacity(opacity);
-   worker=new Worker("canopy-landscape-worker.js?v=2");
+   worker=new Worker("canopy-landscape-worker.js?v=3");
    worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}queue.push({job,mesh:e.data.mesh});if(!scheduled)scheduled=setTimeout(drain,0);};
    worker.onerror=e=>{console.warn("Via Eolica CHM worker",e.message);errors+=pending.size;pending.clear();finish();};
   },
   render(gl,matrixValue){
-   if(!renderer||!visible()||!active.size||opacity<=0)return;
+   if(!renderer||!visible()||opacity<=0)return;
+   if(!viewMatrix||matrixValue.some((v,i)=>v!==viewMatrix[i])){
+     const canvas=map.getCanvas();viewPose=C.cameraFromMatrix(matrixValue,canvas.clientWidth,canvas.clientHeight);viewMatrix=Array.from(matrixValue);
+   }
+   if(!active.size)return;
    const s=window.veSolarScene?.state(map);
    if(s){const key=s.mode+"/"+s.minute+"/"+s.night;if(key!==lastLight){lastLight=key;sun.position.set(s.sun.east,s.sun.south,Math.max(.01,s.sun.up));sun.intensity=s.night?0:1.55;ambient.intensity=s.night?.34:1.35;ambient.color.set(s.night?0x7188b9:0xe4f0ff);}}
    projection.fromArray(matrixValue).multiply(originMatrix);camera.projectionMatrix.copy(projection);camera.projectionMatrixInverse.copy(projection).invert();renderer.resetState();renderer.render(scene,camera);
   },
-  onRemove(){clear();worker?.terminate();worker=null;for(const r of [texture,material,crownMat,trunkMat,trunkGeo,...(geos||[]),renderer])r?.dispose();scene=renderer=null;lastLight="";}
+  onRemove(){clear();worker?.terminate();worker=null;for(const r of [texture,forestTexture,material,crownMat,trunkMat,trunkGeo,...Object.values(geos||{}).flat(),renderer])r?.dispose();scene=renderer=null;lastLight="";viewPose=viewMatrix=null;}
  };
  function invalidateTerrain(){
    if(map.isMoving()||working||!scene)return;
@@ -132,6 +178,6 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    function next(){if(!scene||map.isMoving()||working||i>=snapshot.length)return;const t=snapshot[i++];if(active.get(t.job.key)===t&&t.group){const ground=terrain(t.job);if(ground.values.some((v,j)=>Math.abs(v-t.ground.values[j])>.25)){const replacement=buildTile(t.job,t.mesh,ground);release(t);active.set(t.job.key,replacement);staged.set(t.job.key,replacement);if(replacement.group)scene.add(replacement.group);map.triggerRepaint();}}setTimeout(next,30);}
    next();
  }
- return {layer,setPlan,setOpacity,clear,invalidateTerrain};
+ return {layer,setPlan,setOpacity,clear,invalidateTerrain,cameraPose};
 };
 })();

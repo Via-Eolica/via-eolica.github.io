@@ -12,47 +12,72 @@ function lnglat(x,y,z){const n=2**z;return [x/n*360-180,Math.atan(Math.sinh(Math
 function bounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function url(z,x,y){const k=z-10;return "https://data.source.coop/tge-labs/meta-chm-v2/chm/"+quad(x>>k,y>>k,10)+".tif";}
-function plan(view,zoom,focus,maxTiles=24,budget=150000,extra=[]){
+// A perspective view's camera is the world point where clip x, y and w
+// are all zero. Solve the three linear equations rather than guessing from
+// the map's zoom/pitch. Coordinates are normalized Mercator.
+function cameraFromMatrix(m,width,height){
+ if(!m||m.length!==16||!width||!height)return null;
+ const a=[m[0],m[4],m[8]],b=[m[1],m[5],m[9]],c=[m[3],m[7],m[11]];
+ const cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+ const bc=cross(b,c),ca=cross(c,a),ab=cross(a,b),det=a.reduce((n,x,i)=>n+x*bc[i],0);
+ if(!Number.isFinite(det)||Math.abs(det)<1e-14)return null;
+ const pos=bc.map((v,i)=>(-m[12]*v-m[13]*ca[i]-m[15]*ab[i])/det);
+ const focal=Math.hypot(...b)/Math.hypot(...c)*height/2;
+ return pos.every(Number.isFinite)&&Number.isFinite(focal)&&focal>0?{x:pos[0],y:pos[1],z:pos[2],focal}:null;
+}
+function ranges(focal){return {near:clamp(focal/1.8,180,650),mid:clamp(focal/.48,650,2600)};}
+function lodAt(distance,focal){const r=ranges(focal);return distance<=r.near?"near":distance<=r.mid?"mid":"far";}
+function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
  const b=[Math.max(LIMIT[0],view[0]),Math.max(LIMIT[1],view[1]),Math.min(LIMIT[2],view[2]),Math.min(LIMIT[3],view[3])];
  if(!b.every(Number.isFinite)||b[0]>=b[2]||b[1]>=b[3])return [];
  const w=xy(b[0],b[3],0)[0],n=xy(b[0],b[3],0)[1],e=xy(b[2],b[1],0)[0],s=xy(b[2],b[1],0)[1];
  const foci=[focus,...extra].filter(p=>p.every(Number.isFinite)).map(p=>xy(...p,0));
- const target=clamp(Math.floor(zoom)+3,13,20),metre=WORLD*Math.cos(focus[1]*Math.PI/180);
- const nearRadius=clamp(125*2**(17-zoom),45,210)/metre;
+ const metre=WORLD*Math.cos(focus[1]*Math.PI/180);
+ const pose=camera&&[camera.x,camera.y,camera.z,camera.focal].every(Number.isFinite)&&camera.focal>0?camera:{x:foci[0][0],y:foci[0][1],z:650/(512*2**zoom),ground:0,focal:650};
+ const ground=Number.isFinite(pose.ground)?pose.ground:0,alt=Math.max(2,(pose.z-ground)*metre);
+ const r=ranges(pose.focal),target=20;
  let base=target,tiles=[];
  const intersects=(z,x,y)=>{const a=2**z;return x/a<e&&(x+1)/a>w&&y/a<s&&(y+1)/a>n;};
- // Distance to a tile's footprint, not its centroid. Foreground samples
- // retain priority even when a pitched view has a very distant horizon.
- const dist=t=>{const a=2**t.z;return Math.min(...foci.map(f=>Math.hypot(Math.max(t.x/a-f[0],0,f[0]-(t.x+1)/a),Math.max(t.y/a-f[1],0,f[1]-(t.y+1)/a))));};
- const centreDist=t=>{const a=2**t.z;return Math.min(...foci.map(f=>Math.hypot((t.x+.5)/a-f[0],(t.y+.5)/a-f[1])));};
+ const groundDistance=(t,x,y,centre=false)=>{const a=2**t.z;return centre?Math.hypot((t.x+.5)/a-x,(t.y+.5)/a-y)*metre:Math.hypot(Math.max(t.x/a-x,0,x-(t.x+1)/a),Math.max(t.y/a-y,0,y-(t.y+1)/a))*metre;};
+ const dist=(t,center=false)=>Math.hypot(groundDistance(t,pose.x,pose.y,center),alt);
+ const focusDist=t=>Math.min(...foci.map(f=>groundDistance(t,f[0],f[1],true)));
+ const wanted=t=>{const d=dist(t),lod=lodAt(d,pose.focal);return lod==="near"?(d<r.near*.48?20:19):lod==="mid"?(d<r.mid*.48?18:17):d<r.mid*2.7?16:15;};
  for(;base>=10;base--){
   const a=2**base,x0=Math.floor(w*a),x1=Math.floor(e*a),y0=Math.floor(n*a),y1=Math.floor(s*a);
-  if((x1-x0+1)*(y1-y0+1)>Math.max(4,Math.floor(maxTiles*.30))&&base>10)continue;
+  if((x1-x0+1)*(y1-y0+1)>Math.max(4,Math.floor(maxTiles*.28))&&base>10)continue;
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(intersects(base,x,y))tiles.push({z:base,x,y});break;
  }
+ // Select visible children near the actual camera first. Screen-ground
+ // focus is a tie-break only, never the source of the distance tier.
  for(let round=0;round<maxTiles*3;round++){
   let best=-1,bestScore=-Infinity,children=null;
   for(let i=0;i<tiles.length;i++){
-   const t=tiles[i],d=dist(t),wanted=target-Math.max(0,Math.floor(Math.log2(1+d/nearRadius)));
-   if(t.z>=wanted||t.z>=target)continue;
+   const t=tiles[i],d=dist(t),goal=wanted(t);
+   if(t.z>=goal||t.z>=target)continue;
    const ch=[];for(let j=0;j<4;j++){const v={z:t.z+1,x:t.x*2+j%2,y:t.y*2+(j>>1)};if(intersects(v.z,v.x,v.y))ch.push(v);}
    if(!ch.length||tiles.length-1+ch.length>maxTiles)continue;
-   const score=24/(1+d/nearRadius)+8/(1+centreDist(t)/nearRadius)+(t.z-base)*1.1+(wanted-t.z)*.2;
+   const closest=tiles.reduce((v,k)=>Math.min(v,dist(k,true)),Infinity);
+   // Reserve a path to the nearest visible foreground, then use the
+   // remaining subdivisions where the resolution deficit is largest.
+   const foreground=lodAt(d,pose.focal)==="near"&&dist(t,true)<=closest+r.near*.10&&t.z<goal?14:0;
+   const score=foreground+(goal-t.z)*4.0+10/(1+d/r.near)+4/(1+focusDist(t)/r.near);
    if(score>bestScore){bestScore=score;best=i;children=ch;}
   }
   if(best<0)break;tiles.splice(best,1,...children);
  }
- tiles.sort((a,b)=>dist(a)-dist(b)||centreDist(a)-centreDist(b));
- const nearFlags=tiles.map(t=>zoom>=15.8&&t.z>=17&&dist(t)<nearRadius*1.35);
- // Reserve the great majority of the geometry budget for foreground
- // crowns; distant contours deliberately receive little geometry.
- const weights=tiles.map((t,i)=>nearFlags[i]?4+3/(1+centreDist(t)/nearRadius):.65+1/(1+dist(t)/nearRadius)),sum=weights.reduce((a,b)=>a+b,0);
- const minimum=700,remaining=Math.max(0,budget-minimum*tiles.length);
+ tiles.sort((a,b)=>dist(a)-dist(b)||focusDist(a)-focusDist(b));
+ // Use centre distance for the surface tier, with a limited nearest-edge
+ // allowance to keep approaching large tiles crisp without marking a whole
+ // distant valley as foreground.
+ const lods=tiles.map(t=>lodAt(t.z>=18?Math.min(dist(t,true),dist(t)+r.near*.26):dist(t,true),pose.focal));
+ const weights=tiles.map((t,i)=>lods[i]==="near"?5.8+1.5/(1+dist(t)/r.near):lods[i]==="mid"?3.2:1.55),sum=weights.reduce((a,b)=>a+b,0);
+ const minimum=Math.min(1000,Math.floor(budget/Math.max(1,tiles.length))),remaining=Math.max(0,budget-minimum*tiles.length);
  return tiles.map((t,i)=>{
-  const center=lnglat(t.x+.5,t.y+.5,t.z),metres=WORLD/2**t.z*Math.cos(center[1]*Math.PI/180),near=nearFlags[i];
+  const center=lnglat(t.x+.5,t.y+.5,t.z),metres=WORLD/2**t.z*Math.cos(center[1]*Math.PI/180),lod=lods[i],near=lod==="near";
   const triangles=minimum+Math.floor(remaining*weights[i]/sum/300)*300;
-  const size=clamp(Math.ceil(metres/(near?1:Math.max(2,metres/32))),12,near?112:40);
-  return {...t,near,size,triangles,metres,key:[t.z,t.x,t.y,near?1:0,size,triangles].join("/")};
+  const spacing=near?1:lod==="mid"?2.7:Math.max(5,Math.min(11,dist(t,true)/450));
+  const size=clamp(Math.ceil(metres/spacing),12,near?112:lod==="mid"?144:128);
+  return {...t,lod,near,size,triangles,metres,distanceM:Math.round(dist(t,true)),key:[t.z,t.x,t.y,lod,size,triangles].join("/")};
  });
 }
 function leafColor(h,type,noise=0,skirt=false){
@@ -89,14 +114,14 @@ function crowns(grid,n,metres,types,maxCount,seed){
 }
 // Marching contour at observed positive/zero CHM transitions. In the
 // ambiguous diagonal case produce two disconnected polygons, not a bridge.
-function surface(grid,n,types,seeds,seed){
+function surface(grid,n,types,seeds,seed,lod="near"){
  const stride=n+1,coords=[],full=[],detail=[],colors=[],indices=[],lookup=new Map(),covered=new Uint8Array(grid.length);
  for(const p of seeds||[]){
   const cx=p.u*n,cy=p.v*n,rx=Math.max(.6,p.rx*n),ry=Math.max(.6,p.ry*n);
   for(let y=Math.max(0,Math.floor(cy-ry));y<=Math.min(n,Math.ceil(cy+ry));y++)for(let x=Math.max(0,Math.floor(cx-rx));x<=Math.min(n,Math.ceil(cx+rx));x++)
    if(((x-cx)/rx)**2+((y-cy)/ry)**2<=1.18)covered[y*stride+x]=1;
  }
- const get=(x,y)=>{const i=y*stride+x,h=grid[i];return {x:x/n,y:y/n,h:valid(h)?h:0,d:valid(h)?(covered[i]?Math.min(h*.29,2.7):h):0,type:types?.[i]||0,edge:false};};
+ const get=(x,y)=>{const i=y*stride+x,h=grid[i];return {x:x/n,y:y/n,h:valid(h)?h:0,d:valid(h)?(covered[i]?(lod==="near"?Math.min(h*.29,2.7):h*(lod==="mid"?.55:.73)):h):0,type:types?.[i]||0,edge:false};};
  function edge(a,b){const p=a.h>0?a:b;return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,h:p.h*.79,d:p.d*.79,type:p.type,edge:true};}
  function vertex(p,bottom=false){
   const key=[Math.round(p.x*n*2),Math.round(p.y*n*2),bottom?1:0,p.type,Math.round(p.h*100)].join("/");
@@ -139,16 +164,18 @@ function build(grid,n,types,job){
  const positive=grid.reduce((a,b)=>a+(valid(b)?1:0),0),classified=types?.reduce((a,v,i)=>a+(valid(grid[i])&&(v===1||v===2)?1:0),0)||0;
  // Crown locations, width and height are always taken from the original
  // fine samples; mesh reduction is allowed only on their supporting skin.
- const COST=144,crownLimit=job.near?Math.max(0,Math.min(220,Math.floor(limit*.72/COST))):0;
+ const lod=job.lod||(job.near?"near":"far"),COST=lod==="near"?144:lod==="mid"?64:36;
+ const fraction=lod==="near"?.72:lod==="mid"?.65:.54;
+ const crownLimit=Math.max(0,Math.min(lod==="near"?220:lod==="mid"?280:340,Math.floor(limit*fraction/COST)));
  const trees=crowns(grid,n,job.metres,types,crownLimit,seed);
  const skinLimit=limit-trees.length*COST;
- let geometry=surface(grid,n,types,trees,seed);
+ let geometry=surface(grid,n,types,trees,seed,lod);
  while(geometry.indices.length/3>skinLimit&&n>6){
   const next=Math.max(6,Math.floor(n*Math.sqrt(skinLimit/(geometry.indices.length/3))*.90));
-  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,trees,seed);
+  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,trees,seed,lod);
  }
  if(geometry.indices.length/3>skinLimit)throw Error("Canopy tile exceeds geometry budget");
- return {...geometry,trees,n,triangles:geometry.indices.length/3+trees.length*COST,positive,classified};
+ return {...geometry,trees,n,lod,triangles:geometry.indices.length/3+trees.length*COST,positive,classified};
 }
-return {WORLD,R,LIMIT,valid,xy,lnglat,bounds,url,plan,crowns,surface,build,leafColor,hash};
+return {WORLD,R,LIMIT,valid,xy,lnglat,bounds,url,plan,cameraFromMatrix,lodAt,ranges,crowns,surface,build,leafColor,hash};
 });

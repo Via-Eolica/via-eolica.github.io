@@ -87,12 +87,17 @@ function responseRange(route,buf,type){
   await page.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>window.map&&map.loaded()&&window.THREE&&window.GeoTIFF&&document.getElementById("veWindExistingToggle")&&document.getElementById("veChmToggle"),undefined,{timeout:45000});
   await page.evaluate(()=>{
-    window.integrationDraws={plants:0,crowns:0,surfaces:0,turbines:0,shadows:0,lights:0,yaw:null};
+    window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,yaw:null};
     // Controlled visual regression; actual solar computations are separately
     // tested for seasons and negative elevation. No fake production data.
     const realState=window.veSolarScene.state;
     window.veSolarScene.state=(m)=>realState(m,new Date("2026-06-21T10:00:00Z"));
     window.veWeather120=()=>({direction:90,speed:8});
+    const originalPlan=window.VECanopyCore.plan;window.integrationPlans=[];
+    window.VECanopyCore.plan=function(...args){
+      const jobs=originalPlan(...args);window.integrationPlans.push({zoom:map.getZoom(),pitch:map.getPitch(),pose:args[6],tiers:jobs.map(j=>j.lod)});
+      return jobs;
+    };
     const R=THREE.WebGLRenderer;
     THREE.WebGLRenderer=function(...args){
       const r=new R(...args),draw=r.render.bind(r);
@@ -106,7 +111,7 @@ function responseRange(route,buf,type){
             if(integrationDraws.yaw===null){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
             integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
           }
-          if(m.userData?.veCanopyRole==="crowns"){integrationDraws.crowns=Math.max(integrationDraws.crowns,m.count);integrationDraws.plants=Math.max(integrationDraws.plants,m.count);}
+          if(m.userData?.veCanopyRole==="crowns"){integrationDraws.crowns=Math.max(integrationDraws.crowns,m.count);integrationDraws.plants=Math.max(integrationDraws.plants,m.count);const lod=m.userData.veCanopyLOD;integrationDraws.lods[lod]=Math.max(integrationDraws.lods[lod]||0,m.count);}
         });
         return draw(scene,camera);
       };return r;
@@ -177,6 +182,16 @@ function responseRange(route,buf,type){
   assert.ok(await page.evaluate(()=>map.dragPan.isEnabled()&&map.dragRotate.isEnabled()&&map.scrollZoom.isEnabled()&&map.touchPitch.isEnabled()&&map.touchZoomRotate.isEnabled()));
   assert.deepEqual(errors,[]);
   console.log("PASS restored generated page mobile pan, pinch both directions and tilt; real vegetation models drawn");
+  // Deliberately move the camera to middle and distant viewing distances.
+  // Wait for actual instanced crowns (not just the contour skin) at each.
+  await page.evaluate(()=>map.jumpTo({center:[28.45,43.4],zoom:15.5,pitch:30,bearing:0}));
+  await page.waitForFunction(()=>integrationDraws.lods.mid>0,undefined,{timeout:60000});
+  await page.evaluate(()=>map.jumpTo({center:[28.45,43.4],zoom:14,pitch:20,bearing:0}));
+  await page.waitForFunction(()=>integrationDraws.lods.far>0,undefined,{timeout:60000});
+  const distances=await page.evaluate(()=>({lods:integrationDraws.lods,pose:integrationPlans.at(-1)?.pose,tiers:integrationPlans.at(-1)?.tiers}));
+  assert.ok(distances.pose&&Number.isFinite(distances.pose.z)&&distances.pose.focal>100);
+  assert.ok(distances.lods.near&&distances.lods.mid&&distances.lods.far);
+  console.log("PASS real CHM crowns in all three distance tiers",JSON.stringify(distances));
   await page.close();
 
   const desktop=await browser.newPage({viewport:{width:1100,height:740}});

@@ -1,9 +1,9 @@
 /* Range reads and topology/mesh processing never run in the UI thread. */
 "use strict";
-importScripts("vendor/geotiff-2.1.3.js","canopy-landscape-core.js?v=2");
+importScripts("vendor/geotiff-2.1.3.js","canopy-landscape-core.js?v=3");
 const C=self.VECanopyCore,GT=self.GeoTIFF;
 const tiffs=new Map(),leafCache=new Map(),jobs=new Map();
-let busy=false,queue=[],leafRetryAt=0,fallback=null;
+let busy=false,queue=[],leafRetryAt=0,fallbackRetryAt=0,fallback=null;
 const DLT="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLandPublic/HRL_DominanteLeafType_2018/ImageServer";
 function open(url){
  if(tiffs.has(url)){const p=tiffs.get(url);tiffs.delete(url);tiffs.set(url,p);return p;}
@@ -28,11 +28,11 @@ async function leafGrid(z,x,y,signal){
    }catch(e){if(!signal.aborted)leafRetryAt=Date.now()+60000;}
    finally{clearTimeout(timer);signal.removeEventListener("abort",abort);}
   }
-  if(!values&&!signal.aborted){
+  if(!values&&!signal.aborted&&Date.now()>fallbackRetryAt){
    try{
     fallback??=GT.fromUrl(new URL("data/dlt2018-bg-100m.tif",self.location.href).href,{allowFullFile:true,blockSize:65536,cacheSize:12});
     const t=await fallback;values=await t.readRasters({bbox:C.bounds(lz,lx,ly),width:size,height:size,samples:[0],interleave:true,resampleMethod:"nearest",fillValue:0,signal});source="100m";
-   }catch{fallback=null;}
+   }catch{fallback=null;if(!signal.aborted)fallbackRetryAt=Date.now()+120000;}
   }
   return {lz,lx,ly,size,values,source};
  })();
