@@ -44,6 +44,38 @@ function spatialLOD(list,limit){
  }while(true);
  return [...cells.values()].filter(c=>c.area>0).map(c=>({coordinates:[c.x/c.area,c.y/c.area],height:c.height,spacing:size,coverage:Math.min(1,c.area/(size*size)),native:false,leafType:c.classified?(c.conifer>c.classified/2?2:1):0}));
 }
+// Model one compact symbol at an occupied sample, never a stretched cell.
+ // Coarsen by selecting existing representatives, preserving real sample
+ // positions and their observed heights. Native detail survives under budget.
+function representativeSamples(list,limit){
+ if(list.length<=limit)return list;
+ if(limit<1)return [];
+ const scale=Math.max(.2,Math.cos(list[0].coordinates[1]*Math.PI/180));
+ const pts=list.map(p=>{const [x,y]=xy(...p.coordinates,0);return {p,x:x*WORLD*scale,y:y*WORLD*scale};});
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const {x,y} of pts){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+ let size=Math.max(1,Math.sqrt((maxX-minX)*(maxY-minY)/limit),Math.max(maxX-minX,maxY-minY)/limit);
+ let cells;
+ do{
+   cells=new Map();
+   for(const q of pts){
+     const key=Math.floor((q.x-minX)/size)+"/"+Math.floor((q.y-minY)/size);
+     const old=cells.get(key);
+     if(!old||q.p.height>old.height)cells.set(key,q.p);
+   }
+   if(cells.size<=limit)break;
+   size*=1.35;
+ }while(true);
+ return [...cells.values()];
+}
+function individualModel(p){
+ // Coarse CHM cells indicate vegetation coverage, not tree diameter.
+ // Never scale a crown to the cell's width: that produces flat square mats.
+ const sample={...p,spacing:Math.min(p.spacing,1.5),coverage:undefined};
+ const a=vegetationAppearance(sample);
+ const d=modelDimensions(sample.height,sample.spacing,undefined,a);
+ return {a,d};
+}
 function spreadOrder(list){
  const n=list.length;if(n<2)return list;
  let step=Math.max(1,Math.floor(n*.618));
@@ -488,7 +520,7 @@ function fastCrownMeshData(kind){
      shrub?[[0,0],[.20,1],[.59,.78],[1,0]]:
      [[0,0],[.24,.93],[.60,1],[1,0]];
    const span=c.top-c.base;
-   addSurface(data,levels.map(([z,r])=>[c.base+z*span,r]),c.x,c.y,c.rx,c.ry,grove?4:5,c.seed,.12);
+   addSurface(data,levels.map(([z,r])=>[c.base+z*span,r]),c.x,c.y,c.rx,c.ry,grove?4:6,c.seed,.16);
  }
  return normalizeCrown(data);
 }
@@ -498,7 +530,7 @@ function fastWoodMeshData(kind){
  return data;
 }
 if(typeof module==="object"&&module.exports){
- module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells,sampleEvenly,localVegetationBounds,spatialLOD,fastKind,fastCrownMeshData,fastWoodMeshData,MOBILE_TRIANGLES,DESKTOP_TRIANGLES,MOBILE_POINTS,DESKTOP_POINTS};return;
+ module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,aggregatePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions,MIN_3D_ZOOM,vegetationAppearance,modelDimensions,crownMeshData,woodyMeshData,FORMS,leafTile,leafUrl,leafTypeAt,groveLayout,groveKind,isGrove,expandForestCells,sampleEvenly,localVegetationBounds,spatialLOD,fastKind,fastCrownMeshData,fastWoodMeshData,MOBILE_TRIANGLES,DESKTOP_TRIANGLES,MOBILE_POINTS,DESKTOP_POINTS,representativeSamples,individualModel};return;
 }
 if(!window.maplibregl)return;
 const ml=window.maplibregl, cache=new Map(), populationCache=new Map(), leafCache=new Map();
@@ -731,11 +763,11 @@ function createVegetationModels(map,visible){
  function* prepare(list){
    if(!scene||!list.length)return null;
    const groups=new Map();
-   for(const p of spatialLOD(list,Math.min(pointBudget,Math.floor(triangleBudget/64)))){
-     const a=vegetationAppearance(p);
+   for(const p of representativeSamples(list,Math.min(pointBudget,Math.floor(triangleBudget/40)))){
+     const {a,d}=individualModel(p);
      const key=fastKind(a.kind);
      if(!groups.has(key))groups.set(key,[]);
-     groups.get(key).push({p,a});
+     groups.get(key).push({p,a,d});
      yield;
    }
    const nextOrigin=ml.MercatorCoordinate.fromLngLat(list[0].coordinates,0);
@@ -765,13 +797,12 @@ function createVegetationModels(map,visible){
      const matrices=new Float32Array(allowance*16),colors=new Float32Array(allowance*3);
      const woodMatrices=wood?new Float32Array(allowance*16):null,woodColors=wood?new Float32Array(allowance*3):null;
      let count=0;
-     for(const {p,a} of spreadOrder(sampleEvenly(group,allowance))){
+     for(const {p,a,d} of spreadOrder(sampleEvenly(group,allowance))){
        const anchor=ml.MercatorCoordinate.fromLngLat(p.coordinates,0);
        const scale=anchor.meterInMercatorCoordinateUnits();
        const el=groundAt(anchor.x,anchor.y,p.coordinates);
        const z=Number.isFinite(el)?el*scale:0;
        const x=anchor.x-nextOrigin.x,y=anchor.y-nextOrigin.y;
-       const d=modelDimensions(p.height,p.spacing,p.coverage,a);
        let gx=0,gy=0;
        if(isGrove(kind)&&p.spacing>=9&&Number.isFinite(el)){
          const offset=p.spacing*scale;
@@ -835,8 +866,8 @@ function createVegetationModels(map,visible){
    id:VOLUME,type:"custom",renderingMode:"3d",
    onAdd(m,gl){
      // Smooth shading, with subtle foliage and bark vertex tones.
-     crownMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true});
-     trunkMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true});
+     crownMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true,side:T.DoubleSide});
+     trunkMaterial=new T.MeshBasicMaterial({color:0xffffff,vertexColors:true,side:T.DoubleSide});
      camera=new T.Camera();scene=new T.Scene();
      renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;
      updateOpacity();invalidate();
@@ -871,7 +902,7 @@ function init(){
  const m=getMap(),panel=document.getElementById("panel");
  if(!m||!panel){setTimeout(init,250);return;}
  if(mounted)return;mounted=true;
- let enabled=false,rasterOpacity=100,vegetationOpacity=100,detail=true,naturalColors=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null,lastTerrainRefresh=0;
+ let enabled=false,rasterOpacity=100,rasterIn3d=false,vegetationOpacity=100,detail=true,naturalColors=true,abort=null,timer=null,signature="",volumeNote="",lastCount=0,ui,models=null,terrainTimer=null,lastTerrainRefresh=0;
  function syncText(){
    if(!ui?.isConnected)return;
    ui.querySelector("#veChmStatus").textContent=!enabled?"Слоят е изключен.":(volumeNote||"CHM: "+(readCount?"растерни данни заредени.":"зареждане…"))+(failedCount?" Някои плочки не са достъпни ("+failedCount+").":"");
@@ -881,7 +912,7 @@ function init(){
    const p=document.getElementById("panel");if(!p)return;
    if(p.querySelector("#veChmPanel"))return;
    ui=document.createElement("div");ui.id="veChmPanel";ui.className="psec";
-   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност (лек модел)</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Леки 3D корони; при гъста растителност пробите се обобщават пространствено. Растерът запазва изходните височини. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
+   ui.innerHTML='<label class="ve-flat-layer-head"><input type="checkbox" class="ve-flat-main-check" id="veChmToggle"><span class="ve-flat-title">ВИСОЧИНА НА РАСТИТЕЛНОСТТА · CHM v2</span></label><div class="ve-flat-root"><small>Meta/WRI · ~1 m изходни пиксели · височина над терена</small><label>Растер (височини) <input type="range" id="veChmOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на растера CHM"><output id="veChmRasterValue">100%</output></label><label><input id="veChm3d" type="checkbox" checked> Показвай 3D растителност</label><label><input id="veChmRaster3d" type="checkbox"> Показвай и растера в 3D</label><label>3D дървета и храсти <input type="range" id="veChmVegetationOpacity" min="0" max="100" value="100" aria-label="Непрозрачност на 3D растителността"><output id="veChmVegetationValue">100%</output></label><label><input id="veChmNatural" type="checkbox" checked> Естествени цветове на 3D растителността</label><small>Височинни цветове (растер и аналитичен 3D режим):</small><div id="veChmLegend"></div><small id="veChmStatus" role="status" aria-live="polite"></small><div><a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Данни и лиценз</a> · <a href="https://arxiv.org/abs/2603.06382" target="_blank" rel="noopener">Методика</a></div><small>0: без корона или липса на данни. 3D символите са по пиксели, не инвентаризация на отделни растения. Отделни обемни корони; при гъста растителност се избират представителни проби, без уголемяване до размера на клетката. Растерът запазва изходните височини. Под 5 m: храстова форма; от 5 m: дървесна форма. Типът листа е от <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus DLT 2018 · 10 m</a>: иглолистни с конусовидни корони, широколистни с разклонени корони. При недостъпност на услугата: резервна извадка ~100 m (ако е налична); при липса на класификация — неутрална форма. Силуетите и цветовете не определят отделен вид.</small></div>';
    const legend=ui.querySelector("#veChmLegend");
    for(let i=0;i<STOPS.length;i++){
      const [lo,col]=STOPS[i],hi=STOPS[i+1]?.[0],row=document.createElement("div"),sw=document.createElement("span");
@@ -891,7 +922,7 @@ function init(){
    }
    p.append(ui);
    const cb=ui.querySelector("#veChmToggle"),op=ui.querySelector("#veChmOpacity"),vo=ui.querySelector("#veChmVegetationOpacity"),three=ui.querySelector("#veChm3d"),natural=ui.querySelector("#veChmNatural");
-   cb.checked=enabled;op.value=rasterOpacity;vo.value=vegetationOpacity;three.checked=detail;natural.checked=naturalColors;
+   cb.checked=enabled;op.value=rasterOpacity;vo.value=vegetationOpacity;three.checked=detail;natural.checked=naturalColors;ui.querySelector("#veChmRaster3d").checked=rasterIn3d;
    const updateReadouts=()=>{
      ui.querySelector("#veChmRasterValue").textContent=rasterOpacity+"%";
      ui.querySelector("#veChmVegetationValue").textContent=vegetationOpacity+"%";
@@ -900,22 +931,24 @@ function init(){
    cb.onchange=()=>{enabled=cb.checked;if(enabled){readCount=failedCount=0;}apply();};
    op.oninput=()=>{rasterOpacity=Number(op.value);updateReadouts();paintRaster();};
    vo.oninput=()=>{const wasHidden=vegetationOpacity<=0;vegetationOpacity=Number(vo.value);updateReadouts();paintVegetation();if(wasHidden||vegetationOpacity<=0)schedule(true);};
-   three.onchange=()=>{detail=three.checked;schedule(true);};
+   three.onchange=()=>{detail=three.checked;paintRaster();schedule(true);};
+   ui.querySelector("#veChmRaster3d").onchange=e=>{rasterIn3d=e.target.checked;paintRaster();};
    natural.onchange=()=>{naturalColors=natural.checked;models?.setNaturalColors(naturalColors);};
    syncText();
  }
+ function wantsRaster(){return enabled&&rasterOpacity>0&&(!in3d()||!detail||m.getZoom()<MIN_3D_ZOOM||rasterIn3d);}
  function paintRaster(){
    if(!m.getLayer(FLAT))return;
    m.setPaintProperty(FLAT,"raster-opacity",rasterOpacity/100);
    // A zero raster slider disables the raster layer and its tile requests,
    // but the 3D custom layer reads its own CHM samples directly from COGs.
-   m.setLayoutProperty(FLAT,"visibility",enabled&&rasterOpacity>0?"visible":"none");
+   m.setLayoutProperty(FLAT,"visibility",wantsRaster()?"visible":"none");
  }
  function paintVegetation(){models?.setOpacity(vegetationOpacity/100);}
  function beforeLabels(){return m.getStyle()?.layers?.find(l=>l.type==="symbol")?.id;}
  function install(){
    if(!m.getSource(ID))m.addSource(ID,{type:"raster",tiles:["vechm://{z}/{x}/{y}"],tileSize:256,minzoom:6,maxzoom:17,bounds:LIMIT,attribution:ATTR});
-   if(!m.getLayer(FLAT))m.addLayer({id:FLAT,type:"raster",source:ID,minzoom:6,layout:{"visibility":enabled&&rasterOpacity>0?"visible":"none"},paint:{"raster-opacity":rasterOpacity/100,"raster-resampling":"nearest","raster-fade-duration":0}},beforeLabels());
+   if(!m.getLayer(FLAT))m.addLayer({id:FLAT,type:"raster",source:ID,minzoom:6,layout:{"visibility":wantsRaster()?"visible":"none"},paint:{"raster-opacity":rasterOpacity/100,"raster-resampling":"nearest","raster-fade-duration":0}},beforeLabels());
 
  }
  function clearVolume(){
@@ -937,6 +970,7 @@ function init(){
  }
  async function updateVolume(){
    if(!enabled)return;
+   paintRaster();
    if(m.isMoving()){schedule(false);return;}
    if(!m.getSource(ID)){try{install();}catch(e){volumeNote=e.message;syncText();return;}}
    if(!detail||!in3d()||m.getZoom()<MIN_3D_ZOOM||vegetationOpacity<=0){
@@ -959,14 +993,20 @@ function init(){
      const b=m.getBounds();bounds=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
    }
    const list=tilesFor(bounds,m.getZoom());
+   const eye=m.transform?.getCameraLngLat?.()||m.getCenter();
+   // Load near the camera first, not an arbitrary top-left tile.
+   list.sort((a,b)=>{
+     const dist=([z,x,y])=>{const [u,v]=xy(eye.lng,eye.lat,z);return Math.hypot(u-x-.5,v-y-.5)/2**z;};
+     return dist(a)-dist(b);
+   });
    if(!list.length){clearVolume();volumeNote="Извън областта или твърде широк 3D изглед.";syncText();return;}
-   const key=JSON.stringify(list);
+   const key=JSON.stringify([...list].sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]));
    if(key===signature)return;
    if(abort)abort.abort();const ctl=new AbortController();abort=ctl;signature=key;
    try{
    // Keep the previous models during the asynchronous LOD transition; swap atomically.
    volumeNote="Зареждане на 3D растителност…";syncText();
-   const points=[],groups=[];let errors=0,sourceCount=0;
+   const points=[],groups=[];let errors=0,sourceCount=0,previewShown=false;
    // Bound concurrent COG reads and total geometry.
    for(let i=0;i<list.length;i+=2){
      const result=await Promise.allSettled(list.slice(i,i+2).map(([z,x,y])=>readPopulation(z,x,y,ctl.signal)));
@@ -978,13 +1018,20 @@ function init(){
          if(r.value.length)groups.push({tile:list[i+j],points:r.value});
        }else errors++;
      }
+     // First positive CHM tile is drawable immediately, without DLT or
+     // waiting for every tile in the view to reach the phone.
+     if(!previewShown&&groups.length){
+       previewShown=true;
+       models.setPoints(representativeSamples(groups.flatMap(g=>g.points),pointBudget));
+       volumeNote="3D растителност: зареждане на останалите участъци…";syncText();
+     }
    }
    if(ctl.signal.aborted||!enabled||!m.getLayer(VOLUME))return;
    // Allocate samples proportionally to actual positive pixels, so sparse
    // neighboring tiles do not reduce the native detail of an isolated grove.
    const fraction=Math.min(1,pointBudget*2/Math.max(1,sourceCount));
    for(const group of groups){
-     group.points=spatialLOD(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
+     group.points=representativeSamples(group.points,Math.max(1,Math.floor(group.points.length*fraction))).map(p=>({...p,leafType:0}));
      points.push(...group.points);
    }
    if(!lastCount&&(points.length||errors<list.length)&&!points.length)models.setPoints(points);
@@ -992,10 +1039,12 @@ function init(){
    const native=list[0][0]===NATIVE_ZOOM;
    lastCount=sourceCount;
    const spacing=points[0]?.spacing??0;
-   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивна 3D геометрия), "+(native?"изходни пиксели, с адаптивно пространствено обобщаване":"обобщени участъци с дребни корони, стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
+   volumeNote=lastCount?"3D: "+lastCount.toLocaleString("bg-BG")+" CHM проби (адаптивна 3D геометрия), "+(native?"изходни пиксели, с адаптивно пространствено обобщаване":"представителни проби, изходна стъпка ~"+spacing.toFixed(1)+" m")+", височина 1:1.":(errors===list.length?"Новите плочки не са заредени; запазен е предишният изглед.":"Няма положителни CHM стойности в този изглед.");
    if(errors){volumeNote+=" Недостъпни 3D плочки: "+errors+".";signature="";}
    const heightNote=volumeNote;
    if(!points.length){syncText();return;}
+   // Commit trees now. Classification is a visual refinement, not a dependency.
+   models.setPoints(points);
    volumeNote=heightNote+" Зареждане на типа листа (DLT)…";syncText();
    const types=await classifyPopulation(groups,ctl.signal);
    if(!types||ctl.signal.aborted||!enabled||!m.getLayer(VOLUME))return;
@@ -1004,18 +1053,18 @@ function init(){
    if(types.fallback)volumeNote+=" За "+types.fallback.toLocaleString("bg-BG")+" символа: резервна извадка ~100 m (проекция).";
    if(types.failed){volumeNote+=" Някои DLT плочки са недостъпни; неутрални корони.";signature="";}
    syncText();
-   }finally{if(abort===ctl)abort=null;}
+   }catch(error){if(!ctl.signal.aborted){signature="";volumeNote="3D CHM: "+error.message;syncText();}}finally{if(abort===ctl)abort=null;}
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
  m.on("movestart",()=>{
    if(!enabled)return;
    clearTimeout(timer);clearTimeout(terrainTimer);
-   if(abort){abort.abort();abort=null;signature="";}
+   // Keep in-flight reads. Abort only when the desired tile set changes.
    models?.markMoving();
  });
- m.on("moveend",()=>{if(enabled)schedule(false);});
- m.on("terrain",()=>{if(enabled){models?.invalidate();schedule(true);}});
+ m.on("moveend",()=>{if(enabled){paintRaster();schedule(false);}});
+ m.on("terrain",()=>{if(enabled){paintRaster();models?.invalidate();schedule(true);}});
  m.on("sourcedata",e=>{
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
    clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>{if(!m.isMoving()&&enabled&&detail&&in3d()&&Date.now()-lastTerrainRefresh>2500){lastTerrainRefresh=Date.now();models?.invalidate();}},1500);

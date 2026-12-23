@@ -59,29 +59,29 @@ const server=http.createServer((req,res)=>{
   async function setup(options){
     const page=await browser.newPage(options);
     page.on("pageerror",error=>{errors.push(error.message);console.error("PAGE ERROR:",error.message);});
-    await page.route("https://image.discomap.eea.europa.eu/**",route=>route.abort());
+    await page.route("https://image.discomap.eea.europa.eu/**",async route=>{await new Promise(r=>setTimeout(r,2000));await route.abort().catch(()=>{});});
     await page.goto(url);
     await page.waitForFunction(()=>window.map?.getTerrain()&&Number.isFinite(map.queryTerrainElevation(map.getCenter()))&&document.getElementById("veChmToggle"),undefined,{timeout:30000});
-    assert.ok(await page.evaluate(()=>map.zoomTo===window.nativeZoomTo&&map.dragPan.isEnabled()&&map.dragRotate.isEnabled()&&map.touchZoomRotate.isEnabled()&&map.touchPitch.isEnabled()&&map.scrollZoom.isEnabled()));
+    assert.ok(await page.evaluate(()=>!map.dragPan.isEnabled()&&!map.dragRotate.isEnabled()&&!map.touchZoomRotate.isEnabled()&&!map.touchPitch.isEnabled()&&!map.scrollZoom.isEnabled()));
     return page;
   }
-  const pose=page=>page.evaluate(()=>({zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),center:map.getCenter().toArray()}));
+  const pose=page=>page.evaluate(()=>({zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),center:map.getCenter().toArray(),eye:map.transform.getCameraLngLat().toArray(),alt:map.transform.getCameraAltitude()}));
   const idle=page=>page.waitForFunction(()=>!map.isMoving(),undefined,{timeout:15000});
   const slide=(page,id,value)=>page.locator("#"+id).evaluate((el,n)=>{el.value=String(n);el.dispatchEvent(new Event("input",{bubbles:true}));},value);
   const canopy=async(page,budget)=>{
     await page.locator("#veChmToggle").evaluate(el=>{el.checked=true;el.dispatchEvent(new Event("change",{bubbles:true}));});
     await page.waitForFunction(()=>map.getLayer("ve-chm-raster")&&map.getLayer("ve-chm-3d"),undefined,{timeout:30000});
-    await slide(page,"veChmOpacity",0);
     await page.waitForFunction(()=>map.getLayoutProperty("ve-chm-raster","visibility")==="none");
     await page.waitForFunction(()=>window.drawnCount>0&&window.drawnOpacity===1,undefined,{timeout:30000});
     const triangles=await page.evaluate(()=>window.drawnTriangles);
     assert.ok(triangles>0&&triangles<=budget,"actual rendered triangle budget");
     await slide(page,"veChmVegetationOpacity",45);
     await page.waitForFunction(()=>window.drawnOpacity===.45,undefined,{timeout:30000});
+    await page.locator("#veChmRaster3d").evaluate(el=>{el.checked=true;el.dispatchEvent(new Event("change",{bubbles:true}));});
     await slide(page,"veChmOpacity",40);
     await page.waitForFunction(()=>map.getPaintProperty("ve-chm-raster","raster-opacity")===.4&&map.getLayoutProperty("ve-chm-raster","visibility")==="visible");
     assert.equal(await page.locator("#veChmVegetationOpacity").inputValue(),"45");
-    await slide(page,"veChmOpacity",0);
+    await page.locator("#veChmRaster3d").evaluate(el=>{el.checked=false;el.dispatchEvent(new Event("change",{bubbles:true}));});
     await slide(page,"veChmVegetationOpacity",100);
     return triangles;
   };
@@ -103,17 +103,35 @@ const server=http.createServer((req,res)=>{
   await page.locator(".maplibregl-ctrl-zoom-out").click();
   await page.waitForFunction(z=>map.getZoom()<z-.8,plus.zoom);await idle(page);
   await page.mouse.move(700,410);await page.mouse.down({button:"right"});
-  await page.mouse.move(750,500,{steps:10});await page.mouse.up({button:"right"});await idle(page);
+  await page.mouse.move(750,220,{steps:10});await page.mouse.up({button:"right"});await idle(page);
   const after=await pose(page);
-  assert.ok(Math.abs(after.bearing-before.bearing)>2||Math.abs(after.pitch-before.pitch)>2,"native right-drag should rotate or tilt");
+  assert.ok(after.pitch>110,"desktop right drag must look above horizon: "+JSON.stringify(after));
+  assert.ok(Math.hypot(after.eye[0]-before.eye[0],after.eye[1]-before.eye[1])<.00002,"tilt should keep eye stationary");
+  await page.mouse.move(720,440);await page.mouse.wheel(0,-120);await page.waitForFunction(z=>map.getZoom()>z+.2,after.zoom);
+  const skyNear=await pose(page);await page.mouse.wheel(0,120);await page.waitForFunction(z=>map.getZoom()<z-.2,skyNear.zoom);
+  assert.ok((await pose(page)).pitch>110,"wheel above horizon preserves direction");
   await page.evaluate(()=>window.wxSetMode("2d"));
   assert.equal(await page.evaluate(()=>map.getMaxPitch()),0);
+  assert.ok(await page.evaluate(()=>map.dragPan.isEnabled()&&map.touchZoomRotate.isEnabled()));
   await page.evaluate(()=>window.wxSetMode("3d"));
-  assert.equal(await page.evaluate(()=>map.getMaxPitch()),80);
+  assert.equal(await page.evaluate(()=>map.getMaxPitch()),150);
   await page.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:60}));
   assert.ok(Math.abs((await pose(page)).pitch-60)<.1);
-  console.log("PASS native desktop wheel, buttons, right drag and 2D/3D switching");
+  console.log("PASS desktop wheel, buttons, above-horizon right drag and 2D/3D switching");
   console.log("PASS desktop dense CHM triangles:",await canopy(page,100000));
+  const shot=await page.screenshot({clip:{x:350,y:180,width:600,height:400}});
+  const green=await page.evaluate(async data=>{
+    const i=new Image();i.src="data:image/png;base64,"+data;await i.decode();
+    const c=document.createElement("canvas");c.width=i.width;c.height=i.height;
+    const ctx=c.getContext("2d");ctx.drawImage(i,0,0);
+    const pixels=ctx.getImageData(0,0,c.width,c.height).data;
+    let count=0;for(let j=0;j<pixels.length;j+=4){
+      const [r,g,b]=pixels.subarray(j,j+3);
+      if(r<150&&g>r+7&&g>b+7)count++;
+    }return count;
+  },shot.toString("base64"));
+  assert.ok(green>50,"visible foliage pixels in raster-free WebGL screenshot: "+green);
+  console.log("PASS real screenshot contains visible green foliage without raster:",green);
   await page.close();
 
   // Exercise actual native touch handlers, not an emulated call to map.zoomTo.
@@ -142,18 +160,25 @@ const server=http.createServer((req,res)=>{
   await touch([[200,420]],[[280,455]]);
   const moved=await pose(phone);
   assert.ok(Math.hypot(moved.center[0]-p.center[0],moved.center[1]-p.center[1])>1e-6,"pan after pinch must remain free");
-  await phone.evaluate(()=>map.setPitch(60));
+  await phone.evaluate(()=>map.jumpTo({center:[25.2,42.7],zoom:14.5,pitch:76}));
   p=await pose(phone);
-  await touch([[155,370],[265,370]],[[155,460],[265,460]]);
+  await touch([[155,460],[265,460]],[[155,310],[265,310]]);
   const tilted=await pose(phone);
-  assert.ok(Math.abs(tilted.pitch-p.pitch)>3,"two-finger pitch must still operate");
+  assert.ok(tilted.pitch>110,"two-finger tilt must pass the horizon: "+JSON.stringify(tilted));
+  assert.ok(Math.abs(tilted.alt-p.alt)<3,"tilt retains eye altitude");
+  p=await pose(phone);
+  await touch([[165,420],[255,420]],[[110,420],[310,420]]);
+  assert.ok((await pose(phone)).zoom>p.zoom+.25,"pinch up toward sky");
+  p=await pose(phone);
+  await touch([[110,420],[310,420]],[[165,420],[255,420]]);
+  assert.ok((await pose(phone)).zoom<p.zoom-.25&&(await pose(phone)).pitch>110,"pinch back above horizon");
   p=await pose(phone);
   await touch([[155,420],[265,420]],[[171,381],[249,459]]);
   const rotated=await pose(phone);
   assert.ok(Math.abs(rotated.bearing-p.bearing)>3,"two-finger rotation must still operate");
-  assert.ok(await phone.evaluate(()=>window.drawnTriangles<=40000&&map.zoomTo===window.nativeZoomTo&&map.getCenterClampedToGround()));
+  assert.ok(await phone.evaluate(()=>window.drawnTriangles<=40000&&!map.getCenterClampedToGround()));
   assert.deepEqual(errors,[]);
-  console.log("PASS mobile native pinch in/out, pan after pinch, two-finger tilt and rotation with dense CHM enabled");
+  console.log("PASS mobile pinch in/out including above horizon, pan, two-finger tilt and rotation with dense CHM enabled");
   await phone.close();
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exit(1);});

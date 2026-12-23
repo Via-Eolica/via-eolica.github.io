@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
     p=dest/"index.html"
     import re
     s=remove_inherited_services(p.read_text(encoding="utf-8"))
-    # Keep the pinned current engine, with native terrain navigation.
+    # Keep the pinned engine; its 3D camera supports angles beyond the horizon.
     maplibre_version = "5.24.2"
     vendor_dir = dest/"vendor"
     vendor_dir.mkdir(exist_ok=True)
@@ -30,6 +30,8 @@ with tempfile.TemporaryDirectory() as tmp:
                     "-o", str(vendor_dir/"three-0.160.1.min.js")],check=True)
     assert "maxPitch: 80, attributionControl: false" in s
     assert "map.setMaxPitch(d2 ? 0 : 80);" in s
+    s=s.replace("maxPitch: 80, attributionControl: false","maxPitch: 150, attributionControl: false",1)
+    s=s.replace("map.setMaxPitch(d2 ? 0 : 80);","map.setMaxPitch(d2 ? 0 : 150);",1)
     # The country overview is constrained in 2D only. Native 3D panning must not hit a geographical lock.
     bound_anchor = '  map.setMaxBounds([[cLng - lngHalf, invY(cy + yHalf)], [cLng + lngHalf, invY(cy - yHalf)]]);'
     assert bound_anchor in s
@@ -426,11 +428,11 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
     stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=13" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=14" defer></script>\n</body>',1)
     subprocess.run(["node","--check","camera-look.js"],check=True)
     subprocess.run(["node","tests/camera-look.cjs"],check=True)
     shutil.copy2("camera-look.js",dest/"camera-look.js")
-    s=s.replace("</body>",'<script src="camera-look.js?v=6" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="camera-look.js?v=7" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os

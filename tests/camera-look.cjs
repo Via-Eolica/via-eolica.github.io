@@ -1,13 +1,18 @@
 const assert=require("node:assert/strict");
-const fs=require("node:fs");
 const c=require("../camera-look.js");
-assert.equal(c.NORMAL_MAX,80);
-let cap=0,pitch=0,bounds="national",ground=false,commits=0;
-const map={setCenterClampedToGround(v){ground=v;},setMaxBounds(v){bounds=v;},setMaxPitch(v){cap=v;},getPitch(){return pitch;},jumpTo(o){pitch=o.pitch;commits++;}};
-c.finalizeMode(map,"3d",()=>{bounds=null;});
-assert.deepEqual({cap,pitch,bounds,ground,commits},{cap:80,pitch:0,bounds:null,ground:true,commits:1});
-pitch=73;c.finalizeMode(map,"2d",()=>{bounds="national";});
-assert.deepEqual({cap,pitch,bounds,ground,commits},{cap:0,pitch:0,bounds:"national",ground:true,commits:2});
-const code=fs.readFileSync(require.resolve("../camera-look.js"),"utf8");
-assert.ok(!/addEventListener\s*\(|stopImmediatePropagation\s*\(|preventDefault\s*\(|\.zoomTo\s*=|\.disable\s*\(/.test(code));
-console.log("PASS native camera gestures untouched; only mode switch commits pitch cap");
+assert.ok(c.SKY_MAX>120);
+const eye=[.58,.37,.00001],dist=.0001;
+for(const pitch of [0,45,80,89,90,91,115,150]){
+ const d=c.direction(pitch,77);
+ assert.ok(Math.abs(Math.hypot(...d)-1)<1e-12);
+ const target=c.offset(eye,dist,pitch,77);
+ const back=c.offset(target,-dist,pitch,77);
+ assert.ok(back.every((v,i)=>Math.abs(v-eye[i])<1e-12));
+ const near=c.dolly(eye,dist,.6,pitch,77);
+ const far=c.dolly(near.eye,near.distance,-.6,pitch,77);
+ assert.ok(far.eye.every((v,i)=>Math.abs(v-eye[i])<1e-12));
+ assert.ok(Math.abs(far.distance-dist)<1e-12);
+ if(pitch>90)assert.ok(target[2]>eye[2],"look direction above eye");
+}
+assert.notDeepEqual(c.panEye(eye,40,30,1e-7,75),eye);
+console.log("PASS free-eye rotation, reversible dolly and horizontal pan across the horizon");
