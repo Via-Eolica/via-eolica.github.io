@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as tmp:
     s=remove_inherited_services(p.read_text(encoding="utf-8"))
     # v4.7.1 has a hard 85-degree pitch limit. v5 has a supported
     # off-terrain center and permits above-horizon viewing.
-    maplibre_version = "5.24.2"
+    maplibre_version = "4.7.1"
     vendor_dir = dest/"vendor"
     vendor_dir.mkdir(exist_ok=True)
     for ext in ("js", "css"):
@@ -425,7 +425,7 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
     stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=8" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=9" defer></script>\n</body>',1)
     subprocess.run(["node","--check","camera-look.js"],check=True)
     subprocess.run(["node","tests/camera-look.cjs"],check=True)
     shutil.copy2("camera-look.js",dest/"camera-look.js")
