@@ -12,40 +12,46 @@ function lnglat(x,y,z){const n=2**z;return [x/n*360-180,Math.atan(Math.sinh(Math
 function bounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function url(z,x,y){const k=z-10;return "https://data.source.coop/tge-labs/meta-chm-v2/chm/"+quad(x>>k,y>>k,10)+".tif";}
-function plan(view,zoom,focus,maxTiles=16,budget=115000){
+function plan(view,zoom,focus,maxTiles=24,budget=150000,extra=[]){
  const b=[Math.max(LIMIT[0],view[0]),Math.max(LIMIT[1],view[1]),Math.min(LIMIT[2],view[2]),Math.min(LIMIT[3],view[3])];
  if(!b.every(Number.isFinite)||b[0]>=b[2]||b[1]>=b[3])return [];
  const w=xy(b[0],b[3],0)[0],n=xy(b[0],b[3],0)[1],e=xy(b[2],b[1],0)[0],s=xy(b[2],b[1],0)[1];
- const f=xy(...focus,0),target=clamp(Math.floor(zoom)+2,13,20),width=Math.max(1e-8,Math.min(e-w,s-n));
+ const foci=[focus,...extra].filter(p=>p.every(Number.isFinite)).map(p=>xy(...p,0));
+ const target=clamp(Math.floor(zoom)+3,13,20),metre=WORLD*Math.cos(focus[1]*Math.PI/180);
+ const nearRadius=clamp(125*2**(17-zoom),45,210)/metre;
  let base=target,tiles=[];
  const intersects=(z,x,y)=>{const a=2**z;return x/a<e&&(x+1)/a>w&&y/a<s&&(y+1)/a>n;};
- const dist=t=>{const a=2**t.z;return Math.hypot((t.x+.5)/a-f[0],(t.y+.5)/a-f[1]);};
+ // Distance to a tile's footprint, not its centroid. Foreground samples
+ // retain priority even when a pitched view has a very distant horizon.
+ const dist=t=>{const a=2**t.z;return Math.min(...foci.map(f=>Math.hypot(Math.max(t.x/a-f[0],0,f[0]-(t.x+1)/a),Math.max(t.y/a-f[1],0,f[1]-(t.y+1)/a))));};
+ const centreDist=t=>{const a=2**t.z;return Math.min(...foci.map(f=>Math.hypot((t.x+.5)/a-f[0],(t.y+.5)/a-f[1])));};
  for(;base>=10;base--){
   const a=2**base,x0=Math.floor(w*a),x1=Math.floor(e*a),y0=Math.floor(n*a),y1=Math.floor(s*a);
-  if((x1-x0+1)*(y1-y0+1)>Math.max(4,Math.floor(maxTiles*.48))&&base>10)continue;
+  if((x1-x0+1)*(y1-y0+1)>Math.max(4,Math.floor(maxTiles*.30))&&base>10)continue;
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(intersects(base,x,y))tiles.push({z:base,x,y});break;
  }
- // Non-overlapping quadtree: finer tiles near the actual view focus without
- // collapsing the foreground to the resolution of the distant horizon.
  for(let round=0;round<maxTiles*3;round++){
   let best=-1,bestScore=-Infinity,children=null;
   for(let i=0;i<tiles.length;i++){
-   const t=tiles[i],d=dist(t),wanted=target-Math.max(0,Math.floor(Math.log2(1+d/width)));
+   const t=tiles[i],d=dist(t),wanted=target-Math.max(0,Math.floor(Math.log2(1+d/nearRadius)));
    if(t.z>=wanted||t.z>=target)continue;
    const ch=[];for(let j=0;j<4;j++){const v={z:t.z+1,x:t.x*2+j%2,y:t.y*2+(j>>1)};if(intersects(v.z,v.x,v.y))ch.push(v);}
    if(!ch.length||tiles.length-1+ch.length>maxTiles)continue;
-   const score=(wanted-t.z)*3-d/width;
+   const score=24/(1+d/nearRadius)+8/(1+centreDist(t)/nearRadius)+(t.z-base)*1.1+(wanted-t.z)*.2;
    if(score>bestScore){bestScore=score;best=i;children=ch;}
   }
   if(best<0)break;tiles.splice(best,1,...children);
  }
- tiles.sort((a,b)=>dist(a)-dist(b));
- const weights=tiles.map(t=>1+Math.max(0,1-dist(t)/(width*1.6))),sum=weights.reduce((a,b)=>a+b,0);
+ tiles.sort((a,b)=>dist(a)-dist(b)||centreDist(a)-centreDist(b));
+ const nearFlags=tiles.map(t=>zoom>=15.8&&t.z>=17&&dist(t)<nearRadius*1.35);
+ // Reserve the great majority of the geometry budget for foreground
+ // crowns; distant contours deliberately receive little geometry.
+ const weights=tiles.map((t,i)=>nearFlags[i]?4+3/(1+centreDist(t)/nearRadius):.65+1/(1+dist(t)/nearRadius)),sum=weights.reduce((a,b)=>a+b,0);
+ const minimum=700,remaining=Math.max(0,budget-minimum*tiles.length);
  return tiles.map((t,i)=>{
-  const center=lnglat(t.x+.5,t.y+.5,t.z),metres=WORLD/2**t.z*Math.cos(center[1]*Math.PI/180),d=dist(t)/width;
-  const near=zoom>=16.5&&t.z>=17&&d<1.6;
-  const triangles=Math.max(1000,Math.floor(budget*weights[i]/sum/500)*500);
-  const size=clamp(Math.ceil(metres/(near?1:Math.max(1.3,metres/56))),16,64);
+  const center=lnglat(t.x+.5,t.y+.5,t.z),metres=WORLD/2**t.z*Math.cos(center[1]*Math.PI/180),near=nearFlags[i];
+  const triangles=minimum+Math.floor(remaining*weights[i]/sum/300)*300;
+  const size=clamp(Math.ceil(metres/(near?1:Math.max(2,metres/32))),12,near?112:40);
   return {...t,near,size,triangles,metres,key:[t.z,t.x,t.y,near?1:0,size,triangles].join("/")};
  });
 }
@@ -77,7 +83,7 @@ function crowns(grid,n,metres,types,maxCount,seed){
   for(let dy=-Math.ceil(ry);dy<=Math.ceil(ry);dy++)for(let dx=-Math.ceil(rx);dx<=Math.ceil(rx);dx++){
    const xx=p.x+dx,yy=p.y+dy;if(xx>=0&&xx<=n&&yy>=0&&yy<=n&&(dx/rx)**2+(dy/ry)**2<=1.2)used[yy*stride+xx]=1;
   }
-  chosen.push({u:p.x/n,v:p.y/n,h:p.h,wx,wy,type,seed:hash(p.i+seed),i:p.i});
+  chosen.push({u:p.x/n,v:p.y/n,h:p.h,wx,wy,rx:wx/(2*metres),ry:wy/(2*metres),type,seed:hash(p.i+seed),i:p.i});
  }
  return chosen;
 }
@@ -86,11 +92,11 @@ function crowns(grid,n,metres,types,maxCount,seed){
 function surface(grid,n,types,seeds,seed){
  const stride=n+1,coords=[],full=[],detail=[],colors=[],indices=[],lookup=new Map(),covered=new Uint8Array(grid.length);
  for(const p of seeds||[]){
-  // Lower only actual crown seed locations; make the near crown reach the
-  // exact observed height; all unsymbolized data vertices retain their h.
-  covered[p.i]=1;
+  const cx=p.u*n,cy=p.v*n,rx=Math.max(.6,p.rx*n),ry=Math.max(.6,p.ry*n);
+  for(let y=Math.max(0,Math.floor(cy-ry));y<=Math.min(n,Math.ceil(cy+ry));y++)for(let x=Math.max(0,Math.floor(cx-rx));x<=Math.min(n,Math.ceil(cx+rx));x++)
+   if(((x-cx)/rx)**2+((y-cy)/ry)**2<=1.18)covered[y*stride+x]=1;
  }
- const get=(x,y)=>{const i=y*stride+x,h=grid[i];return {x:x/n,y:y/n,h:valid(h)?h:0,d:valid(h)?h*(covered[i]?.60:1):0,type:types?.[i]||0,edge:false};};
+ const get=(x,y)=>{const i=y*stride+x,h=grid[i];return {x:x/n,y:y/n,h:valid(h)?h:0,d:valid(h)?(covered[i]?Math.min(h*.29,2.7):h):0,type:types?.[i]||0,edge:false};};
  function edge(a,b){const p=a.h>0?a:b;return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,h:p.h*.79,d:p.d*.79,type:p.type,edge:true};}
  function vertex(p,bottom=false){
   const key=[Math.round(p.x*n*2),Math.round(p.y*n*2),bottom?1:0,p.type,Math.round(p.h*100)].join("/");
@@ -130,17 +136,19 @@ function reduce(grid,types,n,newN){
 }
 function build(grid,n,types,job){
  const seed=hash(job.x*73856093^job.y*19349663^job.z),limit=job.triangles;
- // Surface first, then individual crowns within the remaining budget.
- let geometry=surface(grid,n,types,[],seed);
- while(geometry.indices.length/3>limit&&n>8){
-  const next=Math.max(8,Math.floor(n*Math.sqrt(limit/(geometry.indices.length/3))*.90));
-  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,[],seed);
- }
- if(geometry.indices.length/3>limit)throw Error("Canopy tile exceeds geometry budget");
- const crownLimit=job.near?Math.max(0,Math.min(180,Math.floor((limit-geometry.indices.length/3)/112))):0;
+ const positive=grid.reduce((a,b)=>a+(valid(b)?1:0),0),classified=types?.reduce((a,v,i)=>a+(valid(grid[i])&&(v===1||v===2)?1:0),0)||0;
+ // Crown locations, width and height are always taken from the original
+ // fine samples; mesh reduction is allowed only on their supporting skin.
+ const COST=144,crownLimit=job.near?Math.max(0,Math.min(220,Math.floor(limit*.72/COST))):0;
  const trees=crowns(grid,n,job.metres,types,crownLimit,seed);
- if(trees.length)geometry=surface(grid,n,types,trees,seed);
- return {...geometry,trees,n,triangles:geometry.indices.length/3+trees.length*112,positive:grid.reduce((a,b)=>a+(valid(b)?1:0),0),classified:types?.reduce((a,v,i)=>a+(valid(grid[i])&&(v===1||v===2)?1:0),0)||0};
+ const skinLimit=limit-trees.length*COST;
+ let geometry=surface(grid,n,types,trees,seed);
+ while(geometry.indices.length/3>skinLimit&&n>6){
+  const next=Math.max(6,Math.floor(n*Math.sqrt(skinLimit/(geometry.indices.length/3))*.90));
+  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,trees,seed);
+ }
+ if(geometry.indices.length/3>skinLimit)throw Error("Canopy tile exceeds geometry budget");
+ return {...geometry,trees,n,triangles:geometry.indices.length/3+trees.length*COST,positive,classified};
 }
 return {WORLD,R,LIMIT,valid,xy,lnglat,bounds,url,plan,crowns,surface,build,leafColor,hash};
 });

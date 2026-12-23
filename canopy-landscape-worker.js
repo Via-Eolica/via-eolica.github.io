@@ -1,6 +1,6 @@
 /* Range reads and topology/mesh processing never run in the UI thread. */
 "use strict";
-importScripts("vendor/geotiff-2.1.3.js","canopy-landscape-core.js?v=1");
+importScripts("vendor/geotiff-2.1.3.js","canopy-landscape-core.js?v=2");
 const C=self.VECanopyCore,GT=self.GeoTIFF;
 const tiffs=new Map(),leafCache=new Map(),jobs=new Map();
 let busy=false,queue=[],leafRetryAt=0,fallback=null;

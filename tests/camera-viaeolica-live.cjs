@@ -87,7 +87,7 @@ function responseRange(route,buf,type){
   await page.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>window.map&&map.loaded()&&window.THREE&&window.GeoTIFF&&document.getElementById("veWindExistingToggle")&&document.getElementById("veChmToggle"),undefined,{timeout:45000});
   await page.evaluate(()=>{
-    window.integrationDraws={plants:0,surfaces:0,turbines:0,shadows:0,lights:0,yaw:null};
+    window.integrationDraws={plants:0,crowns:0,surfaces:0,turbines:0,shadows:0,lights:0,yaw:null};
     // Controlled visual regression; actual solar computations are separately
     // tested for seasons and negative elevation. No fake production data.
     const realState=window.veSolarScene.state;
@@ -106,7 +106,7 @@ function responseRange(route,buf,type){
             if(integrationDraws.yaw===null){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
             integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
           }
-          if(m.userData?.veCanopyRole==="crowns")integrationDraws.plants=Math.max(integrationDraws.plants,m.count);
+          if(m.userData?.veCanopyRole==="crowns"){integrationDraws.crowns=Math.max(integrationDraws.crowns,m.count);integrationDraws.plants=Math.max(integrationDraws.plants,m.count);}
         });
         return draw(scene,camera);
       };return r;
@@ -120,7 +120,7 @@ function responseRange(route,buf,type){
     new MutationObserver(()=>{if(toast.style.display==="block")loadingSeen=true;}).observe(toast,{attributes:true,attributeFilter:["style"]});
     const cb=document.getElementById("veChmToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
   });
-  await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.surfaces>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
+  await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.surfaces>0&&integrationDraws.crowns>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
   assert.ok(await page.evaluate(()=>loadingSeen),"restored layer loading notice was displayed");
   assert.ok(actualChmReads>0&&actualDemReads>0,"real CHM and local DEM fixtures must be used");
   const counts=await page.evaluate(()=>integrationDraws);

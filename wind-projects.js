@@ -144,6 +144,51 @@ function refineBladeProfiles(three,geometry){
  normal.needsUpdate=true;
 }
 
+// The DAE rotor contains coincident front/back triangles (opposite normals).
+// Keep one physical surface per position triple and make all duplicated
+// airfoil vertices share a consistently outward normal. Paint is untouched.
+function removeRotorDoubleFaces(three,geometry){
+ const pos=geometry.getAttribute("position"),normal=geometry.getAttribute("normal"),index=geometry.index.array;
+ const profiles=[new Map(),new Map(),new Map()],info=[],groups=new Map();
+ const key=i=>[pos.getX(i),pos.getY(i),pos.getZ(i)].map(x=>Math.round(x*100000)).join("/");
+ for(let i=0;i<pos.count;i++){
+   const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),k=Math.round(Math.atan2(x,z)/(2*Math.PI/3)),a=k*2*Math.PI/3,si=Math.sin(a),co=Math.cos(a);
+   const r=x*si+z*co,c=x*co-z*si,b=((k%3)+3)%3;
+   const data={x,y,z,si,co,r,c,b};info.push(data);
+   const id=key(i);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(i);
+   if(r<2.875)continue;
+   const slot=Math.round(r*4),map=profiles[b];let q=map.get(slot);
+   if(!q){q={r:slot/4,minC:c,maxC:c,minY:y,maxY:y,n:0};map.set(slot,q);}
+   q.minC=Math.min(q.minC,c);q.maxC=Math.max(q.maxC,c);q.minY=Math.min(q.minY,y);q.maxY=Math.max(q.maxY,y);q.n++;
+ }
+ const rings=profiles.map(m=>[...m.values()].filter(q=>q.maxC-q.minC>.015&&q.maxY-q.minY>.015));
+ const N=new three.Vector3(),out=new three.Vector3(),sum=new three.Vector3(),fallback=new three.Vector3();
+ for(const ids of groups.values()){
+   const d=info[ids[0]];
+   if(d.r>=2.875&&rings[d.b].length){
+     let q=rings[d.b][0];for(const v of rings[d.b])if(Math.abs(v.r-d.r)<Math.abs(q.r-d.r))q=v;
+     const c=d.c-(q.minC+q.maxC)/2,y=d.y-(q.minY+q.maxY)/2;
+     out.set(c*d.co,y,-c*d.si);
+     // At a blade tip the span direction completes the outward normal.
+     if(d.r>51)out.addScaledVector(fallback.set(d.si,0,d.co),Math.min(.2,(d.r-51)*.06));
+   }else out.set(d.x,(d.y+1.6)*.8,d.z);
+   if(out.lengthSq()<1e-12)out.set(0,1,0);else out.normalize();
+   sum.set(0,0,0);
+   for(const i of ids){N.fromBufferAttribute(normal,i).normalize();if(N.dot(out)<0)N.negate();sum.add(N);}
+   if(sum.lengthSq()<1e-12)sum.copy(out);else sum.normalize();
+   for(const i of ids)normal.setXYZ(i,sum.x,sum.y,sum.z);
+ }
+ const unique=new Set(),faces=[],a=new three.Vector3(),b=new three.Vector3(),c=new three.Vector3(),cross=new three.Vector3();
+ for(let i=0;i<index.length;i+=3){
+   const ia=index[i],ib=index[i+1],ic=index[i+2],id=[key(ia),key(ib),key(ic)].sort().join("|");
+   if(unique.has(id))continue;unique.add(id);
+   a.fromBufferAttribute(pos,ia);b.fromBufferAttribute(pos,ib).sub(a);c.fromBufferAttribute(pos,ic).sub(a);cross.crossVectors(b,c);
+   sum.fromBufferAttribute(normal,ia).add(N.fromBufferAttribute(normal,ib)).add(N.fromBufferAttribute(normal,ic));
+   if(cross.dot(sum)<0)faces.push(ia,ic,ib);else faces.push(ia,ib,ic);
+ }
+ geometry.setIndex(new three.BufferAttribute(new Uint16Array(faces),1));normal.needsUpdate=true;
+}
+
 function makeContactShadow(three,count){
  const canvas=document.createElement("canvas");canvas.width=canvas.height=64;
  const ctx=canvas.getContext("2d");
@@ -210,6 +255,7 @@ async function loadTurbineGeometry(three){
  const rotor=readTurbineMesh(three,view,body.nextOffset);
  if(rotor.nextOffset!==view.byteLength)throw Error("Invalid turbine model length");
  refineBladeProfiles(three,rotor.geometry);
+ removeRotorDoubleFaces(three,rotor.geometry);
  rotor.geometry.computeBoundingSphere();
  // Keep the sphere valid at every angle around the hub.
  const sphere=rotor.geometry.boundingSphere;

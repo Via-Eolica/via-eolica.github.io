@@ -197,7 +197,8 @@ function init(){
      const bounds=[Math.max(b.getWest(),c.lng-dx),Math.max(b.getSouth(),c.lat-dy),Math.min(b.getEast(),c.lng+dx),Math.min(b.getNorth(),c.lat+dy)];
      f={lng:Math.min(c.lng+dx,Math.max(c.lng-dx,f.lng)),lat:Math.min(c.lat+dy,Math.max(c.lat-dy,f.lat))};
      const mobile=matchMedia("(pointer:coarse)").matches||w<700;
-     const list=window.VECanopyCore.plan(bounds,z,[f.lng,f.lat],mobile?14:22,mobile?100000:190000);
+     const focusPoints=[[w*.5,h*.94],[w*.25,h*.83],[w*.75,h*.83],[w*.5,h*.56]].map(p=>m.unproject(p)).filter(p=>Number.isFinite(p.lng)&&Number.isFinite(p.lat)).map(p=>[Math.min(bounds[2],Math.max(bounds[0],p.lng)),Math.min(bounds[3],Math.max(bounds[1],p.lat))]);
+     const list=window.VECanopyCore.plan(bounds,z,[f.lng,f.lat],mobile?26:36,mobile?150000:235000,focusPoints);
      if(!list.length){models.clear();volumeNote="Извън областта на CHM.";syncText();return;}
      models.setPlan(list);
    }catch(e){volumeNote="3D CHM: "+e.message;syncText();}

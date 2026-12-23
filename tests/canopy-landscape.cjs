@@ -20,3 +20,14 @@ for(let i=0;i<diagonal.indices.length;i+=3){
 const zero=C.build(new Float32Array(81),8,new Uint8Array(81),{z:15,x:10,y:12,metres:120,near:true,triangles:2000});
 assert.equal(zero.indices.length,0);assert.equal(zero.trees.length,0);
 console.log("PASS contour mask, disconnected patches, observed height, bounded nonoverlapping LOD tiles and crowns");
+
+// A pitched view with a large horizon must still have fine foreground tiles.
+const tilted=C.plan([28.43,43.37,28.47,43.45],17,[28.45,43.399],26,150000,[[28.45,43.4],[28.45,43.398]]);
+assert.ok(tilted.some(t=>t.near&&t.z>=19&&t.metres/t.size<=1.05));
+assert.ok(tilted.filter(t=>t.near).reduce((a,t)=>a+t.triangles,0)>tilted.filter(t=>!t.near).reduce((a,t)=>a+t.triangles,0));
+const denseN=56,dense=new Float32Array((denseN+1)**2).fill(13),denseTypes=new Uint8Array(dense.length).fill(1);
+const fine=C.build(dense,denseN,denseTypes,{z:19,x:1000,y:1000,metres:56,near:true,triangles:12000});
+assert.ok(fine.trees.length>=50&&fine.n<denseN&&fine.triangles<=12000);
+assert.ok(fine.trees.every(p=>p.h===13&&p.u*denseN===Math.round(p.u*denseN)||Math.abs(p.u*denseN-Math.round(p.u*denseN))<1e-8));
+assert.ok(fine.detail.some((v,i)=>v<fine.full[i]*.5&&fine.full[i]>4));
+console.log("PASS foreground 1m crown sampling survives skin simplification and budget allocation");

@@ -19,26 +19,32 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    working=false;notify();map.triggerRepaint();
  }
  function makeTexture(){
+   // Leaf-cluster shading at two scales. Repeated mottling avoids a
+   // monochromatic plastic heightfield without loading photographic assets.
    const size=128,canvas=document.createElement("canvas");canvas.width=canvas.height=size;
-   const ctx=canvas.getContext("2d"),im=ctx.createImageData(size,size);
-   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-     const i=(y*size+x)*4,v=168+Math.floor(C.hash(x*73856093^y*19349663)%88);
-     im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255;
+   const ctx=canvas.getContext("2d");ctx.fillStyle="#d8d8d8";ctx.fillRect(0,0,size,size);
+   for(let j=0;j<1100;j++){
+     const a=C.hash(j*11213+17),b=C.hash(j*9973+19),x=a%size,y=b%size,r=1.2+(a>>>10)%100/27,g=150+(b>>>11)%106;
+     ctx.fillStyle="rgb("+g+","+g+","+g+")";ctx.beginPath();ctx.ellipse(x,y,r,r*.65,(b%314)/100,0,Math.PI*2);ctx.fill();
    }
-   ctx.putImageData(im,0,0);const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;return t;
+   const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
  }
  function crown(type){
-   const shrub=type===0,conifer=type===2,levels=shrub?[[.04,.22],[.30,.46],[.56,.5],[.82,.33]]:conifer?[[.05,.44],[.32,.5],[.57,.32],[.80,.17]]:[[.05,.18],[.28,.45],[.57,.49],[.82,.35]];
-   const p=[],col=[],idx=[],N=8;
-   for(let j=0;j<levels.length;j++)for(let i=0;i<N;i++){
+   const shrub=type===0,conifer=type===2,levels=shrub?[[.04,.23],[.25,.44],[.49,.50],[.73,.40],[.89,.25]]:conifer?[[.04,.39],[.25,.49],[.48,.37],[.70,.24],[.89,.12]]:[[.05,.17],[.24,.39],[.49,.49],[.73,.42],[.90,.25]];
+   const p=[],col=[],uv=[],idx=[],N=12,rows=levels.length;
+   for(let j=0;j<rows;j++)for(let i=0;i<N;i++){
      const a=i*Math.PI*2/N,noise=C.hash(i*113+j*791+type*39)/4294967296;
-     const r=levels[j][1]*(.77+.22*noise),h=levels[j][0]+(noise-.5)*.11;
-     p.push(Math.cos(a)*r,Math.sin(a)*r,h);const v=.72+noise*.28;col.push(v,v,v);
+     // Distinct rounded lobes, rather than a cone or single pyramid.
+     const lobe=.84+.10*Math.sin(3*a+j*.9)+.06*noise;
+     const r=levels[j][1]*lobe,h=levels[j][0]+(noise-.5)*.07;
+     p.push(Math.cos(a)*r,Math.sin(a)*r,h);const v=.76+noise*.24;col.push(v,v,v);
+     uv.push(Math.cos(a)*r+.5,Math.sin(a)*r+.5+j*.23);
    }
-   p.push(0,0,1,0,0,0);col.push(1,1,1,.65,.65,.65);
-   for(let j=0;j<3;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
-   for(let i=0;i<N;i++){idx.push(24+i,24+(i+1)%N,32,33,(i+1)%N,i);}
-   const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();return g;
+   p.push(0,0,1,0,0,0);col.push(1,1,1,.65,.65,.65);uv.push(.5,.5,.5,0);
+   for(let j=0;j<rows-1;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
+   const top=(rows-1)*N;
+   for(let i=0;i<N;i++){idx.push(top+i,top+(i+1)%N,rows*N,rows*N+1,(i+1)%N,i);}
+   const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;
  }
  function terrain(job){
    const n=job.near?5:7,q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
@@ -48,7 +54,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
      return (values[i]*(1-a)+values[i+1]*a)*(1-b)+(values[i+n+1]*(1-a)+values[i+n+2]*a)*b;}};
  }
  function buildTile(job,mesh,ground=terrain(job)){
-   const tile={job,mesh,ground,group:null};if(!mesh.indices.length)return tile;
+   const tile={job,mesh,ground,group:null};if(!mesh.indices.length&&!mesh.trees.length)return tile;
    const group=tile.group=new T.Group(),q=2**job.z,side=1/q;
    function coords(u,v,h){const ll=C.lnglat(job.x+u,job.y+v,job.z),meter=1/(C.WORLD*Math.cos(ll[1]*Math.PI/180));return [(job.x+u)*side-origin.x,(job.y+v)*side-origin.y,(ground.at(u,v)+h)*meter,meter];}
    function surface(heights,kind){
@@ -57,9 +63,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
      const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(p,3));g.setAttribute("uv",new T.BufferAttribute(uv,2));g.setAttribute("color",new T.BufferAttribute(mesh.colors,3));g.setIndex(new T.BufferAttribute(mesh.indices,1));g.computeVertexNormals();g.computeBoundingSphere();
      const m=new T.Mesh(g,material);m.userData={veCanopyRole:"surface",positive:mesh.positive};group.add(m);return m;
    }
-   tile.full=surface(mesh.full,"full");
+   if(mesh.indices.length)tile.full=surface(mesh.trees.length?mesh.detail:mesh.full,mesh.trees.length?"detail":"full");
    if(mesh.trees.length){
-     tile.detail=surface(mesh.detail,"detail");
      const plants=[[],[],[]];for(const p of mesh.trees)plants[p.h<5?0:p.type===2?2:1].push(p);
      tile.crowns=new T.Group();group.add(tile.crowns);
      const trunks=mesh.trees.filter(p=>p.h>=5),stems=new T.InstancedMesh(trunkGeo,trunkMat,trunks.length);
@@ -71,8 +76,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
          const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(type===2?.18:.30);
          // Independent x/y width is constrained by actual occupied samples.
          position.set(x,y,z+base*m);scale.set(p.wx*m,p.wy*m,(p.h-base)*m);
-         const rot=(p.seed%2===0?0:Math.PI);rotation.setFromAxisAngle(new T.Vector3(0,0,1),rot);
-         matrix.compose(position,rotation,scale);batch.setMatrixAt(i,matrix);
+         const rot=p.seed/4294967296*Math.PI*2;matrix.makeRotationZ(rot);matrix.premultiply(new T.Matrix4().makeScale(scale.x,scale.y,scale.z));matrix.setPosition(position);batch.setMatrixAt(i,matrix);
          tint.setRGB(...C.leafColor(p.h,p.type,(p.seed%1024)/1024));batch.setColorAt(i,tint);
        });
        batch.instanceMatrix.needsUpdate=true;batch.instanceColor.needsUpdate=true;tile.crowns.add(batch);
@@ -104,20 +108,19 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
   onAdd(m,gl){
    scene=new T.Scene();camera=new T.Camera();origin=ML.MercatorCoordinate.fromLngLat(m.getCenter(),0);originMatrix.makeTranslation(origin.x,origin.y,0);
    texture=makeTexture();material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:texture});
-   crownMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});trunkMat=new T.MeshLambertMaterial({color:0x705038,side:T.DoubleSide});
+   crownMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:texture});trunkMat=new T.MeshLambertMaterial({color:0x705038,side:T.DoubleSide});
    for(const mat of [material,crownMat,trunkMat])window.veSolarScene?.correctSurfaceMaterial(T,mat);
    geos=[crown(0),crown(1),crown(2)];trunkGeo=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeo.rotateX(Math.PI/2);
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
    renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;setOpacity(opacity);
-   worker=new Worker("canopy-landscape-worker.js?v=1");
+   worker=new Worker("canopy-landscape-worker.js?v=2");
    worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}queue.push({job,mesh:e.data.mesh});if(!scheduled)scheduled=setTimeout(drain,0);};
    worker.onerror=e=>{console.warn("Via Eolica CHM worker",e.message);errors+=pending.size;pending.clear();finish();};
   },
   render(gl,matrixValue){
    if(!renderer||!visible()||!active.size||opacity<=0)return;
-   const moving=map.isMoving(),s=window.veSolarScene?.state(map);
-   if(s){const key=s.mode+"/"+s.minute+"/"+s.night;if(key!==lastLight){lastLight=key;sun.position.set(s.sun.east,s.sun.south,Math.max(.01,s.sun.up));sun.intensity=s.night?0:1.55;ambient.intensity=s.night?.34:1.1;ambient.color.set(s.night?0x7188b9:0xe4f0ff);}}
-   for(const t of active.values())if(t.detail){t.full.visible=moving;t.detail.visible=!moving;t.crowns.visible=!moving;}
+   const s=window.veSolarScene?.state(map);
+   if(s){const key=s.mode+"/"+s.minute+"/"+s.night;if(key!==lastLight){lastLight=key;sun.position.set(s.sun.east,s.sun.south,Math.max(.01,s.sun.up));sun.intensity=s.night?0:1.55;ambient.intensity=s.night?.34:1.35;ambient.color.set(s.night?0x7188b9:0xe4f0ff);}}
    projection.fromArray(matrixValue).multiply(originMatrix);camera.projectionMatrix.copy(projection);camera.projectionMatrixInverse.copy(projection).invert();renderer.resetState();renderer.render(scene,camera);
   },
   onRemove(){clear();worker?.terminate();worker=null;for(const r of [texture,material,crownMat,trunkMat,trunkGeo,...(geos||[]),renderer])r?.dispose();scene=renderer=null;lastLight="";}

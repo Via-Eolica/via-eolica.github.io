@@ -53,6 +53,7 @@ function mount(){
  seg.setAttribute("role","group");seg.setAttribute("aria-label","Осветление на 3D сцената");
  seg.innerHTML='<button type="button" data-scene="day">☀ Ден</button><button type="button" data-scene="night">☾ Нощ</button>';
  anchor.after(seg);
+ anchor.parentElement.style.setProperty("flex-direction","column","important");anchor.parentElement.style.alignItems="flex-end";
  function paint(){for(const b of seg.children){const on=b.dataset.scene===override;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on));b.title=on?"Повторно натискане връща реалния час":"Ръчен режим на 3D сцената, независимо от реалния час";}}
  for(const b of seg.children)b.addEventListener("click",()=>{
    override=override===b.dataset.scene?"auto":b.dataset.scene;
