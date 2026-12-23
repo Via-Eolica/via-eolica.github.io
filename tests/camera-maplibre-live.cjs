@@ -7,8 +7,8 @@ const path=require("node:path");
 const {chromium}=require("playwright-core");
 const root=path.resolve(process.argv[2]||"_site");
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAACvklEQVR4nO3TMQEAIAzAMEArQpCOjB1NFPTpfndB1pkOgEkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDECaAUgzAGkGIM0ApBmANAOQZgDSDEDaBzkXAuRA01BKAAAAAElFTkSuQmCC","base64");
-const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/vendor/maplibre-gl-4.7.1.css"><style>html,body{height:100%;margin:0}body{display:flex;font:13px system-ui}#panel{width:280px;padding:8px}#map{flex:1}</style><div id="panel"></div><div id="map"></div>
-<script src="/vendor/maplibre-gl-4.7.1.js"></script><script src="/vendor/three-0.160.1.min.js"></script><script>
+const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/vendor/maplibre-gl-5.24.2.css"><style>html,body{height:100%;margin:0}body{display:flex;font:13px system-ui}#panel{width:280px;padding:8px}#map{flex:1}</style><div id="panel"></div><div id="map"></div>
+<script src="/vendor/maplibre-gl-5.24.2.js"></script><script src="/vendor/three-0.160.1.min.js"></script><script>
 window.wxMode="3d";
 window.map=new maplibregl.Map({container:"map",center:[25.2,42.7],zoom:14.5,pitch:55,maxPitch:85,style:{version:8,sources:{dem:{type:"raster-dem",tiles:[location.origin+"/dem/{z}/{x}/{y}.png"],tileSize:256,encoding:"terrarium",maxzoom:13}},layers:[{id:"background",type:"background",paint:{"background-color":"#dae3d4"}}]}});
 window.wxSetMode=function(mode){window.wxMode=mode;map.setMaxPitch(mode==="2d"?0:85);map.setTerrain(mode==="3d"?{source:"dem",exaggeration:1}:null);};
@@ -34,7 +34,7 @@ THREE.WebGLRenderer=function(...args){
 };
 THREE.WebGLRenderer.prototype=Renderer.prototype;
 </script><script src="/canopy-height.js" defer></script><script src="/camera-look.js" defer></script>`;
-const files=new Set(["vendor/maplibre-gl-4.7.1.js","vendor/maplibre-gl-4.7.1.css","vendor/three-0.160.1.min.js","canopy-height.js","camera-look.js"]);
+const files=new Set(["vendor/maplibre-gl-5.24.2.js","vendor/maplibre-gl-5.24.2.css","vendor/three-0.160.1.min.js","canopy-height.js","camera-look.js"]);
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,"http://127.0.0.1");
  if(url.pathname==="/"){res.setHeader("content-type","text/html; charset=utf-8");res.end(html);return;}
@@ -55,6 +55,13 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>window.map?.getTerrain()&&Number.isFinite(map.queryTerrainElevation(map.getCenter()))&&document.getElementById("veChmToggle"),undefined,{timeout:30000});
   const slide=async(id,value)=>page.locator("#"+id).evaluate((el,n)=>{el.value=String(n);el.dispatchEvent(new Event("input",{bubbles:true}));},value);
   assert.equal(await page.locator("#veCameraLook").count(),0);
+  await page.mouse.move(800,550);
+  await page.mouse.down({button:"right"});
+  await page.mouse.move(800,350,{steps:10});
+  await page.mouse.up({button:"right"});
+  await page.waitForFunction(()=>map.getPitch()>90);
+  await page.evaluate(()=>window.wxSetMode("2d"));
+  await page.evaluate(()=>window.wxSetMode("3d"));
   await page.evaluate(()=>map.setPitch(60));
   await page.locator("#veChmToggle").check();
   await page.waitForFunction(()=>map.getLayer("ve-chm-raster")&&map.getLayer("ve-chm-3d"),undefined,{timeout:30000});
