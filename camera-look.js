@@ -159,16 +159,25 @@ container.addEventListener("keydown",e=>{
  if(!highPitch()||!["+","=","-","_"].includes(e.key))return;
  e.preventDefault();e.stopImmediatePropagation();queueZoom(e.key==="-"||e.key==="_"?-1:1);
 },true);
-const gap=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
+// Preserve native two-finger gestures below free-look pitch. Above it,
+ // combine pinch, twist and vertical two-finger movement.
+function touchPose(t){
+ const dx=t[1].clientX-t[0].clientX,dy=t[1].clientY-t[0].clientY;
+ return {gap:Math.hypot(dx,dy),angle:Math.atan2(dy,dx),y:(t[0].clientY+t[1].clientY)/2};
+}
 container.addEventListener("touchstart",e=>{
  if(!highPitch()||e.touches.length!==2)return;
- gesture=gap(e.touches);map.stop();
+ gesture=touchPose(e.touches);map.stop();
  e.preventDefault();e.stopImmediatePropagation();
 },{capture:true,passive:false});
 container.addEventListener("touchmove",e=>{
- if(gesture===null||e.touches.length!==2)return;
- const next=gap(e.touches);e.preventDefault();e.stopImmediatePropagation();
- if(next>0&&gesture>0)queueZoom(Math.log2(next/gesture));gesture=next;
+ if(!gesture||e.touches.length!==2)return;
+ const next=touchPose(e.touches);e.preventDefault();e.stopImmediatePropagation();
+ const twist=Math.atan2(Math.sin(next.angle-gesture.angle),Math.cos(next.angle-gesture.angle))*180/Math.PI;
+ const base=pendingLook||{pitch:map.getPitch(),bearing:map.getBearing()};
+ pendingLook={pitch:base.pitch+(gesture.y-next.y)*.35,bearing:base.bearing-twist};
+ if(next.gap>0&&gesture.gap>0)queueZoom(Math.log2(next.gap/gesture.gap));
+ gesture=next;queue();
 },{capture:true,passive:false});
 for(const event of ["touchend","touchcancel"])container.addEventListener(event,()=>{gesture=null;},true);
 // A different map control may lower the pitch. Re-anchor the actual new eye.
