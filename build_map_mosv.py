@@ -425,11 +425,11 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
     stage_dlt_fallback(dest)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=10" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=11" defer></script>\n</body>',1)
     subprocess.run(["node","--check","camera-look.js"],check=True)
     subprocess.run(["node","tests/camera-look.cjs"],check=True)
     shutil.copy2("camera-look.js",dest/"camera-look.js")
-    s=s.replace("</body>",'<script src="camera-look.js?v=4" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="camera-look.js?v=5" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
