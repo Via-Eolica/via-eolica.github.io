@@ -127,6 +127,7 @@ function start(){
    classInputs.forEach(input=>{input.checked=false;});applyFilter();
  });
  function onClick(e){
+   if(window.veCadastreOwnsClick?.(e))return;
    const f=e.features?.[0];if(!f)return;
    const box=document.createElement("div");
    const title=document.createElement("strong");title.textContent="Физически блок (МЗХ, 2025)";box.append(title);
@@ -201,3 +202,4 @@ function loadLib(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",loadLib);else loadLib();
 })();
+

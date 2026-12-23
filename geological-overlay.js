@@ -36,6 +36,7 @@ function order(m){
  for(const id of geology)m.moveLayer(id,"soil-bg-fill");
 }
 function popup(m,e,c){
+ if(window.veCadastreOwnsClick?.(e))return;
  if(!e.features?.length)return;
  const box=mk("div"),title=mk("strong",c.name);box.append(title);
  for(const [k,v] of Object.entries(e.features[0].properties||{}))box.append(mk("div",k+": "+String(v)));
@@ -157,3 +158,4 @@ async function init(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
+

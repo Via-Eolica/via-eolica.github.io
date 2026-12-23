@@ -1,0 +1,11 @@
+const assert=require("node:assert/strict");
+const {topLayers}=require("../thematic-layer-order.js");
+const boundaries=["wxnat-line","wxnat-t-line","wxnat-t-part","wxnat-t-ban"];
+let ids=["osm","wxnat-line","ve-eso-lines","wxnat-t-part","wxnat-t-fill","wxnat-t-ban","ve-wind-projects-turbines","via-cadastre","wxnat-t-line","ve-wind-existing-turbines","ve-wind-turbines-3d","late-raster"];
+const expected=["ve-eso-lines","ve-wind-existing-turbines","ve-wind-projects-turbines","ve-wind-turbines-3d",...boundaries];
+assert.deepEqual(topLayers(ids),expected);
+assert.deepEqual(topLayers(ids.filter(x=>x!=="wxnat-t-part")),expected.filter(x=>x!=="wxnat-t-part"));
+assert.deepEqual(topLayers(["osm","wxnat-fill","wxnat-line","wxnat-t-fill"]),["wxnat-line"]);
+ids=ids.filter(x=>!expected.includes(x)).concat(expected,"new-fill");
+assert.deepEqual(topLayers(ids),expected);
+console.log("PASS protected-area and Natura outlines above every thematic layer");

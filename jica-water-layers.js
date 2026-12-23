@@ -145,6 +145,7 @@ function init(){
  }});
  const clicks=all.flatMap(cfg=>layerIds(cfg[0]).map(id=>[id,cfg[1]]));
  m.on("click",e=>{
+    if(window.veCadastreOwnsClick?.(e))return;
     let hits=[];
     for(const [id,name] of clicks){
       if(!m.getLayer(id))continue;
@@ -163,3 +164,4 @@ function init(){
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();
 })();
+

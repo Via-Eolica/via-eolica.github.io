@@ -52,7 +52,7 @@ function responseRange(route,buf,type){
   const base="http://127.0.0.1:"+server.address().port;
   const page=await browser.newPage({viewport:{width:430,height:800},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("VIA PAGE ERROR:",e.message);});
-  let actualChmReads=0,actualDemReads=0;
+  let actualChmReads=0,actualDemReads=0,actualCadQueries=0;
   // Neutral, tiny local service substitutions prevent failures of unrelated
   // public endpoints from obscuring camera behavior. All Via Eolica files
   // are served from the actual generated site.
@@ -69,6 +69,16 @@ function responseRange(route,buf,type){
   const routeHandler=route=>{
     const url=route.request().url();
     if(url.startsWith(base))return route.continue();
+    if(url.startsWith("https://inspire.cadastre.bg/arcgis/services/Cadastral_Parcel/MapServer/WmsServer")){
+      const q=new URL(url).searchParams;
+      if(q.get("REQUEST")==="GetFeatureInfo"){
+        actualCadQueries++;
+        assert.equal(q.get("QUERY_LAYERS"),"0");
+        assert.equal(q.get("INFO_FORMAT"),"application/geo+json");
+        return route.fulfill({status:200,contentType:"application/geo+json",headers:{"access-control-allow-origin":"*"},body:JSON.stringify({type:"FeatureCollection",features:[{type:"Feature",geometry:null,properties:{nationalCadastralReference:"07257.51.227",areaValue:"595902",areaValue_uom:"m2",validFrom:"2/19/2008",beginLifespanVersion:"2/10/2017 3:05:01 PM",validTo:"Null"}}]})});
+      }
+      return responseRange(route,Buffer.from(neutral,"base64"),"image/png");
+    }
     if(url.startsWith("https://data.source.coop/tge-labs/meta-chm-v2/chm/1203230220.tif")){
       actualChmReads++;return responseRange(route,chm,"image/tiff");
     }
@@ -86,6 +96,35 @@ function responseRange(route,buf,type){
   await page.context().route("**/*",routeHandler);
   await page.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>window.map&&map.loaded()&&window.THREE&&window.GeoTIFF&&document.getElementById("veWindExistingToggle")&&document.getElementById("veChmToggle"),undefined,{timeout:45000});
+  await page.waitForFunction(()=>document.getElementById("cadToggle")&&window.veCadastreHandleClick,undefined,{timeout:15000});
+  await page.evaluate(()=>{
+    map.jumpTo({center:[28.45,43.4],zoom:18,pitch:0});
+    const cb=document.getElementById("cadToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await page.waitForFunction(()=>map.getLayer("via-cadastre"));
+  await page.evaluate(()=>{
+    const lngLat=new maplibregl.LngLat(28.45013,43.40017);
+    map.fire("click",{lngLat,point:map.project(lngLat),originalEvent:new MouseEvent("click")});
+  });
+  await page.waitForFunction(()=>document.querySelector(".ve-cadastre-popup")?.textContent.includes("07257.51.227"),undefined,{timeout:15000});
+  const cadText=await page.locator(".ve-cadastre-popup").innerText();
+  assert.ok(cadText.replace(/\s/g,"").includes("595902м²")&&!cadText.includes("Null")&&actualCadQueries>0);
+  await page.evaluate(()=>{
+    const ids=["wxnat-line","wxnat-t-line","wxnat-t-part","wxnat-t-ban"];
+    window.integrationBoundaryAdded=[];
+    map.addSource("ve-test-protected",{type:"geojson",data:{type:"Feature",properties:{},geometry:{type:"Polygon",coordinates:[[[28.449,43.399],[28.451,43.399],[28.451,43.401],[28.449,43.401],[28.449,43.399]]]}}});
+    for(const id of ids)if(!map.getLayer(id)){map.addLayer({id,type:"line",source:"ve-test-protected",paint:{"line-color":"#ff0000","line-width":2}});integrationBoundaryAdded.push(id);}
+    map.addLayer({id:"ve-test-late-fill",type:"fill",source:"ve-test-protected",paint:{"fill-color":"#00ff00"}});
+  });
+  await page.waitForFunction(()=>map.getStyle().layers.slice(-4).map(x=>x.id).join(",")==="wxnat-line,wxnat-t-line,wxnat-t-part,wxnat-t-ban",undefined,{timeout:15000});
+  await page.evaluate(()=>{
+    const cb=document.getElementById("cadToggle");cb.checked=false;cb.dispatchEvent(new Event("change",{bubbles:true}));
+    map.removeLayer("ve-test-late-fill");
+    for(const id of integrationBoundaryAdded)map.removeLayer(id);
+    map.removeSource("ve-test-protected");
+  });
+  assert.equal(await page.locator(".ve-cadastre-popup").count(),0);
+  console.log("PASS real Via Eolica cadastral metadata popup and topmost protected outlines");
   await page.evaluate(()=>{
     window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,yaw:null};
     // Controlled visual regression; actual solar computations are separately

@@ -227,6 +227,7 @@ function init(){
  }
  m.on("click",async event=>{
    clearHover();
+   if(window.veCadastreOwnsClick?.(event)){tapVersion++;popup?.remove();return;}
    if(!states.some(state=>state.box.checked&&state.archive))return;
    if(event.veWindTurbine||blockedAt(event.point))return;
    const version=++tapVersion;
@@ -244,3 +245,4 @@ function init(){
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();
 })();
+

@@ -1,8 +1,18 @@
 /* Via Eolica thematic layering and consistent left-menu order.
-   Top to bottom: Wind parks, ESO, theme, grid, Natura 2000, protected territories, priority zones, JICA water, physical blocks.
+   Boundary strokes of Natura 2000 and protected territories always topmost;
+   wind parks and ESO follow, then the remaining thematic fills.
    No layers/sources are deleted; existing visibility and filters are retained. */
 (function(){
 "use strict";
+const BOUNDARIES=["wxnat-line","wxnat-t-line","wxnat-t-part","wxnat-t-ban"];
+function topLayers(ids){
+ const high=[...ids.filter(id=>/^ve-eso-/.test(id)),...ids.filter(id=>/^ve-wind-existing-turbines(?:-styled)?$/.test(id)),...ids.filter(id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id))];
+ if(ids.includes("ve-wind-turbines-3d"))high.push("ve-wind-turbines-3d");
+ // Draw the existing native line layers, not a second copy: retain
+ // independent SPA/SCI filters, dashed restrictions and visibility.
+ return [...high,...BOUNDARIES.filter(id=>ids.includes(id))];
+}
+if(typeof module==="object"&&module.exports){module.exports={topLayers};return;}
 function getMap(){
  try{if(typeof map!=="undefined"&&map&&map.getStyle)return map;}catch(_){}
  return window.map?.getStyle?window.map:null;
@@ -62,7 +72,7 @@ function orderMap(){
  const firstPriority=priority.find(id=>map.getLayer(id));
  const firstWater=jica.find(id=>map.getLayer(id));
  const anchor=firstNature||firstPriority||firstWater;
- if(!anchor&&!ids.some(id=>isWind(id)||isEso(id)))return;
+ if(!anchor&&!topLayers(ids).length)return;
  const overlays=firstNature?[...physical,...jica,...priority]:
    firstPriority?[...physical,...jica]:[...physical];
  busy=true;
@@ -79,13 +89,11 @@ function orderMap(){
        next=id;
      }
    }
-   // The style array is bottom-to-top. Keep the two highest priority
-   // groups in a contiguous suffix: ESO directly below all wind markers.
-   // Re-read after the lower-group moves and preserve the relative order
-   // within both groups, even if another overlay was added asynchronously.
+   // The style array is bottom-to-top. Keep wind/ESO and native protected
+   // strokes in a single stable suffix, with the strokes after all rasters,
+   // fills, symbols and the 3D models. Avoid repeated conflicting moves.
    const current=layerIds();
-   const high=[...current.filter(isEso),...current.filter(isExistingWind),...current.filter(isProjectWind)];
-   if(current.includes(modelId))high.push(modelId);
+   const high=topLayers(current);
    if(high.length){
      const top=current.slice(-high.length);
      if(high.some((id,index)=>id!==top[index])){
@@ -115,3 +123,4 @@ function init(){
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();
 })();
+
