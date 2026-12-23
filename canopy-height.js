@@ -8,8 +8,8 @@ const DLT_ROOT="https://image.discomap.eea.europa.eu/arcgis/rest/services/GioLan
 const DLT_LINK="https://www.eea.europa.eu/en/datahub/datahubitem-view/7e5a685c-7890-47da-910b-2942f06a287a";
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0 · <a href="'+DLT_LINK+'" target="_blank" rel="noopener">Copernicus CLMS / EEA DLT 2018 (10 m)</a>';
 // Bounded CPU/GPU work; reserve most of the frame for the map and terrain.
-const DESKTOP_TRIANGLES=240000, MOBILE_TRIANGLES=100000;
-const DESKTOP_POINTS=4000, MOBILE_POINTS=2000;
+const DESKTOP_TRIANGLES=900000, MOBILE_TRIANGLES=450000;
+const DESKTOP_POINTS=16000, MOBILE_POINTS=8000;
 const BUILD_SLICE_MS=5, QUIET_MS=240;
 function spreadOrder(list){
  const n=list.length;if(n<2)return list;
@@ -35,7 +35,7 @@ function localVegetationBounds(camera,distance,bearing){
  return [lon((cx+dx-d-.5)*WORLD),lat((.5-cy-dy-d)*WORLD),
          lon((cx+dx+d-.5)*WORLD),lat((.5-cy-dy+d)*WORLD)];
 }
-const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=12, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
+const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=32, NATIVE_ZOOM=20, MIN_3D_ZOOM=12.5;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function tileBounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
@@ -760,7 +760,7 @@ function createVegetationModels(map,visible){
      // Keep a lightweight, representative subset while moving. Never run
      // terrain sampling or instance reconstruction inside the render loop.
      const moving=map.isMoving()||performance.now()<quietUntil;
-     const fraction=moving?(mobile?.30:.40):1;
+     const fraction=1;
      for(const b of bundles.values()){
        if(!b.activeCount)continue;
        const count=Math.max(1,Math.floor(b.activeCount*fraction));
