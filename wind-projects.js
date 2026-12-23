@@ -322,8 +322,10 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      }
      invalidate();
    },
-   render(gl,matrix){
+   render(gl,input){
      rendered=false;
+     const matrix=input?.defaultProjectionData?.mainMatrix||input;
+     if(!matrix||matrix.length!==16)return;
      if(!renderer||window.wxMode!=="3d"||map.getZoom()<DETAIL_ZOOM)return;
      projection.fromArray(matrix).multiply(originMatrix);
      if(!camera.projectionMatrix.equals(projection)){
