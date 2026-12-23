@@ -37,7 +37,7 @@ function turbineLayout({pixels,metres},rd=PROJECT_RD){
    "icon-allow-overlap":true,"icon-ignore-placement":true,
    "icon-rotation-alignment":"map","icon-pitch-alignment":"map"};
 }
-const DATA="data/wind-projects.geojson?v=1";
+const DATA="data/wind-projects.geojson?v=2";
 
 async function loadTurbineStyle(){
  const image=new Image();
@@ -783,9 +783,13 @@ function init(){
      if(p.settlement)detail(box,p.settlement);
      if(p.parcel_id)detail(box,"ПИ "+p.parcel_id);
      detail(box,project.procedure);
-     reference(box,"Преписка в регистъра на МОСВ",project.registry);
+     // Independent official publications remain accessible even when
+     // the central EIA register cannot respond. Keep the original deep link.
      if(project.decision)reference(box,"Решение на компетентния орган",project.decision);
-     if(project.notice)reference(box,"Координатна таблица в уведомлението",project.notice);
+     if(project.announcement)reference(box,"Официално съобщение на РИОСВ",project.announcement);
+     if(project.registry)reference(box,"Преписка в регистъра на МОСВ",project.registry);
+     if(project.notice)reference(box,"Координатна таблица в уведомлението (регистър)",project.notice);
+     if(project.decision||project.announcement)detail(box,"При недостъпен регистър ползвайте официалния документ по-горе.");
    }else{
      heading.textContent=p.farm_name||p.name||"Съществуващ ветрогенератор";box.append(heading);
      if(p.name&&p.name!==heading.textContent)detail(box,p.name);

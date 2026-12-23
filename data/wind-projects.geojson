@@ -24,6 +24,7 @@
       "name": "ВЕП „Красен“",
       "color": "#007d82",
       "registry": "https://registers.moew.government.bg/ovos/lot/48566",
+      "announcement": "https://www.riosv-varna.bg/Prevantivna%20dejnost/Syobshtenia/2024/26-00-6836.pdf",
       "procedure": "Задължителна ОВОС · преписка ВА-ОВОС-164-2024",
       "coordinate_source": "Krasen - uvedomlenie.csv · WGS 84"
     },
@@ -32,6 +33,7 @@
       "name": "ВЕП „Гама Уинд“",
       "color": "#245ab8",
       "registry": "https://registers.moew.government.bg/ovos/lot/40665",
+      "announcement": "https://www.riosv-varna.bg/Prevantivna%20dejnost/Syobshtenia/2022/26-00-2743.pdf",
       "procedure": "Уведомление от 28.04.2022 г. · преписка ВА-ОВОС-150-2022",
       "notice": "https://registers.moew.government.bg/ovos/file?fileKey=bfbe57f9-cda2-4cf4-a5d0-9248fc22df8c&fileName=R+UVEDOMLENYE.pdf",
       "coordinate_source": "Уведомление от 28.04.2022 г., стр. 6–8 · WGS 84"

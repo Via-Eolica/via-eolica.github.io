@@ -125,6 +125,35 @@ function responseRange(route,buf,type){
   });
   assert.equal(await page.locator(".ve-cadastre-popup").count(),0);
   console.log("PASS real Via Eolica cadastral metadata popup and topmost protected outlines");
+  const projectCatalog=JSON.parse(fs.readFileSync(path.join(root,"data/wind-projects.geojson"),"utf8"));
+  await page.waitForFunction(()=>map.getLayer("ve-wind-projects-turbines")&&document.getElementById("veWindProjectsToggle")&&!document.getElementById("veWindProjectsToggle").disabled,undefined,{timeout:15000});
+  const projectToggleBefore=await page.evaluate(()=>{
+    const cb=document.getElementById("veWindProjectsToggle"),was=cb.checked;
+    cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));return was;
+  });
+  for(const project of projectCatalog.projects){
+    const coordinates=projectCatalog.features.find(f=>f.properties.project_id===project.id).geometry.coordinates;
+    await page.evaluate(c=>map.jumpTo({center:c,zoom:12,pitch:0}),coordinates);
+    await page.waitForFunction(({coordinates,id})=>map.queryRenderedFeatures(map.project(coordinates),{layers:["ve-wind-projects-turbines"]}).some(f=>f.properties.project_id===id),{coordinates,id:project.id},{timeout:20000});
+    await page.evaluate(c=>{
+      const lngLat=new maplibregl.LngLat(...c);
+      map.fire("click",{lngLat,point:map.project(lngLat),originalEvent:new MouseEvent("click")});
+    },coordinates);
+    const popup=page.locator(".ve-wind-turbine-popup");
+    await popup.waitFor();
+    assert.ok((await popup.innerText()).includes(project.name));
+    const links=await popup.locator("a").evaluateAll(as=>as.map(a=>({href:a.href,target:a.target,text:a.textContent})));
+    const documentUrl=project.decision||project.announcement;
+    assert.ok(documentUrl&&links.some(a=>a.href===documentUrl&&a.target==="_blank"),"verified official alternative for "+project.id);
+    assert.ok(links.some(a=>a.href===project.registry&&a.target==="_blank"),"original registry link retained");
+    if(project.announcement)assert.ok(links.some(a=>a.href===project.announcement&&a.text.includes("съобщение")));
+    if(project.notice)assert.ok(links.some(a=>a.href===project.notice));
+    await popup.locator("..").locator(".maplibregl-popup-close-button").evaluateAll(buttons=>buttons.forEach(b=>b.click()));
+  }
+  await page.evaluate(was=>{
+    const cb=document.getElementById("veWindProjectsToggle");cb.checked=was;cb.dispatchEvent(new Event("change",{bubbles:true}));
+  },projectToggleBefore);
+  console.log("PASS all four actual turbine popups retain registry links and verified alternative official documents");
   await page.evaluate(()=>{
     window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,yaw:null};
     // Controlled visual regression; actual solar computations are separately
