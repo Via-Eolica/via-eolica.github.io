@@ -476,6 +476,16 @@ with tempfile.TemporaryDirectory() as tmp:
     (dest/"assets").mkdir(exist_ok=True)
     shutil.copy2("assets/sky-sunny.webp",dest/"assets/sky-sunny.webp")
     s=s.replace("</body>",'<script src="sky-3d.js?v=13" defer></script>\n</body>',1)
+    # Independent Google 3D prototype: never load Google on the existing map,
+    # and never deploy a shared API key. The user supplies a personal test key.
+    mode_anchor = '<a id="to3d" class="on">3D</a></span>'
+    assert s.count(mode_anchor)==1, "Cannot find the native 2D/3D mode selector"
+    s=s.replace(mode_anchor, '<a id="to3d" class="on">3D</a><a id="veGoogle3dLaunch" href="google-3d.html" target="_blank" rel="noopener noreferrer" title="Google 3D – отделен тест / separate test">Google 3D</a></span>',1)
+    for name in ("google-3d.html","google-3d.css","google-3d-camera.js","google-3d-viewer.js"):
+        shutil.copy2(name,dest/name)
+    for name in ("google-3d-camera.js","google-3d-viewer.js"):
+        subprocess.run(["node","--check",name],check=True)
+    s=s.replace("</body>",'<script src="google-3d-camera.js?v=1" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
@@ -484,6 +494,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with tempfile.TemporaryDirectory() as test_deps:
             subprocess.run(["npm","install","--prefix",test_deps,"--no-save","--no-audit","--no-fund","playwright-core@1.62.1"],check=True)
             test_env = dict(os.environ, NODE_PATH=str(Path(test_deps)/"node_modules"), CHROME_PATH=chrome)
+            subprocess.run(["node","tests/google-3d-live.cjs",str(dest)],env=test_env,check=True)
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):
         raise RuntimeError("Chrome required for the restored native-camera test")
