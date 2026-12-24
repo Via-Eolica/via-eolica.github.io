@@ -337,6 +337,33 @@ function shadowShape(geometry){
  base=Math.max(1,Math.min(5,base));top=Math.max(.7,Math.min(base,top));
  return {hub,base,top,radius};
 }
+function kaliakraTower(three,geometry,shape){
+ const body=geometry.body.clone(),position=body.attributes.position,normal=body.attributes.normal;
+ if(position.count!==2267)throw Error("Invalid tower geometry");
+ const rotorScale=FARM_DIMENSIONS.kaliakra[1]/(2*shape.radius);
+ const base=2/rotorScale,top=1.25/rotorScale;
+ let oldBase=0,oldTop=0;
+ for(let i=2043;i<position.count;i++){
+   const z=position.getZ(i),r=Math.hypot(position.getX(i),position.getY(i));
+   if(Math.abs(z-.975)<.001)oldBase=Math.max(oldBase,r);
+   if(Math.abs(z-99.525)<.001)oldTop=Math.max(oldTop,r);
+ }
+ if(!oldBase||!oldTop)throw Error("Invalid tower rings");
+ const n=new three.Vector3(),slope=(base-top)/(99.525-.975);
+ for(let i=2043;i<position.count;i++){
+   const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+   const upper=z>90,k=upper?top/oldTop:base/oldBase;
+   position.setXYZ(i,x*k,y*k,z);
+   n.fromBufferAttribute(normal,i);
+   if(z>=.974&&Math.abs(n.z)<.05){
+     n.set(n.x,n.y,Math.hypot(n.x,n.y)*slope).normalize();
+   }else n.set(n.x/k,n.y/k,n.z).normalize();
+   normal.setXYZ(i,n.x,n.y,n.z);
+ }
+ position.needsUpdate=true;normal.needsUpdate=true;
+ body.computeBoundingSphere();body.computeBoundingBox();
+ return {body,radii:[base,top]};
+}
 function obstructionLights(three,count){
  const g=new three.BufferGeometry(),positions=new Float32Array(count*3);
  g.setAttribute("position",new three.BufferAttribute(positions,3).setUsage(three.DynamicDrawUsage));
@@ -472,6 +499,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const rotorTilt=new three.Matrix4().makeRotationX(-three.MathUtils.degToRad(ROTOR_TILT_DEGREES));
  const rotorOffset=new three.Vector3(0,-ROTOR_FRONT_CLEARANCE,0).applyMatrix4(rotorTilt);
  const rotorCenter=geometry.hub.clone().add(rotorOffset);
+ const isKaliakra=f=>!isGhost(f)&&f.properties.k==="turbine"&&f.properties.farm_code==="kaliakra";
+ const towerCount=features.filter(isKaliakra).length;
+ const tower=towerCount?kaliakraTower(three,geometry,modelShape):null;
  const goldenAngle=Math.PI*(3-Math.sqrt(5));
  const locations=features.map((feature,index)=>{
    const coordinates=feature.geometry.coordinates;
@@ -479,7 +509,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const groundScale=anchor.meterInMercatorCoordinateUnits();
    const rotorRpm=isGhost(feature)?0:feature.properties.k==="turbine"?EXISTING_ROTOR_RPM:PROJECT_ROTOR_RPM;
    const dimensions=turbineModelDimensions(feature,tipHeight,modelShape,rotorOffset.z);
-   return {feature,coordinates,anchor,groundScale,scale:groundScale*dimensions.rotor,verticalScale:groundScale*dimensions.vertical,
+   return {feature,wideTower:isKaliakra(feature),coordinates,anchor,groundScale,scale:groundScale*dimensions.rotor,verticalScale:groundScale*dimensions.vertical,
      rotorAngle:((index+1)*goldenAngle)%(2*Math.PI),rotorSpeed:rotorRpm*RADIANS_PER_RPM_MILLISECOND};
  });
  const origin=locations[0].anchor;
@@ -492,10 +522,11 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  geometry.body.computeBoundingSphere();
  const modelBounds=geometry.body.boundingSphere.clone()
    .union(geometry.rotor.boundingSphere.clone().translate(rotorCenter));
+ if(tower)modelBounds.union(tower.body.boundingSphere);
  const frustum=new three.Frustum(),footprint=new three.Box3();
  const corner=new three.Vector3(),bounds=new three.Sphere();
- const displayed=[],solidDisplayed=[],ghostDisplayed=[];
- let renderer,scene,material,rotorMaterial,ghostMaterial,shadowMesh,meshes=[],ghostMeshes=[],dirty=true,rendered=false,
+ const displayed=[],solidDisplayed=[],ghostDisplayed=[],standardBodies=[],wideBodies=[];
+ let renderer,scene,material,rotorMaterial,ghostMaterial,shadowMesh,towerMesh,meshes=[],ghostMeshes=[],dirty=true,rendered=false,
      terrainShadows,lights,ambient,daylight,solarKey="",solarState=null;
  const shadows=window.VETurbineShadows,shadowOwner={},shape={...modelShape,rotor:rotorCenter,tilt:three.MathUtils.degToRad(ROTOR_TILT_DEGREES)},nightUniform={value:0};
  const updateSolar=()=>{
@@ -521,9 +552,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    footprint.makeEmpty();
    for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1])
      footprint.expandByPoint(corner.set(x,y,z).applyMatrix4(camera.projectionMatrixInverse));
-   displayed.length=0;solidDisplayed.length=0;ghostDisplayed.length=0;
+   displayed.length=0;solidDisplayed.length=0;ghostDisplayed.length=0;standardBodies.length=0;wideBodies.length=0;
    for(const location of locations){
-     const {feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed}=location;
+     const {feature,wideTower,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed}=location;
      if(!isVisible(feature))continue;
      const x=anchor.x-origin.x,y=anchor.y-origin.y;
      bounds.radius=modelBounds.radius*Math.max(scale,verticalScale)+Math.abs(verticalScale-scale)*geometry.hub.z;
@@ -547,7 +578,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.copy(yawMatrix).scale(size.set(scale,scale,verticalScale));
      instance.setPosition(x,y,z);
      const batch=ghost?ghostDisplayed:solidDisplayed,index=batch.length;
-     (ghost?ghostMeshes:meshes)[0].setMatrixAt(index,instance);
+     const bodyRows=ghost?ghostDisplayed:wideTower?wideBodies:standardBodies;
+     const bodyMesh=ghost?ghostMeshes[0]:wideTower?towerMesh:meshes[0];
+     bodyMesh.setMatrixAt(bodyRows.length,instance);
      if(!ghost){
         
        instance.makeScale(12*scale,12*scale,scale);
@@ -559,13 +592,15 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      yawOffset.copy(rotorCenter).applyMatrix4(yawMatrix);
      const rotorZ=yawOffset.z*scale+geometry.hub.z*(verticalScale-scale);
      const item={feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed,yaw,baseZ:z,shadowSpin:rotorAngle,
+       ...(wideTower?{towerRadii:tower.radii}:{}),
        rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ,
        x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+rotorZ};
-     batch.push(item);displayed.push(item);
+     batch.push(item);if(!ghost)bodyRows.push(item);displayed.push(item);
    }
-   for(const [batch,rows] of [[meshes,solidDisplayed],[ghostMeshes,ghostDisplayed]]){
-     batch[0].count=rows.length;batch[1].count=rows.length;
-     batch[0].instanceMatrix.needsUpdate=true;batch[0].computeBoundingSphere();
+   meshes[1].count=solidDisplayed.length;ghostMeshes[1].count=ghostDisplayed.length;
+   for(const [mesh,rows] of [[meshes[0],standardBodies],[ghostMeshes[0],ghostDisplayed],[towerMesh,wideBodies]]){
+     if(!mesh)continue;
+     mesh.count=rows.length;mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
    }
    shadowMesh.count=solidDisplayed.length;
    shadowMesh.instanceMatrix.needsUpdate=true;
@@ -615,8 +650,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const inverse=camera.projectionMatrixInverse;
    const start=ray.ray.origin.set(x,y,-1).applyMatrix4(inverse);
    ray.ray.direction.set(x,y,0).applyMatrix4(inverse).sub(start).normalize();
-   const hit=ray.intersectObjects([...meshes,...ghostMeshes],false)[0];
-   return hit&&(ghostMeshes.includes(hit.object)?ghostDisplayed:solidDisplayed)[hit.instanceId]?.feature;
+   const hit=ray.intersectObjects([...meshes,...ghostMeshes,...(towerMesh?[towerMesh]:[])],false)[0];
+   return hit&&(hit.object===towerMesh?wideBodies:hit.object===meshes[0]?standardBodies:ghostMeshes.includes(hit.object)?ghostDisplayed:solidDisplayed)[hit.instanceId]?.feature;
  }
  const layer={
    id:MODEL_LAYER,type:"custom",renderingMode:"3d",
@@ -645,7 +680,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
        side:three.FrontSide,depthWrite:false,depthTest:true,toneMapped:false});
      const ghostCount=Math.max(1,locations.filter(l=>isGhost(l.feature)).length);
      ghostMeshes=[geometry.body,geometry.rotor].map(part=>new three.InstancedMesh(part,ghostMaterial,ghostCount));
-     for(const mesh of [...meshes,...ghostMeshes]){
+     towerMesh=tower?new three.InstancedMesh(tower.body,material,towerCount):null;
+     for(const mesh of [...meshes,...ghostMeshes,...(towerMesh?[towerMesh]:[])]){
        mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);
        mesh.count=0;
        scene.add(mesh);
@@ -679,14 +715,14 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    },
    onRemove(){
      forecast.stop();
-     for(const mesh of [...meshes,...ghostMeshes])mesh.dispose();
+     for(const mesh of [...meshes,...ghostMeshes,...(towerMesh?[towerMesh]:[])])mesh.dispose();
      material?.dispose();rotorMaterial?.dispose();ghostMaterial?.dispose();
      shadows?.clear(shadowOwner);terrainShadows?.dispose();terrainShadows=null;
      lights?.geometry.dispose();lights?.material.dispose();lights=null;
      if(shadowMesh){shadowMesh.material.map.dispose();shadowMesh.material.dispose();shadowMesh.geometry.dispose();shadowMesh.dispose();shadowMesh=null;}
      
      renderer?.dispose();
-     meshes=[];ghostMeshes=[];
+     meshes=[];ghostMeshes=[];towerMesh=null;
      renderer=scene=material=ghostMaterial=null;
      rendered=false;
    }

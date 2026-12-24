@@ -23,12 +23,15 @@ const S=require("../turbine-shadows.js"),path=require("node:path");
    angle.set([1,0,0,1]);gl.uniform4fv(u("veShadowAngle[0]"),angle);data.rotatedBlade=sample(0,139,0);
    gl.uniform1fv(u("veShadowVertical[0]"),new Float32Array(max).fill(1.5));angle.set([1,0,1,0]);gl.uniform4fv(u("veShadowAngle[0]"),angle);
    data.raisedTower=sample(0,120,0);data.raisedBlade=sample(0,189,0);
+   gl.uniform1fv(u("veShadowVertical[0]"),new Float32Array(max).fill(1));const radii=new Float32Array(max*2);radii.set([6,5]);
+   gl.uniform2fv(u("veShadowTower[0]"),radii);data.wideTower=sample(5,50,0);data.wideCrown=sample(5,30,20);
    gl.uniform1i(u("veShadowCount"),0);data.disabled=sample(0,50,0);
    return data;
   },{source:S.GLSL,max:S.MAX});
   console.log(result);
   assert.ok(result.flatTower>65&&result.highCrown>65&&result.aboveTower===0&&result.unlitOutside===0);
   assert.ok(result.blade>40&&result.bladeRaised>40&&result.rotatedBlade<10&&result.raisedTower>65&&result.raisedBlade>40&&result.disabled===0);
+  assert.ok(result.wideTower>65&&result.wideCrown>65);
   console.log("PASS real WebGL receiver shaders: terrain, raised canopy, rotating blade, outside silhouette, disabled");
   if(process.env.THREE_PATH){
     const errors=[];page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});

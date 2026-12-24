@@ -162,7 +162,7 @@ function responseRange(route,buf,type){
   },projectToggleBefore);
   console.log("PASS all four actual turbine popups retain registry links and verified alternative official documents");
   await page.evaluate(()=>{
-    window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,stars:0,yaw:null};
+    window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,stars:0,yaw:null,wideTower:0};
     // Controlled visual regression; actual solar computations are separately
     // tested for seasons and negative elevation. No fake production data.
     const realState=window.veSolarScene.state;
@@ -186,6 +186,9 @@ function responseRange(route,buf,type){
           if(m.material?.isMeshPhongMaterial){
             if(integrationDraws.yaw===null){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
             integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
+            const p=m.geometry.attributes.position;
+            if(p.count===2267&&p.getX(2153)>3.4&&p.getX(2153)<3.6)
+              integrationDraws.wideTower=Math.max(integrationDraws.wideTower,m.count);
           }
           if(m.userData?.veCanopyRole==="crowns"){integrationDraws.crowns=Math.max(integrationDraws.crowns,m.count);integrationDraws.plants=Math.max(integrationDraws.plants,m.count);const lod=m.userData.veCanopyLOD;integrationDraws.lods[lod]=Math.max(integrationDraws.lods[lod]||0,m.count);}
         });
@@ -202,6 +205,7 @@ function responseRange(route,buf,type){
     const cb=document.getElementById("veChmToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
   });
   await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.surfaces>0&&integrationDraws.crowns>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
+  await page.waitForFunction(()=>integrationDraws.wideTower>0,undefined,{timeout:15000});
   const scale=await page.evaluate(()=>{
     const c=map.getCenter(),base=maplibregl.MercatorCoordinate.fromLngLat(c,0);
     const top=maplibregl.MercatorCoordinate.fromLngLat(c,100);

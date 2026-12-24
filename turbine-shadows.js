@@ -10,6 +10,7 @@ uniform int veShadowCount;
 uniform vec4 veShadowCaster[${MAX}];
 uniform vec4 veShadowAngle[${MAX}];
 uniform float veShadowVertical[${MAX}];
+uniform vec2 veShadowTower[${MAX}];
 uniform vec4 veShadowShape; // hub height, base radius, top radius, blade radius
 uniform vec3 veShadowHub;
 uniform vec3 veShadowRotor;
@@ -47,7 +48,8 @@ float veTurbineShade(){
     float t0=max(0.,-p.z/d.z),t1=(h-p.z)/d.z;
     if(t1>=t0){
       float t=clamp(-dot(p.xy,d.xy)/max(dot(d.xy,d.xy),1.e-8),t0,t1);
-      float r=mix(veShadowShape.y,veShadowShape.z,clamp((p.z+t*d.z)/h,0.,1.));
+      vec2 tower=veShadowTower[i].x>0.?veShadowTower[i]:veShadowShape.yz;
+      float r=mix(tower.x,tower.y,clamp((p.z+t*d.z)/h,0.,1.));
       hit=max(hit,1.-smoothstep(r-.25,r+.25,length(p.xy+t*d.xy)));
     }
     if(hit>.995)break;
@@ -101,6 +103,7 @@ function receiver(T,origin,bounds){
   const uniforms={
     veShadowCount:{value:0},veShadowCaster:{value:Array.from({length:MAX},()=>new T.Vector4())},veShadowAngle:{value:Array.from({length:MAX},()=>new T.Vector4())},
     veShadowVertical:{value:new Float32Array(MAX).fill(1)},veShadowShape:{value:new T.Vector4()},veShadowHub:{value:new T.Vector3()},veShadowRotor:{value:new T.Vector3()},
+    veShadowTower:{value:Array.from({length:MAX},()=>new T.Vector2(0,0))},
     veShadowTilt:{value:new T.Vector2()},veShadowSun:{value:new T.Vector3(0,0,1)},veShadowStrength:{value:0}
   };
   let rev=-1,rows=[];
@@ -115,6 +118,7 @@ function receiver(T,origin,bounds){
     rows.forEach((r,i)=>{
       u.veShadowCaster.value[i].set(r.x-origin.x,r.y-origin.y,r.z,r.scale);
       u.veShadowVertical.value[i]=(r.d.verticalScale??r.scale)/r.scale;
+      u.veShadowTower.value[i].set(...(r.d.towerRadii||[0,0]));
       const yaw=r.d.yaw,spin=r.d.shadowSpin||0;
       u.veShadowAngle.value[i].set(Math.cos(yaw),Math.sin(yaw),Math.cos(spin),Math.sin(spin));
     });
@@ -135,7 +139,7 @@ function vegetationMaterial(T,material,origin,bounds){
       veShadowPosition=(modelMatrix*veP).xyz;`);
     shader.fragmentShader=GLSL+"\n"+shader.fragmentShader.replace("#include <opaque_fragment>","outgoingLight *= 1.0-veTurbineShade();\n#include <opaque_fragment>");
   };
-  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v2";
+  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v4";
    
    
   mat.userData.veShadowReceiver=state;

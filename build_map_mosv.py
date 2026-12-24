@@ -447,9 +447,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node","--check","turbine-shadows.js"],check=True)
     subprocess.run(["node","tests/turbine-shadows.cjs"],check=True)
     shutil.copy2("turbine-shadows.js",dest/"turbine-shadows.js")
-    s=s.replace("</body>",'<script src="turbine-shadows.js?v=4" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="turbine-shadows.js?v=5" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=26" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=27" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")

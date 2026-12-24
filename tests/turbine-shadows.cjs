@@ -21,3 +21,11 @@ S.publish(token,[row],{sun,night:true},shape);receiver.update();assert.equal(u.v
 S.publish(token,[row],{sun,night:false},shape);receiver.update();assert.equal(u.veShadowCount.value,1);
 S.clear(token);receiver.update();assert.equal(u.veShadowCount.value,0);
 console.log("PASS shadow corridor/cell selection, deduplication, rotor updates, night and cleanup");
+
+const wide={...row,towerRadii:[3.5,2.2]};
+S.publish(token,[wide],{sun,night:false},shape);receiver.update();
+assert.deepEqual(u.veShadowTower.value[0].a,[3.5,2.2]);
+S.publish(token,[row],{sun,night:false},shape);receiver.update();
+assert.deepEqual(u.veShadowTower.value[0].a,[0,0]);
+S.clear(token);
+console.log("PASS per-turbine tower radii and reset");
