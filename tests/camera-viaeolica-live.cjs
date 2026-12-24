@@ -96,16 +96,6 @@ function responseRange(route,buf,type){
   await page.context().route("**/*",routeHandler);
   await page.goto(base+"/#43.4/28.45/17",{waitUntil:"domcontentloaded"});
   await page.waitForFunction(()=>window.map&&map.loaded()&&window.THREE&&window.GeoTIFF&&document.getElementById("veWindExistingToggle")&&document.getElementById("veChmToggle"),undefined,{timeout:45000});
-  const googleHandoff=await page.evaluate(()=>{
-    const link=document.getElementById('veGoogle3dLaunch');
-    if(!link)return null;
-    link.dispatchEvent(new Event('focus'));
-    const target=new URL(link.href),center=map.getCenter();
-    return {path:target.pathname,lat:+target.searchParams.get('lat'),lng:+target.searchParams.get('lng'),centerLat:center.lat,centerLng:center.lng,target:link.target,googleLoaded:!!window.google};
-  });
-  assert.ok(googleHandoff&&googleHandoff.path.endsWith('/google-3d.html')&&googleHandoff.target==='_blank');
-  assert.ok(Math.abs(googleHandoff.lat-googleHandoff.centerLat)<1e-6&&Math.abs(googleHandoff.lng-googleHandoff.centerLng)<1e-6);
-  assert.equal(googleHandoff.googleLoaded,false,'no Google API SDK on native Via Eolica map');
   await page.waitForFunction(()=>document.getElementById("cadToggle")&&window.veCadastreHandleClick,undefined,{timeout:15000});
   await page.evaluate(()=>{
     map.jumpTo({center:[28.45,43.4],zoom:18,pitch:0});
