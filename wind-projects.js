@@ -341,26 +341,54 @@ function kaliakraTower(three,geometry,shape){
  const body=geometry.body.clone(),position=body.attributes.position,normal=body.attributes.normal;
  if(position.count!==2267)throw Error("Invalid tower geometry");
  const rotorScale=FARM_DIMENSIONS.kaliakra[1]/(2*shape.radius);
- const base=2/rotorScale,top=1.25/rotorScale;
+ const base=2/rotorScale,top=1.25/rotorScale,neck=1/rotorScale;
+ const shoulderZ=97.55,neckZ=98.12,endZ=99.525;
  let oldBase=0,oldTop=0;
+ const rim=[];
  for(let i=2043;i<position.count;i++){
    const z=position.getZ(i),r=Math.hypot(position.getX(i),position.getY(i));
    if(Math.abs(z-.975)<.001)oldBase=Math.max(oldBase,r);
-   if(Math.abs(z-99.525)<.001)oldTop=Math.max(oldTop,r);
+   if(Math.abs(z-endZ)<.001){oldTop=Math.max(oldTop,r);rim.push(i);}
  }
- if(!oldBase||!oldTop)throw Error("Invalid tower rings");
- const n=new three.Vector3(),slope=(base-top)/(99.525-.975);
+ if(!oldBase||!oldTop||rim.length!==24)throw Error("Invalid tower rings");
+ const n=new three.Vector3(),slope=(base-top)/(shoulderZ-.975);
  for(let i=2043;i<position.count;i++){
    const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
    const upper=z>90,k=upper?top/oldTop:base/oldBase;
-   position.setXYZ(i,x*k,y*k,z);
+   position.setXYZ(i,x*k,y*k,upper?shoulderZ:z);
    n.fromBufferAttribute(normal,i);
    if(z>=.974&&Math.abs(n.z)<.05){
      n.set(n.x,n.y,Math.hypot(n.x,n.y)*slope).normalize();
    }else n.set(n.x/k,n.y/k,n.z).normalize();
    normal.setXYZ(i,n.x,n.y,n.z);
  }
- position.needsUpdate=true;normal.needsUpdate=true;
+ rim.sort((i,j)=>Math.atan2(position.getY(i),position.getX(i))-Math.atan2(position.getY(j),position.getX(j)));
+ const angles=rim.map(i=>Math.atan2(position.getY(i),position.getX(i)));
+ const P=Array.from(position.array),N=Array.from(normal.array),C=Array.from(body.attributes.color.array),I=Array.from(body.index.array);
+ let lower=rim;
+ function ring(z,r,derivative){
+   const upper=[];
+   for(let j=0;j<angles.length;j++){
+     const a=angles[j],x=Math.cos(a),y=Math.sin(a);
+     upper.push(P.length/3);P.push(r*x,r*y,z);
+     n.set(x,y,-derivative).normalize();N.push(n.x,n.y,n.z);
+     const i=rim[j]*3;C.push(C[i],C[i+1],C[i+2]);
+   }
+   for(let j=0;j<upper.length;j++){
+     const k=(j+1)%upper.length;
+     I.push(lower[j],lower[k],upper[j],lower[k],upper[k],upper[j]);
+   }
+   lower=upper;
+ }
+ for(let j=1;j<=4;j++){
+   const t=j/4,f=t*t*(3-2*t);
+   ring(shoulderZ+(neckZ-shoulderZ)*t,top+(neck-top)*f,(neck-top)*6*t*(1-t)/(neckZ-shoulderZ));
+ }
+ ring(endZ,neck,0);
+ body.setAttribute("position",new three.Float32BufferAttribute(P,3));
+ body.setAttribute("normal",new three.Float32BufferAttribute(N,3));
+ body.setAttribute("color",new three.Float32BufferAttribute(C,3));
+ body.setIndex(I);
  body.computeBoundingSphere();body.computeBoundingBox();
  return {body,radii:[base,top]};
 }

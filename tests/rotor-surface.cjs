@@ -72,18 +72,36 @@ const originalBody=body.geometry,oldHub=new T.Vector3(view.getInt16(0,true)/200,
 const shape=ctx.test.shadowShape({hub:oldHub,body:originalBody,rotor});
 const tuned=ctx.test.kaliakraTower(T,{body:originalBody},shape),bp=tuned.body.attributes.position,op=originalBody.attributes.position;
 const k=61.4/(2*shape.radius);
-let base=0,top=0;
+let base=0,top=0,neck=0;
+assert.equal(bp.count,2387);
 for(let i=0;i<bp.count;i++){
- assert.equal(bp.getZ(i),op.getZ(i));
- if(i<2043){assert.equal(bp.getX(i),op.getX(i));assert.equal(bp.getY(i),op.getY(i));continue;}
+ if(i<2043){
+   assert.equal(bp.getX(i),op.getX(i));assert.equal(bp.getY(i),op.getY(i));assert.equal(bp.getZ(i),op.getZ(i));continue;
+ }
+ if(i<op.count&&Math.abs(op.getZ(i)-99.525)>.001)assert.equal(bp.getZ(i),op.getZ(i));
  const r=Math.hypot(bp.getX(i),bp.getY(i))*k;
  if(Math.abs(bp.getZ(i)-.975)<.001)base=Math.max(base,r);
- if(Math.abs(bp.getZ(i)-99.525)<.001)top=Math.max(top,r);
+ if(Math.abs(bp.getZ(i)-97.55)<.001)top=Math.max(top,r);
+ if(Math.abs(bp.getZ(i)-99.525)<.001)neck=Math.max(neck,r);
 }
-assert.ok(Math.abs(base-2)<1e-5&&Math.abs(top-1.25)<1e-5);
+assert.ok(Math.abs(base-2)<1e-5&&Math.abs(top-1.25)<1e-5&&Math.abs(neck-1)<1e-5);
 assert.ok(tuned.body.attributes.normal.array.every(Number.isFinite));
-assert.deepEqual(tuned.body.index.array,originalBody.index.array);
-assert.deepEqual(tuned.body.attributes.color.array,originalBody.attributes.color.array);
+assert.deepEqual(tuned.body.index.array.slice(0,originalBody.index.count),originalBody.index.array);
+assert.deepEqual(tuned.body.attributes.color.array.slice(0,originalBody.attributes.color.array.length),originalBody.attributes.color.array);
 assert.notEqual(bp,op);
 assert.ok(Math.abs(2*k*tuned.radii[0]-4)<1e-8&&Math.abs(2*k*tuned.radii[1]-2.5)<1e-8);
-console.log("PASS unchanged turbine body except 4m / 2.5m Kaliakra tower radii");
+const shell=originalBody.clone(),shellFaces=[];
+const all=originalBody.index.array;
+for(let i=0;i<all.length;i+=3)if(all[i]<2043&&all[i+1]<2043&&all[i+2]<2043)shellFaces.push(all[i],all[i+1],all[i+2]);
+shell.setIndex(shellFaces);shell.computeBoundingSphere();
+const mat=new T.MeshBasicMaterial({side:T.DoubleSide}),mesh=new T.Mesh(shell,mat);
+mesh.updateMatrixWorld(true);
+const ray=new T.Raycaster();
+for(let i=0;i<144;i++){
+ const a=i/144*Math.PI*2;
+ ray.set(new T.Vector3(neck/k*Math.cos(a),neck/k*Math.sin(a),90),new T.Vector3(0,0,1));
+ const points=ray.intersectObject(mesh).map(h=>h.point.z);
+ assert.ok(points.length>=2&&Math.min(...points)<99.525&&Math.max(...points)>99.525,"neck contained within nacelle");
+}
+mat.dispose();shell.dispose();
+console.log("PASS 4m / 2.5m tower; 2m neck ends inside unchanged nacelle");

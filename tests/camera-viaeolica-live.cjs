@@ -184,10 +184,10 @@ function responseRange(route,buf,type){
           if(m.userData?.veTurbineShadowTerrain&&m.visible)integrationDraws.shadows=Math.max(integrationDraws.shadows,m.geometry.index.count/3);
           if(!m.isInstancedMesh||!m.count||!m.visible)return;
           if(m.material?.isMeshPhongMaterial){
-            if(integrationDraws.yaw===null&&m.geometry.attributes.position.count===2267){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
+            if(integrationDraws.yaw===null&&(m.geometry.attributes.position.count===2267||m.geometry.attributes.position.count===2387)){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
             integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
             const p=m.geometry.attributes.position;
-            if(p.count===2267&&p.getX(2153)>3.4&&p.getX(2153)<3.6)
+            if(p.count===2387&&p.getX(2153)>3.4&&p.getX(2153)<3.6)
               integrationDraws.wideTower=Math.max(integrationDraws.wideTower,m.count);
           }
           if(m.userData?.veCanopyRole==="crowns"){integrationDraws.crowns=Math.max(integrationDraws.crowns,m.count);integrationDraws.plants=Math.max(integrationDraws.plants,m.count);const lod=m.userData.veCanopyLOD;integrationDraws.lods[lod]=Math.max(integrationDraws.lods[lod]||0,m.count);}
