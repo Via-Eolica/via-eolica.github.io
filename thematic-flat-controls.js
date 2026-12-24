@@ -27,7 +27,7 @@ function flattenNested(root){
    if(summary){
      const title=document.createElement("div");
      title.className="ve-flat-subheading";
-     title.textContent=summary.textContent;
+     title.textContent=window.veI18n?.sourceText(summary)??summary.textContent;
      summary.replaceWith(title);
    }
    if(d.querySelectorAll('input[type="checkbox"][data-jica],input[type="checkbox"][data-usagebul]').length>1){
@@ -52,7 +52,7 @@ function construct(root){
  if(!details)return;
  root.dataset.veFlatPanel="1";
  const summary=details.querySelector(":scope > summary");
- const title=summary?.textContent?.trim()||root.id;
+ const title=(window.veI18n?.sourceText(summary)??summary?.textContent)?.trim()||root.id;
  const header=document.createElement("label");
  header.className="ve-flat-layer-head";
  const cb=document.createElement("input");cb.type="checkbox";

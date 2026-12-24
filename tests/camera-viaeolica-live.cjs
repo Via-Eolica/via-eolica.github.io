@@ -109,6 +109,13 @@ function responseRange(route,buf,type){
   await page.waitForFunction(()=>document.querySelector(".ve-cadastre-popup")?.textContent.includes("07257.51.227"),undefined,{timeout:15000});
   const cadText=await page.locator(".ve-cadastre-popup").innerText();
   assert.ok(cadText.replace(/\s/g,"").includes("595902м²")&&!cadText.includes("Null")&&actualCadQueries>0);
+  await page.evaluate(()=>document.getElementById("langbtn").click());
+  await page.waitForFunction(()=>document.documentElement.lang==="en"&&document.querySelector(".ve-cadastre-popup")?.textContent.includes("Land parcel")&&document.getElementById("veWindExistingPanel")?.textContent.includes("Existing wind turbines")&&document.getElementById("veChmPanel")?.textContent.includes("VEGETATION HEIGHT"),undefined,{timeout:15000});
+  assert.ok((await page.locator(".ve-cadastre-popup").innerText()).replace(/\s/g,"").includes("595902m²"));
+  assert.equal(await page.locator("#cadToggle").isChecked(),true);
+  await page.evaluate(()=>document.getElementById("langbtn").click());
+  await page.waitForFunction(()=>document.documentElement.lang==="bg"&&document.querySelector(".ve-cadastre-popup")?.textContent.includes("Поземлен имот")&&document.getElementById("veWindExistingPanel")?.textContent.includes("Съществуващи ветрогенератори"),undefined,{timeout:15000});
+  console.log("PASS Bulgarian and English controls and parcel popup; layer selection and parcel area preserved");
   await page.evaluate(()=>{
     const ids=["wxnat-line","wxnat-t-line","wxnat-t-part","wxnat-t-ban"];
     window.integrationBoundaryAdded=[];

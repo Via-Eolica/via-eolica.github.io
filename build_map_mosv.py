@@ -446,7 +446,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("turbine-shadows.js",dest/"turbine-shadows.js")
     s=s.replace("</body>",'<script src="turbine-shadows.js?v=2" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=23" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=24" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
@@ -479,13 +479,15 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",'<script src="canopy-height.js?v=21" defer></script>\n</body>',1)
     subprocess.run(["node","--check","canopy-loading.js"],check=True)
     shutil.copy2("canopy-loading.js",dest/"canopy-loading.js")
-    s=s.replace("</body>",'<script src="canopy-loading.js?v=1" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-loading.js?v=2" defer></script>\n</body>',1)
     # Include the sky in the browser gate, not only after tests pass.
     subprocess.run(["node","tests/night-scene.cjs"],check=True)
     shutil.copy2("sky-3d.js",dest/"sky-3d.js")
     (dest/"assets").mkdir(exist_ok=True)
     shutil.copy2("assets/sky-sunny.webp",dest/"assets/sky-sunny.webp")
     s=s.replace("</body>",'<script src="sky-3d.js?v=13" defer></script>\n</body>',1)
+    shutil.copy2("ve-language.js",dest/"ve-language.js")
+    s=s.replace("</body>",'<script src="ve-language.js?v=1" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
@@ -495,6 +497,7 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["npm","install","--prefix",test_deps,"--no-save","--no-audit","--no-fund","playwright-core@1.62.1"],check=True)
             test_env = dict(os.environ, NODE_PATH=str(Path(test_deps)/"node_modules"), CHROME_PATH=chrome)
             test_env["THREE_PATH"] = str(dest/"vendor"/"three-0.160.1.min.js")
+            subprocess.run(["node","tests/language.cjs","."],env=test_env,check=True)
             subprocess.run(["node","tests/turbine-shadows-webgl.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):

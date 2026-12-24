@@ -961,7 +961,7 @@ function init(){
    existingMeta=catalog.metadata||{};
    existingData=prepareFeatures(catalog.features);
    existingToggle.label.textContent="Съществуващи ветрогенератори · "+catalog.features.length;
-   if(existingMeta.source_date)note.textContent+=" Данни от "+dateLabel(existingMeta.source_date)+".";
+   if(existingMeta.source_date)note.append(document.createTextNode(" Данни от "+dateLabel(existingMeta.source_date)+"."));
    restore();
  }).catch(error=>{existing.status.textContent="Данните за съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);});
  const inactiveRequest=loadJson(INACTIVE_DATA).then(catalog=>{

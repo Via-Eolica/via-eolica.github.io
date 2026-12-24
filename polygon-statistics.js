@@ -434,9 +434,10 @@ function init(){
    a.download="Via_Eolica_polygon_statistics_"+new Date().toISOString().slice(0,10)+"."+ext;
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  }
+ const uiText=v=>window.veI18n?.translate(v)??v;
  function summaryRows(r){return r.summary.map(x=>({
-   layer:x.layer,attribute:x.attribute,attribute_value:x.category,intersections_or_fragments:x.count,
-   method:x.method,
+   layer:uiText(x.layer),attribute:uiText(x.attribute),attribute_value:x.category,intersections_or_fragments:x.count,
+   method:uiText(x.method),
    area_m2:x.area_m2,area_dka:x.area_m2/1000,area_ha:x.area_m2/10000,
    percent_of_polygon_area:x.area_m2/r.polygon_m2*100,
    length_m:x.length_m,points_inside:x.points,
@@ -455,8 +456,8 @@ function init(){
    $("veStatsXLSX").disabled=true;
    try{
      const X=await excelLib(),book=X.utils.book_new();
-     X.utils.book_append_sheet(book,X.utils.json_to_sheet(summaryRows(current)),"Обобщение");
-     X.utils.book_append_sheet(book,X.utils.json_to_sheet(current.details),"Пресичания");
+     X.utils.book_append_sheet(book,X.utils.json_to_sheet(summaryRows(current)),uiText("Обобщение"));
+     X.utils.book_append_sheet(book,X.utils.json_to_sheet(current.details.map(x=>({...x,layer:uiText(x.layer),attribute:uiText(x.attribute),method:uiText(x.method)}))),uiText("Пресичания"));
      X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
        ["Поле","Стойност"],["Граница за анализа",current.zone?"Натура 2000 · "+current.zone.label:"Начертан полигон"],
        [current.zone?"Площ на зоната (m²)":"Площ на полигона (m²)",current.polygon_m2],
@@ -464,7 +465,7 @@ function init(){
        ["Метод","Пресичане на GeoJSON геометрии. Физическите блокове са с оригинални GeoJSONSeq геометрии. Площите са сферични, а дължините са геодезични."],
        ["Ограничения",current.warnings.join(" | ")],
        ["Забележка","Натура 2000 и защитените територии могат да са опростени. Припокриванията могат да надвишат 100%. Физическите блокове използват оригинални геометрии, разделени по територии и автоматично зареждани от GitHub. WMS не се изчисляват."]
-     ]),"Методика");
+     ].map(row=>row.map(uiText))),uiText("Методика"));
      X.writeFile(book,"Via_Eolica_polygon_statistics_"+new Date().toISOString().slice(0,10)+".xlsx");
    }catch(e){status.textContent="Експортът към Excel не успя: "+e.message;}
    finally{$("veStatsXLSX").disabled=busy||!report;}

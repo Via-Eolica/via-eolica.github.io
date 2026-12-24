@@ -11,11 +11,11 @@ function init(){
  function sync(){
    const status=document.getElementById("veChmStatus")?.textContent||"";
    const enabled=document.getElementById("veChmToggle")?.checked;
-   const loading=enabled&&/зареждане/i.test(status);
+   const loading=enabled&&/зареждане|loading/i.test(status);
    toast.style.display=loading?"block":"none";
    if(loading){
      toast.textContent=/3D/.test(status)?"◌ Зареждане на 3D растителността…":"◌ Зареждане на растителността…";
-     const other=[...document.querySelectorAll('[role="status"]')].find(e=>e!==toast&&e.textContent.includes("Зареждане на физическите блокове")&&e.getBoundingClientRect().height>0);
+     const other=[...document.querySelectorAll('[role="status"]')].find(e=>e!==toast&&/Зареждане на физическите блокове|Loading physical blocks/i.test(e.textContent)&&e.getBoundingClientRect().height>0);
      toast.style.top=other?"116px":"76px";
    }
  }
