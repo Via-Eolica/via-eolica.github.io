@@ -8,7 +8,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  let scene,camera,renderer,origin,worker,ambient,sun,texture,forestTexture,material,crownMat,trunkMat,trunkGeo,geos,viewPose=null,viewMatrix=null;
  let active=new Map(),staged=new Map(),pending=new Map(),queue=[],plan=[],signature="",serial=0,opacity=1,errors=0,working=false,scheduled=0,initial=false;
  const projection=new T.Matrix4(),originMatrix=new T.Matrix4(),matrix=new T.Matrix4(),scaleMatrix=new T.Matrix4(),position=new T.Vector3(),scale=new T.Vector3(),tint=new T.Color();
- function release(tile){if(!tile?.group)return;scene?.remove(tile.group);tile.group.traverse(m=>{if(m.isInstancedMesh)m.dispose();else if(m.isMesh)m.geometry.dispose();});}
+ function release(tile){if(!tile?.group)return;scene?.remove(tile.group);tile.group.traverse(m=>{if(m.isInstancedMesh)m.dispose();else if(m.isMesh)m.geometry.dispose();});for(const mat of tile.shadowMaterials||[])mat.dispose();}
  function allTiles(){return new Set([...active.values(),...staged.values()]);}
  function notify(){const rows=[...staged.values()];onBusy({busy:working,total:plan.length,completed:rows.length+errors,errors,positive:rows.reduce((n,t)=>n+t.mesh.positive,0),crowns:rows.reduce((n,t)=>n+t.mesh.trees.length,0),classified:rows.reduce((n,t)=>n+t.mesh.classified,0),source:rows.some(t=>t.mesh.source==="10m")?"10m":rows.some(t=>t.mesh.source==="100m")?"100m":"none"});}
  function resetPending(){for(const id of pending.keys())worker?.postMessage({id,cancel:true});pending.clear();queue=[];clearTimeout(scheduled);scheduled=0;}
@@ -84,21 +84,25 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  function buildTile(job,mesh,ground=terrain(job)){
    const lod=job.lod||"near",tile={job,mesh,ground,group:null};if(!mesh.indices.length&&!mesh.trees.length)return tile;
    const group=tile.group=new T.Group(),q=2**job.z,side=1/q;
+   const box=[job.x*side,job.y*side,(job.x+1)*side,(job.y+1)*side];
+   const shadowMaterial=mat=>{if(!window.VETurbineShadows)return mat;const copy=window.VETurbineShadows.vegetationMaterial(T,mat,origin,box);(tile.shadowMaterials??=[]).push(copy);return copy;};
+   const surfaceMat=shadowMaterial(material),treeMat=shadowMaterial(crownMat),stemMat=shadowMaterial(trunkMat);
+   const receive=m=>{if(m.material.userData.veShadowReceiver)m.onBeforeRender=()=>m.material.userData.veShadowReceiver.update();return m;};
    function coords(u,v,h){const ll=C.lnglat(job.x+u,job.y+v,job.z),meter=1/(C.WORLD*Math.cos(ll[1]*Math.PI/180));return [(job.x+u)*side-origin.x,(job.y+v)*side-origin.y,(ground.at(u,v)+h)*meter,meter];}
    function surface(heights,kind){
      const n=heights.length,p=new Float32Array(n*3),uv=new Float32Array(n*2),unit=origin.meterInMercatorCoordinateUnits();
      for(let i=0;i<n;i++){const u=mesh.uv[i*2],v=mesh.uv[i*2+1],xyz=coords(u,v,heights[i]);p.set(xyz.slice(0,3),i*3);uv[i*2]=xyz[0]/unit/24;uv[i*2+1]=xyz[1]/unit/24;}
      const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(p,3));g.setAttribute("uv",new T.BufferAttribute(uv,2));g.setAttribute("color",new T.BufferAttribute(mesh.colors,3));g.setIndex(new T.BufferAttribute(mesh.indices,1));g.computeVertexNormals();g.computeBoundingSphere();
-     const m=new T.Mesh(g,material);m.userData={veCanopyRole:"surface",veCanopyLOD:lod,positive:mesh.positive};group.add(m);return m;
+     const m=receive(new T.Mesh(g,surfaceMat));m.userData={veCanopyRole:"surface",veCanopyLOD:lod,positive:mesh.positive};group.add(m);return m;
    }
    if(mesh.indices.length)tile.full=surface(mesh.trees.length?mesh.detail:mesh.full,mesh.trees.length?"detail":"full");
    if(mesh.trees.length){
      const plants=[[],[],[]];for(const p of mesh.trees)plants[p.h<5?0:p.type===2?2:1].push(p);
      tile.crowns=new T.Group();group.add(tile.crowns);
-     const trunks=lod==="near"?mesh.trees.filter(p=>p.h>=5):[],stems=trunks.length?new T.InstancedMesh(trunkGeo,trunkMat,trunks.length):null;
+     const trunks=lod==="near"?mesh.trees.filter(p=>p.h>=5):[],stems=trunks.length?receive(new T.InstancedMesh(trunkGeo,stemMat,trunks.length)):null;
      for(let type=0;type<3;type++){
        if(!plants[type].length)continue;
-       const batch=new T.InstancedMesh(geos[lod][type],crownMat,plants[type].length);
+       const batch=receive(new T.InstancedMesh(geos[lod][type],treeMat,plants[type].length));
        batch.userData.veCanopyRole="crowns";batch.userData.veCanopyLOD=lod;batch.userData.veCanopyDistance=job.distanceM;
        plants[type].forEach((p,i)=>{
          const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(lod==="far"?.48:lod==="mid"?.30:type===2?.18:.30);
@@ -144,7 +148,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    notify();finish();
  }
  function clear(){resetPending();for(const t of allTiles())release(t);active.clear();staged.clear();plan=[];signature="";working=false;errors=0;map.triggerRepaint();}
- function setOpacity(v){opacity=v;for(const m of [material,crownMat,trunkMat])if(m){m.opacity=v;const transparent=v<.999;if(transparent!==m.transparent){m.transparent=transparent;m.depthWrite=!transparent;m.needsUpdate=true;}}map.triggerRepaint();}
+ function setOpacity(v){opacity=v;for(const m of [material,crownMat,trunkMat,...[...allTiles()].flatMap(t=>t.shadowMaterials||[])])if(m){m.opacity=v;const transparent=v<.999;if(transparent!==m.transparent){m.transparent=transparent;m.depthWrite=!transparent;m.needsUpdate=true;}}map.triggerRepaint();}
  let lastLight="";
  const layer={id:"ve-chm-3d",type:"custom",renderingMode:"3d",
   onAdd(m,gl){

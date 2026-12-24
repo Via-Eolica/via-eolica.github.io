@@ -322,8 +322,8 @@ function makeContactShadow(three,count){
  return mesh;
 }
 
-// Lightweight shadow silhouettes: tower, nacelle and three animated blades.
-function shadowGeometry(three,geometry){
+// Dimensions of the same lightweight silhouettes, in authored model metres.
+function shadowShape(geometry){
  const hub=geometry.hub,body=geometry.body.getAttribute("position"),rotor=geometry.rotor.getAttribute("position");
  let base=0,top=0,radius=0;
  for(let i=0;i<body.count;i++){
@@ -333,24 +333,7 @@ function shadowGeometry(three,geometry){
  }
  for(let i=0;i<rotor.count;i++)radius=Math.max(radius,Math.hypot(rotor.getX(i),rotor.getZ(i)));
  base=Math.max(1,Math.min(5,base));top=Math.max(.7,Math.min(base,top));
- const tower=new three.CylinderGeometry(top,base,hub.z,8,1,false);
- tower.rotateX(Math.PI/2);tower.translate(0,0,hub.z/2);
- // Nacelle and mast share a single proxy (no shadow-map render pass).
- const nacelle=new three.BoxGeometry(3.2,6.8,3.2);nacelle.translate(hub.x,hub.y+1.5,hub.z);
- const vertices=[];
- for(const g of [tower,nacelle]){
-   const non=g.toNonIndexed();vertices.push(...non.attributes.position.array);non.dispose();g.dispose();
- }
- const towerProxy=new three.BufferGeometry();towerProxy.setAttribute("position",new three.Float32BufferAttribute(vertices,3));
- const blade=[];
- for(let n=0;n<3;n++){
-   const a=n*2*Math.PI/3,cos=Math.cos(a),sin=Math.sin(a);
-   const pts=[[0,0],[radius*.13,-radius*.025],[radius*.36,-radius*.042],[radius*.70,-radius*.025],[radius,0],[radius*.65,radius*.012],[radius*.21,radius*.018]];
-   const v=pts.map(([r,c])=>[r*sin+c*cos,0,r*cos-c*sin]);
-   for(let j=1;j<v.length-1;j++)blade.push(...v[0],...v[j],...v[j+1]);
- }
- const rotorProxy=new three.BufferGeometry();rotorProxy.setAttribute("position",new three.Float32BufferAttribute(blade,3));
- return [towerProxy,rotorProxy];
+ return {hub,base,top,radius};
 }
 function obstructionLights(three,count){
  const g=new three.BufferGeometry(),positions=new Float32Array(count*3);
@@ -503,9 +486,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const corner=new three.Vector3(),bounds=new three.Sphere();
  const displayed=[],solidDisplayed=[],ghostDisplayed=[];
  let renderer,scene,material,rotorMaterial,ghostMaterial,shadowMesh,meshes=[],ghostMeshes=[],dirty=true,rendered=false,
-     shadowParts=[],castMaterial,lights,ambient,daylight,solarKey="",solarState=null;
- const shadowMatrix=new three.Matrix4(),localProjection=new three.Matrix4(),bodyMatrix=new three.Matrix4();
- const proxies=shadowGeometry(three,geometry),nightUniform={value:0};
+     terrainShadows,lights,ambient,daylight,solarKey="",solarState=null;
+ const shadows=window.VETurbineShadows,shadowOwner={},shape={...shadowShape(geometry),rotor:rotorCenter,tilt:three.MathUtils.degToRad(ROTOR_TILT_DEGREES)},nightUniform={value:0};
  const updateSolar=()=>{
    const state=window.veSolarScene?.state(map);
    if(!state)return;
@@ -522,33 +504,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    ambient.color.set(night?0xc0c3c6:0xe4efff);
     ambient.groundColor.set(night?0x777777:0x939184);
    shadowMesh.visible=!night&&sun.up>0;
-   castMaterial.opacity=.30*Math.min(1,Math.max(0,(sun.elevation-2)/6));
-   for(const shadow of shadowParts)shadow.visible=!night&&sun.elevation>2;
    lights.visible=night;
  };
- function projectShadow(location,x,y,z){
-   if(!solarState||solarState.night||solarState.sun.elevation<=2)return null;
-   const {coordinates,groundScale,scale}=location;
-   const sun=window.veSolarScene.sunPosition(new Date(solarState.minute*60000),coordinates[0],coordinates[1]);
-   if(sun.elevation<=2)return null;
-   const horizontal=Math.hypot(sun.east,sun.south);
-   const range=Math.min(2500,tipHeight*scale/groundScale*horizontal/Math.max(.035,sun.up));
-   let gx=0,gy=0;
-   if(range>1&&horizontal>1e-6){
-     // Fit the ground along the shadow's direction rather than flattening
-     // it at sea level. The DEM remains the occluder for intervening hills.
-     const dx=-sun.east/horizontal,dy=-sun.south/horizontal;
-     const anchor=location.anchor;
-     const target=new maplibregl.MercatorCoordinate(anchor.x+dx*range*groundScale,anchor.y+dy*range*groundScale,0).toLngLat();
-     const e=map.queryTerrainElevation(target);
-     if(Number.isFinite(e)){const slope=(e-z/groundScale)/range;gx=dx*slope;gy=dy*slope;}
-   }
-   const a=window.veSolarScene.shadowProjection(sun,gx,gy);
-   if(!a)return null;
-   return new three.Matrix4().set(a[0],a[1],a[2],0,a[3],a[4],a[5],0,a[6],a[7],a[8],0,0,0,0,1);
- }
-
-
  function refreshInstances(){
    frustum.setFromProjectionMatrix(camera.projectionMatrix);
    footprint.makeEmpty();
@@ -581,25 +538,16 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.setPosition(x,y,z);
      const batch=ghost?ghostDisplayed:solidDisplayed,index=batch.length;
      (ghost?ghostMeshes:meshes)[0].setMatrixAt(index,instance);
-     const groundZ=z+.32*groundScale;
-     let shadow=null;
      if(!ghost){
-       // Ghosts represent uncertain structures, so never cast shadows or emit obstruction lights.
+       // Uncertain installations never cast shadows or emit obstruction lights.
        instance.makeScale(12*scale,12*scale,scale);
        instance.setPosition(x,y,z+0.16*groundScale);
        shadowMesh.setMatrixAt(index,instance);
-       const shadowKey=solarKey+"/"+Math.round(z/groundScale);
-       if(location.shadowKey!==shadowKey){location.shadowKey=shadowKey;location.shadow=projectShadow(location,x,y,z);}
-       shadow=location.shadow;
-       if(shadow){
-         shadowMatrix.copy(shadow).multiply(yawMatrix).scale(size.setScalar(scale)).setPosition(x,y,groundZ);
-       }else shadowMatrix.makeScale(0,0,0).setPosition(x,y,groundZ);
-       shadowParts[0].setMatrixAt(index,shadowMatrix);
        yawOffset.copy(geometry.hub).applyMatrix4(yawMatrix);
        lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(geometry.hub.z+2.6)*scale);
      }
      yawOffset.copy(rotorCenter).applyMatrix4(yawMatrix);
-     const item={feature,coordinates,scale,rotorAngle,rotorSpeed,yaw,shadow,baseX:x,baseY:y,groundZ,
+     const item={feature,coordinates,anchor,groundScale,scale,rotorAngle,rotorSpeed,yaw,baseZ:z,shadowSpin:rotorAngle,
        rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ:yawOffset.z*scale,
        x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+yawOffset.z*scale};
      batch.push(item);displayed.push(item);
@@ -611,7 +559,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    shadowMesh.count=solidDisplayed.length;
    shadowMesh.instanceMatrix.needsUpdate=true;
    shadowMesh.computeBoundingSphere();
-   for(const mesh of shadowParts){mesh.count=solidDisplayed.length;mesh.instanceMatrix.needsUpdate=true;}
+   shadows?.publish(shadowOwner,solidDisplayed,solarState,shape);
    lights.geometry.setDrawRange(0,solidDisplayed.length);lights.geometry.attributes.position.needsUpdate=true;
    if(!map.isMoving())forecast.request(solidDisplayed.map(d=>d.coordinates));
    dirty=false;
@@ -625,19 +573,11 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);
      rotor.setMatrixAt(index,instance);
-     const d=solidDisplayed[index];
-     if(!shadowParts[1].visible)continue;
-     if(d.shadow){
-       // Use the same instantaneous rotation and shaft tilt as the visible rotor.
-       shadowMatrix.copy(instance).setPosition(d.rotorX,d.rotorY,d.rotorZ);
-       shadowMatrix.premultiply(d.shadow);
-       const e=shadowMatrix.elements;e[12]+=d.baseX;e[13]+=d.baseY;e[14]+=d.groundZ;
-     }else shadowMatrix.makeScale(0,0,0).setPosition(d.baseX,d.baseY,d.groundZ);
-     shadowParts[1].setMatrixAt(index,shadowMatrix);
+     solidDisplayed[index].shadowSpin=rotorAngle+phase;
    }
    // Only upload visible instances, not the entire nationwide allocation.
    const update=(mesh,count)=>{mesh.instanceMatrix.clearUpdateRanges();if(count)mesh.instanceMatrix.addUpdateRange(0,count*16);mesh.instanceMatrix.needsUpdate=true;};
-   update(rotor,solidDisplayed.length);if(shadowParts[1].visible)update(shadowParts[1],solidDisplayed.length);
+   update(rotor,solidDisplayed.length);
    if(lights.visible)lights.material.uniforms.pulse.value= .035+.965*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),7);
  }
  function setGhostRotors(){
@@ -686,13 +626,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      turbineSurfaceMaterial(three,rotorMaterial,nightUniform);
      shadowMesh=makeContactShadow(three,locations.length);
      scene.add(shadowMesh);
-     castMaterial=new three.MeshBasicMaterial({color:0x273125,opacity:.30,transparent:true,depthWrite:false,
-       side:three.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-     shadowParts=proxies.map(part=>{
-       const mesh=new three.InstancedMesh(part,castMaterial,locations.length);
-       mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);mesh.visible=false;
-       scene.add(mesh);return mesh;
-     });
+     terrainShadows=shadows?.terrainReceiver(three,maplibregl,map,origin,scene);
      lights=obstructionLights(three,locations.length);lights.visible=false;scene.add(lights);
      solarKey="";forecast.resume();
      meshes=[geometry.body,geometry.rotor].map((part,i)=>new three.InstancedMesh(part,i?rotorMaterial:material,locations.length));
@@ -711,7 +645,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      rendered=false;
      const matrix=input?.defaultProjectionData?.mainMatrix||input;
      if(!matrix||matrix.length!==16)return;
-     if(!renderer||window.wxMode!=="3d"||map.getZoom()<DETAIL_ZOOM)return;
+     if(!renderer||window.wxMode!=="3d"||map.getZoom()<DETAIL_ZOOM){shadows?.clear(shadowOwner);terrainShadows?.dispose();dirty=true;return;}
      projection.fromArray(matrix).multiply(originMatrix);
      if(!camera.projectionMatrix.equals(projection)){
        camera.projectionMatrix.copy(projection);
@@ -723,8 +657,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      if(nextWindKey!==windKey||now-windRefreshAt>15000){windKey=nextWindKey;windRefreshAt=now;dirty=true;}
      const updateBounds=dirty;
      if(updateBounds){refreshInstances();setGhostRotors();}
-     if(!displayed.length)return;
+     if(!displayed.length){terrainShadows?.update(footprint);return;}
      turnRotors(performance.now());
+     terrainShadows?.update(footprint);
      if(updateBounds)meshes[1].computeBoundingSphere();
      renderer.resetState();
      renderer.render(scene,camera);
@@ -735,10 +670,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      forecast.stop();
      for(const mesh of [...meshes,...ghostMeshes])mesh.dispose();
      material?.dispose();rotorMaterial?.dispose();ghostMaterial?.dispose();
-     for(const m of shadowParts)m.dispose();
-     
-     castMaterial?.dispose();lights?.geometry.dispose();lights?.material.dispose();
-     shadowParts=[];lights=null;
+     shadows?.clear(shadowOwner);terrainShadows?.dispose();terrainShadows=null;
+     lights?.geometry.dispose();lights?.material.dispose();lights=null;
      if(shadowMesh){shadowMesh.material.map.dispose();shadowMesh.material.dispose();shadowMesh.geometry.dispose();shadowMesh.dispose();shadowMesh=null;}
      
      renderer?.dispose();
@@ -747,7 +680,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      rendered=false;
    }
  };
- return {layer,invalidate,pick};
+ return {layer,invalidate,pick,invalidateTerrain(){terrainShadows?.invalidate();invalidate();}};
 }
 
 function init(){
@@ -906,10 +839,10 @@ function init(){
  }
  m.on("style.load",restore);
  m.once("load",restore);
- m.on("terrain",()=>{refreshModels();sync3D();});
+ m.on("terrain",()=>{models?.invalidateTerrain();refreshModels();sync3D();});
  m.on("zoomend",sync3D);
  m.on("move",()=>models?.invalidate());
- m.on("sourcedata",event=>{if(event.sourceId==="dem")models?.invalidate();});
+ m.on("sourcedata",event=>{if(event.sourceId==="dem")models?.invalidateTerrain();});
  window.vePickWindTurbine3D=point=>models?.pick(point);
 
  function showProject(project){

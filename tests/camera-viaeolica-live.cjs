@@ -174,8 +174,8 @@ function responseRange(route,buf,type){
           if(m.userData?.veCanopyRole==="surface"&&m.visible){integrationDraws.surfaces=Math.max(integrationDraws.surfaces,m.geometry.index.count/3);integrationDraws.plants=Math.max(integrationDraws.plants,m.userData.positive);}
           if(m.isPoints&&m.visible&&m.geometry.attributes.brightness)integrationDraws.stars=Math.max(integrationDraws.stars,m.geometry.attributes.position.count);
           if(m.isPoints&&m.visible&&m.material?.uniforms?.pulse)integrationDraws.lights=Math.max(integrationDraws.lights,m.geometry.drawRange.count);
+          if(m.userData?.veTurbineShadowTerrain&&m.visible)integrationDraws.shadows=Math.max(integrationDraws.shadows,m.geometry.index.count/3);
           if(!m.isInstancedMesh||!m.count||!m.visible)return;
-          if(m.material?.isMeshBasicMaterial&&m.material.color?.getHex()===0x273125)integrationDraws.shadows=Math.max(integrationDraws.shadows,m.count);
           if(m.material?.isMeshPhongMaterial){
             if(integrationDraws.yaw===null){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
             integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
@@ -199,7 +199,7 @@ function responseRange(route,buf,type){
   assert.ok(actualChmReads>0&&actualDemReads>0,"real CHM and local DEM fixtures must be used");
   const counts=await page.evaluate(()=>integrationDraws);
   console.log("PASS full Via Eolica actual catalog/geometry and CHM/DEM fixtures rendered",JSON.stringify(counts));
-  assert.ok(counts.shadows>0,"solar cast-shadow proxies rendered");
+  assert.ok(counts.shadows>0,"terrain-conforming cast-shadow receivers rendered");
   assert.ok(Math.abs(counts.yaw-Math.PI/2)<.01,"nacelle faces wind FROM east");
   const themeBefore=await page.evaluate(()=>document.documentElement.dataset.theme);
   const basePaintBefore=await page.evaluate(()=>["raster-brightness-max","raster-saturation"].map(p=>map.getPaintProperty("sat",p)));

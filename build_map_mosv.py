@@ -435,8 +435,12 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("solar-scene.js",dest/"solar-scene.js")
     s=s.replace("</body>",'<script src="solar-scene.js?v=3" defer></script>\n</body>',1)
     subprocess.run(["node","tests/rotor-surface.cjs"],check=True)
+    subprocess.run(["node","--check","turbine-shadows.js"],check=True)
+    subprocess.run(["node","tests/turbine-shadows.cjs"],check=True)
+    shutil.copy2("turbine-shadows.js",dest/"turbine-shadows.js")
+    s=s.replace("</body>",'<script src="turbine-shadows.js?v=1" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=21" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=22" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
@@ -464,7 +468,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("canopy-landscape-core.js","canopy-landscape-worker.js","canopy-landscape-layer.js"):
         subprocess.run(["node","--check",name],check=True)
         shutil.copy2(name,dest/name)
-    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=3" defer></script>\n<script src="canopy-landscape-layer.js?v=3" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=3" defer></script>\n<script src="canopy-landscape-layer.js?v=4" defer></script>\n</body>',1)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
     s=s.replace("</body>",'<script src="canopy-height.js?v=21" defer></script>\n</body>',1)
     subprocess.run(["node","--check","canopy-loading.js"],check=True)
@@ -484,6 +488,8 @@ with tempfile.TemporaryDirectory() as tmp:
         with tempfile.TemporaryDirectory() as test_deps:
             subprocess.run(["npm","install","--prefix",test_deps,"--no-save","--no-audit","--no-fund","playwright-core@1.62.1"],check=True)
             test_env = dict(os.environ, NODE_PATH=str(Path(test_deps)/"node_modules"), CHROME_PATH=chrome)
+            test_env["THREE_PATH"] = str(dest/"vendor"/"three-0.160.1.min.js")
+            subprocess.run(["node","tests/turbine-shadows-webgl.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):
         raise RuntimeError("Chrome required for the restored native-camera test")

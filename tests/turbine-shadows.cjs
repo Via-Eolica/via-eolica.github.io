@@ -1,0 +1,22 @@
+const assert=require("node:assert/strict"),S=require("../turbine-shadows.js"),sun={east:0,south:-Math.SQRT1_2,up:Math.SQRT1_2,elevation:45};
+const meter=S.CELL/256,shape={hub:{x:0,y:0,z:100},base:4,top:2,radius:50,rotor:{x:0,y:-1,z:100},tilt:5*Math.PI/180};
+const row={anchor:{x:.577,y:.366},baseZ:200*meter,scale:meter,groundScale:meter,yaw:0,shadowSpin:0};
+const r=S.makeRow(row,sun,shape);
+assert.ok(r.dx===0);assert.equal(r.dy,1);
+const box=(x,y,n=1)=>[row.anchor.x+(x-n)*meter,row.anchor.y+(y-n)*meter,row.anchor.x+(x+n)*meter,row.anchor.y+(y+n)*meter];
+assert.ok(S.intersects(r,box(0,200)));assert.ok(!S.intersects(r,box(200,100)));assert.ok(!S.intersects(r,box(0,-200)));
+const cells=S.plannedCells([r,r],row.anchor);
+assert.ok(cells.length>0&&new Set(cells.map(c=>c.key)).size===cells.length);
+assert.ok(cells.every(c=>S.intersects(r,c.box)));
+class V {constructor(...a){this.set(...a);}set(...a){this.a=a;return this;}copy(v){this.a=[v.x,v.y,v.z];return this;}}
+const T={Vector2:V,Vector3:V,Vector4:V},token={};
+S.publish(token,[row],{sun,night:false},shape);
+const receiver=S.receiver(T,row.anchor,box(0,200));receiver.update();
+const u=receiver.uniforms;
+assert.equal(u.veShadowCount.value,1);assert.equal(u.veShadowStrength.value,.3);
+assert.deepEqual(u.veShadowCaster.value[0].a,[0,0,row.baseZ,row.scale]);
+row.shadowSpin=Math.PI/2;receiver.update();assert.ok(Math.abs(u.veShadowAngle.value[0].a[3]-1)<1e-10);
+S.publish(token,[row],{sun,night:true},shape);receiver.update();assert.equal(u.veShadowCount.value,0);assert.equal(u.veShadowStrength.value,0);
+S.publish(token,[row],{sun,night:false},shape);receiver.update();assert.equal(u.veShadowCount.value,1);
+S.clear(token);receiver.update();assert.equal(u.veShadowCount.value,0);
+console.log("PASS shadow corridor/cell selection, deduplication, rotor updates, night and cleanup");
