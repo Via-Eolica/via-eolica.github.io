@@ -1,6 +1,6 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),{chromium}=require("playwright-core");
 const root=path.resolve(process.argv[2]||".");
-const html='<!doctype html><html lang="bg"><body><button id="langbtn">EN</button><div id="panel"><div id="veChmStatus">Зареждане на 3D растителност… 2/5</div><input id="veChmToggle" type="checkbox" checked><div id="vePhysicalPanel"><details><summary>МЗХ · Физически блокове (2025)</summary><label><input id="blocks" type="checkbox" checked data-usagebul="Обработваеми земи">Покажи физическите блокове</label><details><summary>Земеделски земи</summary><label><input type="checkbox" data-usagebul="Обработваеми земи" checked>Обработваеми земи</label></details></details></div><select id="layer"><option>Почвена карта</option></select></div><div id="info" title="Текущо местоположение">Грешка при зареждане: Невалиден GeoJSON:</div><div id="value">USAGEBUL: Обработваеми земи</div><div id="amount">595902 м² · 59,59 ха</div></body></html>';
+const html='<!doctype html><html lang="bg"><head><meta charset="utf-8"></head><body><button id="langbtn">EN</button><div id="panel"><div id="veChmStatus">Зареждане на 3D растителност… 2/5</div><input id="veChmToggle" type="checkbox" checked><div id="vePhysicalPanel"><details><summary>МЗХ · Физически блокове (2025)</summary><label><input id="blocks" type="checkbox" checked data-usagebul="Обработваеми земи">Покажи физическите блокове</label><details><summary>Земеделски земи</summary><label><input type="checkbox" data-usagebul="Обработваеми земи" checked>Обработваеми земи</label></details></details></div><select id="layer"><option>Почвена карта</option></select></div><div id="info" title="Текущо местоположение">Грешка при зареждане: Невалиден GeoJSON:</div><div id="value">USAGEBUL: Обработваеми земи</div><div id="amount">595902 м² · 59,59 ха</div></body></html>';
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
  try{
@@ -8,9 +8,9 @@ const html='<!doctype html><html lang="bg"><body><button id="langbtn">EN</button
   page.on("pageerror",error=>console.error(error.message));
   await page.route("http://language.test/**",route=>{
    const name=new URL(route.request().url()).pathname;
-   if(name==="/about.html")return route.fulfill({contentType:"text/html",body:fs.readFileSync(path.join(root,"about.html"),"utf8")});
-   if(name==="/ve-language.js")return route.fulfill({contentType:"application/javascript",body:fs.readFileSync(path.join(root,"ve-language.js"),"utf8")});
-   return route.fulfill({contentType:"text/html",body:html});
+   if(name==="/about.html")return route.fulfill({contentType:"text/html; charset=utf-8",body:fs.readFileSync(path.join(root,"about.html"),"utf8")});
+   if(name==="/ve-language.js")return route.fulfill({contentType:"application/javascript; charset=utf-8",body:fs.readFileSync(path.join(root,"ve-language.js"),"utf8")});
+   return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
   });
   await page.goto("http://language.test/");
   await page.evaluate(()=>document.getElementById("langbtn").onclick=()=>{const l=document.documentElement.lang==="bg"?"en":"bg";document.documentElement.lang=l;localStorage.setItem("lang",l);});
