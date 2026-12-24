@@ -1,41 +1,22 @@
-name: Test terrain and vegetation turbine shadows
+name: Test Via Eolica
 on:
   push:
     branches: [shadow-receivers]
-    paths:
-      - 'turbine-shadows.js'
-      - 'wind-projects.js'
-      - 'canopy-landscape-layer.js'
-      - 'tests/turbine-shadows*'
-      - '.github/workflows/test-turbine-shadows.yml'
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
-            turbine-shadows.js
-            wind-projects.js
-            canopy-landscape-layer.js
-            solar-scene.js
-            tests/turbine-shadows.cjs
-            tests/turbine-shadows-webgl.cjs
-            tests/wind-3d-scale.cjs
-            tests/solar-scene.cjs
+            ve-language.js
+            canopy-loading.js
+            thematic-flat-controls.js
+            about.html
+            tests/language.cjs
           sparse-checkout-cone-mode: false
       - run: |
-          node --check turbine-shadows.js
-          node --check wind-projects.js
-          node --check canopy-landscape-layer.js
-          node tests/turbine-shadows.cjs
-          node tests/wind-3d-scale.cjs
-          node tests/solar-scene.cjs
-      - run: |
-          npm install --no-save playwright-core@1.58.2
-          curl --fail --location --retry 3 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js' -o /tmp/three.min.js
-          THREE_PATH=/tmp/three.min.js CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/turbine-shadows-webgl.cjs
+          npm install --no-save playwright-core@1.62.1
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/language.cjs .

@@ -5,6 +5,7 @@ const html='<!doctype html><html lang="bg"><body><button id="langbtn">EN</button
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
  try{
   const page=await browser.newPage();
+  page.on("pageerror",error=>console.error(error.message));
   await page.route("http://language.test/**",route=>{
    const name=new URL(route.request().url()).pathname;
    if(name==="/about.html")return route.fulfill({contentType:"text/html",body:fs.readFileSync(path.join(root,"about.html"),"utf8")});
@@ -16,7 +17,7 @@ const html='<!doctype html><html lang="bg"><body><button id="langbtn">EN</button
   await page.addScriptTag({path:path.join(root,"ve-language.js")});
   await page.addScriptTag({path:path.join(root,"canopy-loading.js")});
   await page.click("#langbtn");
-  await page.waitForFunction(()=>document.querySelector("#info").textContent==="Error loading: Invalid GeoJSON:"&&document.querySelector("#value").textContent==="USAGEBUL: Arable land"&&document.querySelector("#veChmLoadingNotice").textContent.includes("Loading 3D vegetation"));
+  await page.waitForFunction(()=>document.querySelector("#info").textContent==="Error loading: Invalid GeoJSON:"&&document.querySelector("#value").textContent==="USAGEBUL: Arable land"&&document.querySelector("#veChmLoadingNotice").textContent.includes("Loading 3D vegetation"),undefined,{timeout:5000}).catch(async e=>{console.error(await page.evaluate(()=>({lang:document.documentElement.lang,translator:!!window.veI18n,info:document.querySelector("#info")?.textContent,value:document.querySelector("#value")?.textContent,status:document.querySelector("#veChmStatus")?.textContent,toast:document.querySelector("#veChmLoadingNotice")?.textContent})));throw e;});
   assert.equal(await page.locator("#info").getAttribute("title"),"Current location");
   assert.equal(await page.locator("#layer").inputValue(),"Почвена карта");
   assert.equal(await page.locator("#layer option").textContent(),"Soil map");
