@@ -22,10 +22,10 @@ const EXISTING_SOURCE="ve-wind-existing";
 const EXISTING_LAYER=EXISTING_SOURCE+"-turbines";
 const EXISTING_STYLED=EXISTING_LAYER+"-styled";
 const EXISTING_LAYERS=[EXISTING_LAYER,EXISTING_STYLED];
-const EXISTING_DATA="data/wind-existing.geojson?v=2";
-const UNCONFIRMED_SOURCE="ve-wind-unconfirmed";
-const UNCONFIRMED_LAYER=UNCONFIRMED_SOURCE+"-turbines";
-const UNCONFIRMED_DATA="data/wind-unconfirmed.geojson?v=1";
+const EXISTING_DATA="data/wind-existing.geojson?v=3";
+const DEMOLISHED_SOURCE="ve-wind-demolished";
+const DEMOLISHED_LAYER=DEMOLISHED_SOURCE+"-turbines";
+const DEMOLISHED_DATA="data/wind-demolished.geojson?v=1";
 const GHOST_STATUS="pad_components";
 const isGhost=feature=>feature.properties.audit_status===GHOST_STATUS;
 const ghostExpression=(ghost,normal)=>["case",["==",["get","audit_status"],GHOST_STATUS],ghost,normal];
@@ -761,7 +761,7 @@ function init(){
  };
  const existing=makeSection("veWindExistingPanel","Вятърни паркове в експлоатация (OSM)");
  const info=document.createElement("small");info.className="flnote";info.textContent="3D ориентация: прогноза Open-Meteo на 120 m; не е телеметрия от турбините. При липса на данни се запазва последната ориентация.";existing.section.append(info);
- const unconfirmed=makeSection("veWindUnconfirmedPanel","Непотвърдени позиции (OSM)");
+ const demolished=makeSection("veWindDemolishedPanel","Демонтирани ветрогенератори (OSM)");
  const projectsPanel=makeSection("veWindProjectsPanel","Проектни вятърни паркове");
  const createToggle=(parent,labelText,id)=>{
    const label=document.createElement("label");label.className="ve-native-label";
@@ -771,21 +771,21 @@ function init(){
    return {box,label:labelNode};
  };
  const existingToggle=createToggle(existing.list,"Съществуващи ветрогенератори","veWindExistingToggle");
- const unconfirmedToggle=createToggle(unconfirmed.list,"Без видима турбина","veWindUnconfirmedToggle");
- unconfirmedToggle.box.checked=false;
+ const demolishedToggle=createToggle(demolished.list,"Демонтирани ветрогенератори","veWindDemolishedToggle");
+ demolishedToggle.box.checked=false;
  const ghostNote=document.createElement("div");ghostNote.className="flnote";existing.list.append(ghostNote);
  const missingNote=document.createElement("div");missingNote.className="flnote";
- missingNote.textContent="Точки без разпознаваема турбина на Esri и ортофото 2024. Възможна е промяна след заснемането.";unconfirmed.list.append(missingNote);
+ missingNote.textContent="Исторически позиции на демонтирани ВГ, по уточнение от потребителя. Не се включват в съществуващите или 3D моделите.";demolished.list.append(missingNote);
  const projectToggle=createToggle(projectsPanel.list,"Всички проектни паркове","veWindProjectsToggle");
  projectToggle.box.disabled=true;
  existing.status.textContent="Зареждане на съществуващите турбини…";
- unconfirmed.status.textContent="Зареждане на непотвърдените позиции…";
+ demolished.status.textContent="Зареждане на демонтираните ветрогенератори…";
  projectsPanel.status.textContent="Зареждане на проектите…";
  const note=document.createElement("div");note.className="flnote";
  note.textContent="Картографирани в OpenStreetMap; експлоатационният статус не е потвърден от официален регистър.";
  existing.list.append(note);
  const projects=new Map(),visible=new Set(),projectBoxes=new Map();
- let data=null,existingData=null,unconfirmedData=null,existingMeta={},popup=null,turbineStyle=null,styleFailed=false;
+ let data=null,existingData=null,demolishedData=null,existingMeta={},popup=null,turbineStyle=null,styleFailed=false;
  let catalogsReady=false,models=null,loadingModels=false,modelFailed=false;
 
  function setVisibility(id,shown){
@@ -815,7 +815,7 @@ function init(){
    popup?.remove();
  }
  existingToggle.box.addEventListener("change",syncExistingVisibility);
- unconfirmedToggle.box.addEventListener("change",()=>{setVisibility(UNCONFIRMED_LAYER,unconfirmedToggle.box.checked);popup?.remove();});
+ demolishedToggle.box.addEventListener("change",()=>{setVisibility(DEMOLISHED_LAYER,demolishedToggle.box.checked);popup?.remove();});
  projectToggle.box.addEventListener("change",()=>{
    for(const [id,box] of projectBoxes){
      box.checked=projectToggle.box.checked;
@@ -881,14 +881,14 @@ function init(){
      addPair(EXISTING_SOURCE,EXISTING_LAYER,EXISTING_STYLED,existingData,paint,null,existingToggle.box.checked,EXISTING_ATTR,EXISTING_RD);
      existing.status.textContent=styleFailed?"Изображението на турбината не се зареди.":"";
    }catch(error){existing.status.textContent="Съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);}
-   if(unconfirmedData)try{
-     if(!m.getSource(UNCONFIRMED_SOURCE))m.addSource(UNCONFIRMED_SOURCE,{type:"geojson",data:unconfirmedData,attribution:EXISTING_ATTR});
-     if(!m.getLayer(UNCONFIRMED_LAYER))m.addLayer({id:UNCONFIRMED_LAYER,type:"circle",source:UNCONFIRMED_SOURCE,
-       layout:{visibility:unconfirmedToggle.box.checked?"visible":"none"},
+   if(demolishedData)try{
+     if(!m.getSource(DEMOLISHED_SOURCE))m.addSource(DEMOLISHED_SOURCE,{type:"geojson",data:demolishedData,attribution:EXISTING_ATTR});
+     if(!m.getLayer(DEMOLISHED_LAYER))m.addLayer({id:DEMOLISHED_LAYER,type:"circle",source:DEMOLISHED_SOURCE,
+       layout:{visibility:demolishedToggle.box.checked?"visible":"none"},
        paint:{"circle-radius":["interpolate",["linear"],["zoom"],6,3,14,7,20,11],"circle-color":"#bf6544",
          "circle-opacity":.15,"circle-stroke-color":"#d26b43","circle-stroke-width":2,"circle-stroke-opacity":.95}});
-     unconfirmed.status.textContent="";
-   }catch(error){unconfirmed.status.textContent="Непотвърдените позиции не се заредиха.";console.error("Via Eolica unconfirmed wind",error);}
+     demolished.status.textContent="";
+   }catch(error){demolished.status.textContent="Демонтираните ветрогенератори не се заредиха.";console.error("Via Eolica demolished wind",error);}
    if(data)try{
      const colors=[...projects.values()].flatMap(project=>[project.id,project.color]);
      addPair(SOURCE,LAYER,STYLED_LAYER,data,overviewPaint(["match",["get","project_id"],...colors,"#536273"]),projectFilter(),true);
@@ -938,7 +938,7 @@ function init(){
  function showTurbine(event){
    if(window.wxRulerOn)return;
    const modelHit=window.vePickWindTurbine3D(event.point);
-   const layers=[...MARKER_LAYERS,...EXISTING_LAYERS,UNCONFIRMED_LAYER].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
+   const layers=[...MARKER_LAYERS,...EXISTING_LAYERS,DEMOLISHED_LAYER].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
    const hits=modelHit||!layers.length?[]:m.queryRenderedFeatures(event.point,{layers});
    const point=modelHit||hits.find(f=>MARKER_LAYERS.includes(f.layer.id))||hits[0];
    if(!point)return;
@@ -960,20 +960,22 @@ function init(){
      if(project.notice)reference(box,"Координатна таблица в уведомлението (регистър)",project.notice);
      if(project.decision||project.announcement)detail(box,"При недостъпен регистър ползвайте официалния документ по-горе.");
    }else{
-     heading.textContent=p.audit_status==="not_visible"?"Непотвърдена OSM позиция":p.farm_name||p.name||"Ветрогенератор (OSM)";box.append(heading);
+     heading.textContent=p.audit_status==="demolished"?"Демонтиран ветрогенератор":p.farm_name||p.name||"Ветрогенератор (OSM)";box.append(heading);
      if(p.name&&p.name!==heading.textContent)detail(box,p.name);
-     if(p.farm_model)detail(box,"Тип за парка (по източника): "+p.farm_model);
-     if(Number(p.height_m)>0)detail(box,(p.height_typical?"Височина до върха на перката (ориентировъчна): ~":"Височина до върха на перката (по източника): ")+p.height_m+" м");
-     else detail(box,"Няма височина по източника; 3D моделът използва типична височина 125 м.");
-     if(p.audit_status===GHOST_STATUS)detail(box,"Ортофото/Esri: площадка, фундамент или компоненти; завършен ротор не е потвърден. Моделът е условен.");
-     else if(p.audit_status==="not_visible")detail(box,"Ортофото/Esri: не се разпознава турбина на тази позиция.");
+     if(p.audit_status!=="demolished"&&p.farm_model)detail(box,"Тип за парка (по източника): "+p.farm_model);
+     if(p.audit_status!=="demolished"&&Number(p.height_m)>0)detail(box,(p.height_typical?"Височина до върха на перката (ориентировъчна): ~":"Височина до върха на перката (по източника): ")+p.height_m+" м");
+     else if(p.audit_status!=="demolished")detail(box,"Няма височина по източника; 3D моделът използва типична височина 125 м.");
+     if(p.audit_status===GHOST_STATUS)detail(box,p.classification_source?"Ghost позиция по допълнително уточнение; моделът е условен.":"Ортофото/Esri: площадка, фундамент или компоненти; завършен ротор не е потвърден. Моделът е условен.");
+     else if(p.audit_status==="demolished")detail(box,"Историческа позиция: демонтиран по уточнение от потребителя; не е действащ модел.");
      else if(p.audit_status==="confirmed_both")detail(box,"Изградена турбина: разпозната по Esri и ортофото 2024.");
      else if(p.audit_status==="confirmed_ortho")detail(box,"Изградена турбина: разпозната по ортофото 2024.");
      else if(p.audit_status==="confirmed_esri")detail(box,"Изградена турбина: разпозната по Esri.");
      if(p.esri_date_metadata)detail(box,"Дата Esri: "+p.esri_date_metadata.split("; ").map(dateLabel).join("; "));
      if(p.audit_date)detail(box,"Визуална проверка: "+dateLabel(p.audit_date));
      if(p.audit_note_bg)detail(box,p.audit_note_bg);
-     detail(box,"Експлоатационният статус не е официално потвърден.");
+     if(p.classification_note_bg)detail(box,p.classification_note_bg);
+     if(p.classification_date)detail(box,"Допълнително уточнение: "+dateLabel(p.classification_date));
+     if(p.audit_status!=="demolished")detail(box,"Експлоатационният статус не е официално потвърден.");
      if(existingMeta.source_date)detail(box,"Данни от "+dateLabel(existingMeta.source_date));
      reference(box,"OpenStreetMap · източник и лиценз","https://www.openstreetmap.org/copyright");
    }
@@ -981,7 +983,7 @@ function init(){
    popup=new maplibregl.Popup({maxWidth:"300px"}).setLngLat(point.geometry.coordinates).setDOMContent(box).addTo(m);
  }
  m.on("click",showTurbine);
- for(const id of [...MARKER_LAYERS,...EXISTING_LAYERS,UNCONFIRMED_LAYER]){
+ for(const id of [...MARKER_LAYERS,...EXISTING_LAYERS,DEMOLISHED_LAYER]){
    m.on("mouseenter",id,()=>{if(!window.wxRulerOn)m.getCanvas().style.cursor="pointer";});
    m.on("mouseleave",id,()=>{if(!window.wxRulerOn)m.getCanvas().style.cursor="";});
  }
@@ -1011,12 +1013,12 @@ function init(){
    if(existingMeta.source_date)note.textContent+=" Данни от "+dateLabel(existingMeta.source_date)+".";
    restore();
  }).catch(error=>{existing.status.textContent="Данните за съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);});
- const unconfirmedRequest=loadJson(UNCONFIRMED_DATA).then(catalog=>{
-   if(catalog.type!=="FeatureCollection"||!Array.isArray(catalog.features))throw Error("Невалидни данни за непотвърдените позиции.");
-   unconfirmedData=prepareFeatures(catalog.features);
-   unconfirmedToggle.label.textContent="Без видима турбина · "+catalog.features.length;
+ const demolishedRequest=loadJson(DEMOLISHED_DATA).then(catalog=>{
+   if(catalog.type!=="FeatureCollection"||!Array.isArray(catalog.features))throw Error("Невалидни данни за демонтираните ветрогенератори.");
+   demolishedData=prepareFeatures(catalog.features);
+   demolishedToggle.label.textContent="Демонтирани ветрогенератори · "+catalog.features.length;
    restore();
- }).catch(error=>{unconfirmed.status.textContent="Данните за непотвърдените позиции не се заредиха.";console.error("Via Eolica unconfirmed wind",error);});
+ }).catch(error=>{demolished.status.textContent="Данните за демонтираните ветрогенератори не се заредиха.";console.error("Via Eolica demolished wind",error);});
  const projectRequest=loadJson(DATA).then(catalog=>{
    if(catalog.type!=="FeatureCollection"||!catalog.projects?.length||!catalog.features?.length)
      throw Error("Невалидни данни за вятърните паркове.");
@@ -1034,7 +1036,7 @@ function init(){
    projectToggle.box.disabled=false;
    syncProjectVisibility();restore();
  }).catch(error=>{projectsPanel.status.textContent="Данните за вятърните паркове не се заредиха.";console.error("Via Eolica wind projects",error);});
- Promise.all([existingRequest,projectRequest,unconfirmedRequest]).then(()=>{catalogsReady=true;sync3D();});
+ Promise.all([existingRequest,projectRequest,demolishedRequest]).then(()=>{catalogsReady=true;sync3D();});
 }
 // Original supplied WebP, embedded so the marker loads with this script.
 const TURBINE_WEBP=[
