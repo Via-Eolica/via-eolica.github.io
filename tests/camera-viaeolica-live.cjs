@@ -202,6 +202,14 @@ function responseRange(route,buf,type){
     const cb=document.getElementById("veChmToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
   });
   await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.surfaces>0&&integrationDraws.crowns>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
+  const scale=await page.evaluate(()=>{
+    const c=map.getCenter(),base=maplibregl.MercatorCoordinate.fromLngLat(c,0);
+    const top=maplibregl.MercatorCoordinate.fromLngLat(c,100);
+    const east=new maplibregl.MercatorCoordinate(base.x+top.z-base.z,base.y,base.z).toLngLat();
+    return {terrain:map.getTerrain().exaggeration,horizontal:c.distanceTo(east)};
+  });
+  assert.equal(scale.terrain,1);
+  assert.ok(Math.abs(scale.horizontal-100)<.1,"horizontal and vertical map metre units agree");
   assert.ok(await page.evaluate(()=>loadingSeen),"restored layer loading notice was displayed");
   assert.ok(actualChmReads>0&&actualDemReads>0,"real CHM and local DEM fixtures must be used");
   const counts=await page.evaluate(()=>integrationDraws);

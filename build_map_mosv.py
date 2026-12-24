@@ -18,6 +18,9 @@ with tempfile.TemporaryDirectory() as tmp:
     p=dest/"index.html"
     import re
     s=remove_inherited_services(p.read_text(encoding="utf-8"))
+    terrain_mode = "map.setTerrain(d2 ? null : {source: 'dem', exaggeration: 1.15});"
+    assert s.count(terrain_mode)==1
+    s=s.replace(terrain_mode, terrain_mode.replace("1.15", "1.0"),1)
     # Restore the original native camera engine from release 977de5e.
     maplibre_version = "4.7.1"
     vendor_dir = dest/"vendor"
