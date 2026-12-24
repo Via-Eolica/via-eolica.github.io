@@ -337,41 +337,6 @@ function shadowShape(geometry){
  base=Math.max(1,Math.min(5,base));top=Math.max(.7,Math.min(base,top));
  return {hub,base,top,radius};
 }
-function mitsubishiGeometry(three,geometry,rotorOffset){
- const [hubHeight,diameter]=FARM_DIMENSIONS.kaliakra;
- const hub=new three.Vector3(0,-1.85,hubHeight-rotorOffset.z);
- const vertices=[],colors=[],indices=[],n=48;
- const paint=new three.Color(0xe4e3df);
- function loft(sections,point){
-   const start=vertices.length/3;
-   for(const section of sections)for(let i=0;i<n;i++){
-     vertices.push(...point(section,2*Math.PI*i/n));
-     colors.push(paint.r,paint.g,paint.b);
-   }
-   for(let j=0;j<sections.length-1;j++)for(let i=0;i<n;i++){
-     const a=start+j*n+i,b=start+j*n+(i+1)%n,c=a+n,d=b+n;
-     indices.push(a,b,c,b,d,c);
-   }
-   for(let i=1;i<n-1;i++){
-     const end=start+(sections.length-1)*n;
-     indices.push(start,start+i+1,start+i,end,end+i,end+i+1);
-   }
- }
- loft([[0,2],[.4,2],[67.6,1.25]],([z,r],a)=>[r*Math.cos(a),r*Math.sin(a),z]);
- loft([[-2.99,.64,.64],[-2.73,.79,.79],[-1.85,.88,.88],[-1.45,1.52,1.3],[0,1.65,1.46],[3.75,1.65,1.46],[4.8,1.40,1.34],[5.3,.88,.92]],
-   ([y,rx,rz],a)=>[rx*Math.sign(Math.cos(a))*Math.pow(Math.abs(Math.cos(a)),.63),y,
-     hub.z+rz*Math.sign(-Math.sin(a))*Math.pow(Math.abs(Math.sin(a)),.63)]);
- const body=new three.BufferGeometry();
- body.setAttribute("position",new three.Float32BufferAttribute(vertices,3));
- body.setAttribute("color",new three.Float32BufferAttribute(colors,3));
- body.setIndex(indices);body.computeVertexNormals();body.computeBoundingSphere();
- const rotor=geometry.rotor.clone();
- const scale=diameter/(2*shadowShape(geometry).radius);
- rotor.scale(scale,scale,scale);
- rotor.computeBoundingSphere();
- rotor.boundingSphere.radius+=rotor.boundingSphere.center.length();rotor.boundingSphere.center.set(0,0,0);
- return {hub,body,rotor};
-}
 function obstructionLights(three,count){
  const g=new three.BufferGeometry(),positions=new Float32Array(count*3);
  g.setAttribute("position",new three.BufferAttribute(positions,3).setUsage(three.DynamicDrawUsage));
@@ -506,26 +471,15 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const tipHeight=modelTipHeight(geometry),modelShape=shadowShape(geometry);
  const rotorTilt=new three.Matrix4().makeRotationX(-three.MathUtils.degToRad(ROTOR_TILT_DEGREES));
  const rotorOffset=new three.Vector3(0,-ROTOR_FRONT_CLEARANCE,0).applyMatrix4(rotorTilt);
- const makeVariant=(g,kind)=>{
-   const center=g.hub.clone().add(rotorOffset),profile=shadowShape(g);
-   if(kind==="mitsubishi"){profile.base=2;profile.top=1.25;}
-   g.body.computeBoundingSphere();
-   const bounds=g.body.boundingSphere.clone().union(g.rotor.boundingSphere.clone().translate(center));
-   return {g,kind,center,bounds,shape:{...profile,rotor:center,tilt:three.MathUtils.degToRad(ROTOR_TILT_DEGREES)},rows:[],meshes:[]};
- };
- const standard=makeVariant(geometry,"standard"),ghost=makeVariant(geometry,"ghost");
- const mitsubishi=features.some(f=>!isGhost(f)&&f.properties.k==="turbine"&&f.properties.farm_code==="kaliakra")?
-     makeVariant(mitsubishiGeometry(three,geometry,rotorOffset),"mitsubishi"):null;
- const variants=[standard,ghost,...(mitsubishi?[mitsubishi]:[])];
+ const rotorCenter=geometry.hub.clone().add(rotorOffset);
  const goldenAngle=Math.PI*(3-Math.sqrt(5));
  const locations=features.map((feature,index)=>{
    const coordinates=feature.geometry.coordinates;
    const anchor=maplibregl.MercatorCoordinate.fromLngLat(coordinates);
    const groundScale=anchor.meterInMercatorCoordinateUnits();
    const rotorRpm=isGhost(feature)?0:feature.properties.k==="turbine"?EXISTING_ROTOR_RPM:PROJECT_ROTOR_RPM;
-   const variant=isGhost(feature)?ghost:feature.properties.k==="turbine"&&feature.properties.farm_code==="kaliakra"&&mitsubishi?mitsubishi:standard;
-   const dimensions=variant===mitsubishi?{rotor:1,vertical:1}:turbineModelDimensions(feature,tipHeight,modelShape,rotorOffset.z);
-   return {feature,variant,coordinates,anchor,groundScale,scale:groundScale*dimensions.rotor,verticalScale:groundScale*dimensions.vertical,
+   const dimensions=turbineModelDimensions(feature,tipHeight,modelShape,rotorOffset.z);
+   return {feature,coordinates,anchor,groundScale,scale:groundScale*dimensions.rotor,verticalScale:groundScale*dimensions.vertical,
      rotorAngle:((index+1)*goldenAngle)%(2*Math.PI),rotorSpeed:rotorRpm*RADIANS_PER_RPM_MILLISECOND};
  });
  const origin=locations[0].anchor;
@@ -535,12 +489,15 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const originMatrix=new three.Matrix4().makeTranslation(origin.x,origin.y,0);
  const camera=new three.Camera(),projection=new three.Matrix4();
  const instance=new three.Matrix4(),size=new three.Vector3(),ray=new three.Raycaster();
+ geometry.body.computeBoundingSphere();
+ const modelBounds=geometry.body.boundingSphere.clone()
+   .union(geometry.rotor.boundingSphere.clone().translate(rotorCenter));
  const frustum=new three.Frustum(),footprint=new three.Box3();
  const corner=new three.Vector3(),bounds=new three.Sphere();
- const displayed=[],solidDisplayed=[];
- let renderer,scene,material,rotorMaterial,ghostMaterial,shadowMesh,dirty=true,rendered=false,
+ const displayed=[],solidDisplayed=[],ghostDisplayed=[];
+ let renderer,scene,material,rotorMaterial,ghostMaterial,shadowMesh,meshes=[],ghostMeshes=[],dirty=true,rendered=false,
      terrainShadows,lights,ambient,daylight,solarKey="",solarState=null;
- const shadows=window.VETurbineShadows,shadowOwner={},shape=standard.shape,nightUniform={value:0};
+ const shadows=window.VETurbineShadows,shadowOwner={},shape={...modelShape,rotor:rotorCenter,tilt:three.MathUtils.degToRad(ROTOR_TILT_DEGREES)},nightUniform={value:0};
  const updateSolar=()=>{
    const state=window.veSolarScene?.state(map);
    if(!state)return;
@@ -564,13 +521,12 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    footprint.makeEmpty();
    for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1])
      footprint.expandByPoint(corner.set(x,y,z).applyMatrix4(camera.projectionMatrixInverse));
-   displayed.length=0;solidDisplayed.length=0;for(const variant of variants)variant.rows.length=0;
+   displayed.length=0;solidDisplayed.length=0;ghostDisplayed.length=0;
    for(const location of locations){
-     const {feature,variant,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed}=location;
-     const {g,center:rotorCenter,bounds:modelBounds}=variant;
+     const {feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed}=location;
      if(!isVisible(feature))continue;
      const x=anchor.x-origin.x,y=anchor.y-origin.y;
-     bounds.radius=modelBounds.radius*Math.max(scale,verticalScale)+Math.abs(verticalScale-scale)*g.hub.z;
+     bounds.radius=modelBounds.radius*Math.max(scale,verticalScale)+Math.abs(verticalScale-scale)*geometry.hub.z;
      bounds.center.copy(modelBounds.center).multiply(size.set(scale,scale,verticalScale));
      bounds.center.x+=x;
      bounds.center.y+=y;
@@ -590,26 +546,24 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      yawMatrix.makeRotationZ(yaw);
      instance.copy(yawMatrix).scale(size.set(scale,scale,verticalScale));
      instance.setPosition(x,y,z);
-     const index=variant.rows.length;
-     variant.meshes[0].setMatrixAt(index,instance);
+     const batch=ghost?ghostDisplayed:solidDisplayed,index=batch.length;
+     (ghost?ghostMeshes:meshes)[0].setMatrixAt(index,instance);
      if(!ghost){
-       const index=solidDisplayed.length;
-       const contact=variant===mitsubishi?variant.shape.base*4.25*scale:12*scale;
-       instance.makeScale(contact,contact,scale);
+        
+       instance.makeScale(12*scale,12*scale,scale);
        instance.setPosition(x,y,z+0.16*groundScale);
        shadowMesh.setMatrixAt(index,instance);
-       yawOffset.copy(g.hub).applyMatrix4(yawMatrix);
-       lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(g.hub.z+(variant===mitsubishi?1.46:2.6))*verticalScale);
+       yawOffset.copy(geometry.hub).applyMatrix4(yawMatrix);
+       lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(geometry.hub.z+2.6)*verticalScale);
      }
      yawOffset.copy(rotorCenter).applyMatrix4(yawMatrix);
-     const rotorZ=yawOffset.z*scale+g.hub.z*(verticalScale-scale);
+     const rotorZ=yawOffset.z*scale+geometry.hub.z*(verticalScale-scale);
      const item={feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed,yaw,baseZ:z,shadowSpin:rotorAngle,
-       ...(variant===mitsubishi?{shape:variant.shape}:{}),
        rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ,
        x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+rotorZ};
-     variant.rows.push(item);if(!ghost)solidDisplayed.push(item);displayed.push(item);
+     batch.push(item);displayed.push(item);
    }
-   for(const {meshes:batch,rows} of variants){
+   for(const [batch,rows] of [[meshes,solidDisplayed],[ghostMeshes,ghostDisplayed]]){
      batch[0].count=rows.length;batch[1].count=rows.length;
      batch[0].instanceMatrix.needsUpdate=true;batch[0].computeBoundingSphere();
    }
@@ -622,28 +576,24 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    dirty=false;
  }
  function turnRotors(now){
-   for(const {kind,meshes,rows} of variants){
-   if(kind==="ghost")continue;
    const rotor=meshes[1];
-   for(let index=0;index<rows.length;index++){
-     const {scale,rotorAngle,rotorSpeed,x,y,z,yaw}=rows[index];
+   for(let index=0;index<solidDisplayed.length;index++){
+     const {scale,rotorAngle,rotorSpeed,x,y,z,yaw}=solidDisplayed[index];
      const phase=(now*rotorSpeed)%(2*Math.PI);
       
      instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);
      rotor.setMatrixAt(index,instance);
-     rows[index].shadowSpin=rotorAngle+phase;
+     solidDisplayed[index].shadowSpin=rotorAngle+phase;
    }
     
    const update=(mesh,count)=>{mesh.instanceMatrix.clearUpdateRanges();if(count)mesh.instanceMatrix.addUpdateRange(0,count*16);mesh.instanceMatrix.needsUpdate=true;};
-   update(rotor,rows.length);
-   }
+   update(rotor,solidDisplayed.length);
    if(lights.visible)lights.material.uniforms.pulse.value= .035+.965*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),7);
  }
  function setGhostRotors(){
-   const {rows,meshes:ghostMeshes}=ghost;
-   for(let index=0;index<rows.length;index++){
-     const {scale,rotorAngle,x,y,z,yaw}=rows[index];
+   for(let index=0;index<ghostDisplayed.length;index++){
+     const {scale,rotorAngle,x,y,z,yaw}=ghostDisplayed[index];
      instance.makeRotationY(-rotorAngle).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);ghostMeshes[1].setMatrixAt(index,instance);
    }
@@ -665,8 +615,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const inverse=camera.projectionMatrixInverse;
    const start=ray.ray.origin.set(x,y,-1).applyMatrix4(inverse);
    ray.ray.direction.set(x,y,0).applyMatrix4(inverse).sub(start).normalize();
-   const hit=ray.intersectObjects(variants.flatMap(v=>v.meshes),false)[0];
-   return hit&&variants.find(v=>v.meshes.includes(hit.object))?.rows[hit.instanceId]?.feature;
+   const hit=ray.intersectObjects([...meshes,...ghostMeshes],false)[0];
+   return hit&&(ghostMeshes.includes(hit.object)?ghostDisplayed:solidDisplayed)[hit.instanceId]?.feature;
  }
  const layer={
    id:MODEL_LAYER,type:"custom",renderingMode:"3d",
@@ -690,16 +640,15 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      terrainShadows=shadows?.terrainReceiver(three,maplibregl,map,origin,scene);
      lights=obstructionLights(three,locations.length);lights.visible=false;scene.add(lights);
      solarKey="";forecast.resume();
+     meshes=[geometry.body,geometry.rotor].map((part,i)=>new three.InstancedMesh(part,i?rotorMaterial:material,locations.length));
      ghostMaterial=new three.MeshBasicMaterial({color:0xb8d3d9,transparent:true,opacity:GHOST_OPACITY,
        side:three.FrontSide,depthWrite:false,depthTest:true,toneMapped:false});
-     for(const variant of variants){
-       const count=Math.max(1,locations.filter(l=>l.variant===variant).length);
-       variant.meshes=[variant.g.body,variant.g.rotor].map((part,i)=>new three.InstancedMesh(part,variant===ghost?ghostMaterial:i?rotorMaterial:material,count));
-       for(const mesh of variant.meshes){
-         mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);
-         mesh.count=0;
-         scene.add(mesh);
-       }
+     const ghostCount=Math.max(1,locations.filter(l=>isGhost(l.feature)).length);
+     ghostMeshes=[geometry.body,geometry.rotor].map(part=>new three.InstancedMesh(part,ghostMaterial,ghostCount));
+     for(const mesh of [...meshes,...ghostMeshes]){
+       mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);
+       mesh.count=0;
+       scene.add(mesh);
      }
      invalidate();
    },
@@ -722,7 +671,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      if(!displayed.length){terrainShadows?.update(footprint);return;}
      turnRotors(performance.now());
      terrainShadows?.update(footprint);
-     if(updateBounds)for(const variant of variants)if(variant!==ghost)variant.meshes[1].computeBoundingSphere();
+     if(updateBounds)meshes[1].computeBoundingSphere();
      renderer.resetState();
      renderer.render(scene,camera);
      rendered=true;
@@ -730,13 +679,14 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    },
    onRemove(){
      forecast.stop();
-     for(const variant of variants){for(const mesh of variant.meshes)mesh.dispose();variant.meshes=[];}
+     for(const mesh of [...meshes,...ghostMeshes])mesh.dispose();
      material?.dispose();rotorMaterial?.dispose();ghostMaterial?.dispose();
      shadows?.clear(shadowOwner);terrainShadows?.dispose();terrainShadows=null;
      lights?.geometry.dispose();lights?.material.dispose();lights=null;
      if(shadowMesh){shadowMesh.material.map.dispose();shadowMesh.material.dispose();shadowMesh.geometry.dispose();shadowMesh.dispose();shadowMesh=null;}
      
      renderer?.dispose();
+     meshes=[];ghostMeshes=[];
      renderer=scene=material=ghostMaterial=null;
      rendered=false;
    }

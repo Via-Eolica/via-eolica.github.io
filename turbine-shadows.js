@@ -13,21 +13,18 @@ uniform float veShadowVertical[${MAX}];
 uniform vec4 veShadowShape; // hub height, base radius, top radius, blade radius
 uniform vec3 veShadowHub;
 uniform vec3 veShadowRotor;
-uniform vec4 veShadowProfile[${MAX}];
-uniform vec3 veShadowProfileHub[${MAX}];
-uniform vec3 veShadowProfileRotor[${MAX}];
 uniform vec2 veShadowTilt;
 uniform vec3 veShadowSun;
 uniform float veShadowStrength;
 varying vec3 veShadowPosition;
 vec2 veUnyaw(vec2 p,vec2 a){return vec2(a.x*p.x+a.y*p.y,-a.y*p.x+a.x*p.y);}
 vec3 veUntilt(vec3 p){return vec3(p.x,veShadowTilt.x*p.y-veShadowTilt.y*p.z,veShadowTilt.y*p.y+veShadowTilt.x*p.z);}
-float veBlade(vec2 p,float radius){
-  float r=p.y/radius, c=p.x/radius;
+float veBlade(vec2 p){
+  float r=p.y/veShadowShape.w, c=p.x/veShadowShape.w;
   float lo=-mix(.025,.042,clamp((r-.13)/.23,0.,1.));
   lo*=min(clamp(r/.13,0.,1.),clamp((1.-r)/.30,0.,1.));
   float hi=.018*min(clamp(r/.21,0.,1.),clamp((1.-r)/.35,0.,1.));
-  float edge=min(min(r,1.-r),min(c-lo,hi-c))*radius;
+  float edge=min(min(r,1.-r),min(c-lo,hi-c))*veShadowShape.w;
   return smoothstep(-.25,.25,edge);
 }
 float veBox(vec3 p,vec3 d,vec3 b){
@@ -42,35 +39,30 @@ float veTurbineShade(){
     if(i>=veShadowCount)break;
     vec4 c=veShadowCaster[i],a=veShadowAngle[i];
     vec3 p=(veShadowPosition-c.xyz)/c.w;
-    bool custom=veShadowProfile[i].w>0.;
-    vec4 shape=custom?veShadowProfile[i]:veShadowShape;
-    vec3 hub=custom?veShadowProfileHub[i]:veShadowHub,rotor=custom?veShadowProfileRotor[i]:veShadowRotor;
-    float v=max(.01,veShadowVertical[i]),h=shape.x*v;
-    if(p.z > h+shape.w+10.)continue;
+    float v=max(.01,veShadowVertical[i]),h=veShadowShape.x*v;
+    if(p.z > h+veShadowShape.w+10.)continue;
     if(length(p.xy)>8000.)continue;
     vec3 d=veShadowSun;
     p.xy=veUnyaw(p.xy,a.xy);d.xy=veUnyaw(d.xy,a.xy);
     float t0=max(0.,-p.z/d.z),t1=(h-p.z)/d.z;
     if(t1>=t0){
       float t=clamp(-dot(p.xy,d.xy)/max(dot(d.xy,d.xy),1.e-8),t0,t1);
-      float r=mix(shape.y,shape.z,clamp((p.z+t*d.z)/h,0.,1.));
+      float r=mix(veShadowShape.y,veShadowShape.z,clamp((p.z+t*d.z)/h,0.,1.));
       hit=max(hit,1.-smoothstep(r-.25,r+.25,length(p.xy+t*d.xy)));
     }
     if(hit>.995)break;
-    vec3 dz=vec3(0.,0.,h-shape.x);
-    vec3 nc=custom?vec3(0.,3.0,0.):vec3(0.,1.5,0.);
-    vec3 nh=custom?vec3(1.65,4.15,1.46*v):vec3(1.6,3.4,1.6*v);
-    hit=max(hit,veBox(p-hub-dz-nc,d,nh));
-    vec3 rp=veUntilt(p-rotor-dz),rd=veUntilt(d);
+    vec3 dz=vec3(0.,0.,h-veShadowShape.x);
+    hit=max(hit,veBox(p-veShadowHub-dz-vec3(0.,1.5,0.),d,vec3(1.6,3.4,1.6*v)));
+    vec3 rp=veUntilt(p-veShadowRotor-dz),rd=veUntilt(d);
     if(abs(rd.y)>1.e-6){
       float t=-rp.y/rd.y;
       if(t>=0.){
         vec2 q=rp.xz+t*rd.xz;
         q=vec2(a.z*q.x+a.w*q.y,-a.w*q.x+a.z*q.y);
-        if(dot(q,q)<(shape.w+.4)*(shape.w+.4)){
-          hit=max(hit,veBlade(q,shape.w));
-          hit=max(hit,veBlade(vec2(-.5*q.x-.866025404*q.y,.866025404*q.x-.5*q.y),shape.w));
-          hit=max(hit,veBlade(vec2(-.5*q.x+.866025404*q.y,-.866025404*q.x-.5*q.y),shape.w));
+        if(dot(q,q)<(veShadowShape.w+.4)*(veShadowShape.w+.4)){
+          hit=max(hit,veBlade(q));
+          hit=max(hit,veBlade(vec2(-.5*q.x-.866025404*q.y,.866025404*q.x-.5*q.y)));
+          hit=max(hit,veBlade(vec2(-.5*q.x+.866025404*q.y,-.866025404*q.x-.5*q.y)));
         }
       }
     }
@@ -86,7 +78,6 @@ function intersects(row,b){
   return along+ar>=-row.pad&&along-ar<=row.range+row.pad&&Math.abs(cross)<=row.pad+cr;
 }
 function makeRow(d,sun,shape){
-  shape=d.shape||shape;
   const horizontal=Math.hypot(sun.east,sun.south),dx=horizontal>1.e-8?-sun.east/horizontal:1,dy=horizontal>1.e-8?-sun.south/horizontal:0;
    
    
@@ -110,9 +101,6 @@ function receiver(T,origin,bounds){
   const uniforms={
     veShadowCount:{value:0},veShadowCaster:{value:Array.from({length:MAX},()=>new T.Vector4())},veShadowAngle:{value:Array.from({length:MAX},()=>new T.Vector4())},
     veShadowVertical:{value:new Float32Array(MAX).fill(1)},veShadowShape:{value:new T.Vector4()},veShadowHub:{value:new T.Vector3()},veShadowRotor:{value:new T.Vector3()},
-    veShadowProfile:{value:Array.from({length:MAX},()=>new T.Vector4(0,0,0,0))},
-    veShadowProfileHub:{value:Array.from({length:MAX},()=>new T.Vector3())},
-    veShadowProfileRotor:{value:Array.from({length:MAX},()=>new T.Vector3())},
     veShadowTilt:{value:new T.Vector2()},veShadowSun:{value:new T.Vector3(0,0,1)},veShadowStrength:{value:0}
   };
   let rev=-1,rows=[];
@@ -127,11 +115,6 @@ function receiver(T,origin,bounds){
     rows.forEach((r,i)=>{
       u.veShadowCaster.value[i].set(r.x-origin.x,r.y-origin.y,r.z,r.scale);
       u.veShadowVertical.value[i]=(r.d.verticalScale??r.scale)/r.scale;
-      const profile=r.d.shape;
-      if(profile){
-        u.veShadowProfile.value[i].set(profile.hub.z,profile.base,profile.top,profile.radius);
-        u.veShadowProfileHub.value[i].copy(profile.hub);u.veShadowProfileRotor.value[i].copy(profile.rotor);
-      }else u.veShadowProfile.value[i].set(0,0,0,0);
       const yaw=r.d.yaw,spin=r.d.shadowSpin||0;
       u.veShadowAngle.value[i].set(Math.cos(yaw),Math.sin(yaw),Math.cos(spin),Math.sin(spin));
     });
@@ -152,7 +135,7 @@ function vegetationMaterial(T,material,origin,bounds){
       veShadowPosition=(modelMatrix*veP).xyz;`);
     shader.fragmentShader=GLSL+"\n"+shader.fragmentShader.replace("#include <opaque_fragment>","outgoingLight *= 1.0-veTurbineShade();\n#include <opaque_fragment>");
   };
-  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v3";
+  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v2";
    
    
   mat.userData.veShadowReceiver=state;
