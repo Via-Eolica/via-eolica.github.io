@@ -162,7 +162,7 @@ function responseRange(route,buf,type){
   },projectToggleBefore);
   console.log("PASS all four actual turbine popups retain registry links and verified alternative official documents");
   await page.evaluate(()=>{
-    window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,stars:0,yaw:null};
+    window.integrationDraws={plants:0,crowns:0,lods:{near:0,mid:0,far:0},surfaces:0,turbines:0,shadows:0,lights:0,stars:0,yaw:null,mwtTower:0,mwtRotor:0};
     // Controlled visual regression; actual solar computations are separately
     // tested for seasons and negative elevation. No fake production data.
     const realState=window.veSolarScene.state;
@@ -186,6 +186,11 @@ function responseRange(route,buf,type){
           if(m.material?.isMeshPhongMaterial){
             if(integrationDraws.yaw===null){const a=new THREE.Matrix4();m.getMatrixAt(0,a);integrationDraws.yaw=Math.atan2(a.elements[1],a.elements[0]);}
             integrationDraws.turbines=Math.max(integrationDraws.turbines,m.count);
+            const g=m.geometry;
+            if(!g.boundingBox)g.computeBoundingBox();
+            const b=g.boundingBox;
+            if(b.min.z===0&&b.max.z>70&&b.max.z<71)integrationDraws.mwtTower=Math.max(integrationDraws.mwtTower,m.count);
+            if(b.min.z<0&&b.max.z>28&&b.max.z<30&&b.max.x>26&&b.max.x<29)integrationDraws.mwtRotor=Math.max(integrationDraws.mwtRotor,m.count);
           }
           if(m.userData?.veCanopyRole==="crowns"){integrationDraws.crowns=Math.max(integrationDraws.crowns,m.count);integrationDraws.plants=Math.max(integrationDraws.plants,m.count);const lod=m.userData.veCanopyLOD;integrationDraws.lods[lod]=Math.max(integrationDraws.lods[lod]||0,m.count);}
         });
@@ -204,6 +209,7 @@ function responseRange(route,buf,type){
   await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.surfaces>0&&integrationDraws.crowns>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
   assert.ok(await page.evaluate(()=>loadingSeen),"restored layer loading notice was displayed");
   assert.ok(actualChmReads>0&&actualDemReads>0,"real CHM and local DEM fixtures must be used");
+  await page.waitForFunction(()=>integrationDraws.mwtTower>0&&integrationDraws.mwtRotor>0,undefined,{timeout:15000});
   const counts=await page.evaluate(()=>integrationDraws);
   console.log("PASS full Via Eolica actual catalog/geometry and CHM/DEM fixtures rendered",JSON.stringify(counts));
   assert.ok(counts.shadows>0,"terrain-conforming cast-shadow receivers rendered");

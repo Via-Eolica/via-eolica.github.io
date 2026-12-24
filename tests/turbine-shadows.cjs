@@ -21,3 +21,16 @@ S.publish(token,[row],{sun,night:true},shape);receiver.update();assert.equal(u.v
 S.publish(token,[row],{sun,night:false},shape);receiver.update();assert.equal(u.veShadowCount.value,1);
 S.clear(token);receiver.update();assert.equal(u.veShadowCount.value,0);
 console.log("PASS shadow corridor/cell selection, deduplication, rotor updates, night and cleanup");
+
+const mwt={hub:{x:0,y:-1.85,z:68.9},base:2,top:1.25,radius:30.7,rotor:{x:0,y:-3,z:69},tilt:shape.tilt};
+const mwtRow={...row,verticalScale:meter,shape:mwt};
+const rr=S.makeRow(mwtRow,sun,shape);
+assert.equal(rr.pad,(30.7+10)*meter);
+assert.ok(rr.range<r.range);
+S.publish(token,[mwtRow],{sun,night:false},shape);receiver.update();
+assert.deepEqual(u.veShadowProfile.value[0].a,[68.9,2,1.25,30.7]);
+assert.deepEqual(u.veShadowProfileRotor.value[0].a,[0,-3,69]);
+S.publish(token,[row],{sun,night:false},shape);receiver.update();
+assert.deepEqual(u.veShadowProfile.value[0].a,[0,0,0,0]);
+S.clear(token);
+console.log("PASS MWT-1000A shadow profile and mixed-model receiver reset");

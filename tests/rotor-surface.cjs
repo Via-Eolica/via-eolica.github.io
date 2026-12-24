@@ -65,3 +65,27 @@ assert.equal(ghostMat.depthWrite,false);
 assert.equal(ghostMat.toneMapped,false);
 ghostMat.dispose();
 console.log("PASS ghost matte transparency, no reflective material");
+
+const modelContext={document:{readyState:"loading",addEventListener(){}}};
+require("vm").runInNewContext(source.replace(/\}\)\(\);\s*$/,"globalThis.test={mitsubishiGeometry,shadowShape};})();"),modelContext);
+const offset=new T.Vector3(0,-1.15,0).applyMatrix4(new T.Matrix4().makeRotationX(-5*Math.PI/180));
+const original={hub:new T.Vector3(view.getInt16(0,true)/200,view.getInt16(2,true)/200,view.getInt16(4,true)/200),body:body.geometry,rotor};
+const mwt=modelContext.test.mitsubishiGeometry(T,original,offset);
+const mp=mwt.body.attributes.position,mr=mwt.rotor.attributes.position;
+const near=(a,b)=>assert.ok(Math.abs(a-b)<.00001,`${a} != ${b}`);
+near(mwt.hub.clone().add(offset).z,69);
+let radius=0,baseRadius=0,topRadius=0;
+for(let i=0;i<mp.count;i++){
+ if(mp.getZ(i)===0)baseRadius=Math.max(baseRadius,Math.hypot(mp.getX(i),mp.getY(i)));
+ if(Math.abs(mp.getZ(i)-67.6)<.00001)topRadius=Math.max(topRadius,Math.hypot(mp.getX(i),mp.getY(i)));
+}
+for(let i=0;i<mr.count;i++)radius=Math.max(radius,Math.hypot(mr.getX(i),mr.getZ(i)));
+near(baseRadius,2);near(topRadius,1.25);near(radius,30.7);
+assert.notEqual(mwt.rotor,original.rotor);
+assert.deepEqual(original.rotor.attributes.position.array,p2.array);
+for(const g of [mwt.body,mwt.rotor]){
+ assert.ok(g.boundingSphere.radius>0);
+ assert.ok(g.attributes.normal.array.every(Number.isFinite));
+ assert.equal(g.attributes.color.count,g.attributes.position.count);
+}
+console.log("PASS MWT-1000A: 69m hub, 61.4m rotor, 4m/2.5m tower");

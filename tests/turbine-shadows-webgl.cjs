@@ -23,12 +23,18 @@ const S=require("../turbine-shadows.js"),path=require("node:path");
    angle.set([1,0,0,1]);gl.uniform4fv(u("veShadowAngle[0]"),angle);data.rotatedBlade=sample(0,139,0);
    gl.uniform1fv(u("veShadowVertical[0]"),new Float32Array(max).fill(1.5));angle.set([1,0,1,0]);gl.uniform4fv(u("veShadowAngle[0]"),angle);
    data.raisedTower=sample(0,120,0);data.raisedBlade=sample(0,189,0);
+   gl.uniform1fv(u("veShadowVertical[0]"),new Float32Array(max).fill(1));
+   const profile=new Float32Array(max*4),hub=new Float32Array(max*3),rotor=new Float32Array(max*3);
+   profile.set([69,2,1.25,30.7]);hub.set([0,-1.85,69]);rotor.set([0,-3,69]);
+   gl.uniform4fv(u("veShadowProfile[0]"),profile);gl.uniform3fv(u("veShadowProfileHub[0]"),hub);gl.uniform3fv(u("veShadowProfileRotor[0]"),rotor);
+   data.mwtTower=sample(0,50,0);data.mwtOutside=sample(3,50,0);data.mwtCrown=sample(0,35,20);data.mwtBlade=sample(0,93,0);
    gl.uniform1i(u("veShadowCount"),0);data.disabled=sample(0,50,0);
    return data;
   },{source:S.GLSL,max:S.MAX});
   console.log(result);
   assert.ok(result.flatTower>65&&result.highCrown>65&&result.aboveTower===0&&result.unlitOutside===0);
   assert.ok(result.blade>40&&result.bladeRaised>40&&result.rotatedBlade<10&&result.raisedTower>65&&result.raisedBlade>40&&result.disabled===0);
+  assert.ok(result.mwtTower>65&&result.mwtOutside===0&&result.mwtCrown>65&&result.mwtBlade>40);
   console.log("PASS real WebGL receiver shaders: terrain, raised canopy, rotating blade, outside silhouette, disabled");
   if(process.env.THREE_PATH){
     const errors=[];page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
