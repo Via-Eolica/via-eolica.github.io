@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # ESO has its own detailed click window. Suppress the upstream chooser only on ESO hits.
     click_anchor = "    if (window.wxRulerOn) return; // measure tool active: a click places a pin, not a zone popup"
     assert click_anchor in s
-    s = s.replace(click_anchor, click_anchor + "\n    var veGridHit = window.veGridFeatureAt && window.veGridFeatureAt(e.point); if (veGridHit && veGridHit.source !== 'native') return;\n    var veProjectWind = ['ve-wind-projects-turbines','ve-wind-projects-turbines-styled','ve-wind-existing-turbines','ve-wind-existing-turbines-styled','ve-wind-demolished-turbines'].filter(function(id){return map.getLayer(id);}); if(veProjectWind.length && map.queryRenderedFeatures(e.point,{layers:veProjectWind}).length) return;", 1)
+    s = s.replace(click_anchor, click_anchor + "\n    var veGridHit = window.veGridFeatureAt && window.veGridFeatureAt(e.point); if (veGridHit && veGridHit.source !== 'native') return;\n    var veProjectWind = ['ve-wind-projects-turbines','ve-wind-projects-turbines-styled','ve-wind-existing-turbines','ve-wind-existing-turbines-styled','ve-wind-ghost-turbines','ve-wind-ghost-turbines-styled','ve-wind-demolished-turbines'].filter(function(id){return map.getLayer(id);}); if(veProjectWind.length && map.queryRenderedFeatures(e.point,{layers:veProjectWind}).length) return;", 1)
     # When the official cadastral layer is enabled, its point query owns
     # the parcel click. The popup provides access to overlapping layers.
     cad_anchor = "    var list = window.wxPickAt(e.point);"
@@ -295,7 +295,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("cadastre-layer.js",dest/"cadastre-layer.js")
     s=s.replace("</body>",'<script src="cadastre-layer.js?v=1" defer></script>\n</body>',1)
     shutil.copy2("thematic-layer-order.js",dest/"thematic-layer-order.js")
-    s=s.replace("</body>",'<script src="thematic-layer-order.js?v=9" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="thematic-layer-order.js?v=10" defer></script>\n</body>',1)
     # Publish the project's information page and license.
     shutil.copy2("about.html",dest/"about.html")
     shutil.copy2("LICENSE",dest/"LICENSE")
@@ -412,7 +412,7 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.extract_existing_wind import extract_turbines
     from scripts.partition_audited_wind import partition_audited_turbines
     existing_catalog=extract_turbines(dest/"obstacles",data_dir/"wind-existing.geojson")
-    partition_audited_turbines(existing_catalog,Path("data/wind-osm-audit.json"),data_dir/"wind-existing.geojson",data_dir/"wind-demolished.geojson")
+    partition_audited_turbines(existing_catalog,Path("data/wind-osm-audit.json"),data_dir/"wind-existing.geojson",data_dir/"wind-removed-or-unbuilt.geojson")
     shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
     # Share the weather chip's local 120 m forecast without duplicate requests.
     wx_hook = "function wxFetch(){"
@@ -436,7 +436,7 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",'<script src="solar-scene.js?v=3" defer></script>\n</body>',1)
     subprocess.run(["node","tests/rotor-surface.cjs"],check=True)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=20" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=21" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")

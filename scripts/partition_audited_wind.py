@@ -6,7 +6,7 @@ from pathlib import Path
 STATES = {"confirmed_both", "confirmed_ortho", "confirmed_esri", "pad_components", "not_visible"}
 OVERRIDE_STATES = {"pad_components", "demolished", "excluded_incorrect_location"}
 
-def partition_audited_turbines(catalog, audit_path, existing_path, demolished_path):
+def partition_audited_turbines(catalog, audit_path, existing_path, inactive_path):
     audit = json.loads(Path(audit_path).read_text(encoding="utf-8"))
     meta = catalog["metadata"]
     if meta.get("source_timestamp") != audit["source_timestamp"]:
@@ -20,7 +20,7 @@ def partition_audited_turbines(catalog, audit_path, existing_path, demolished_pa
     if set(overrides) != {key for key, row in records.items() if row[1] == "not_visible"}:
         raise ValueError("Every previously not-visible position must have one reviewed classification")
     imagery_counts, classification_counts = Counter(), Counter()
-    existing, demolished, excluded = [], [], []
+    existing, inactive, excluded = [], [], []
     for feature in features:
         key = feature["id"]
         coordinates, imagery_status, esri, date, ortho, note = records[key]
@@ -42,21 +42,21 @@ def partition_audited_turbines(catalog, audit_path, existing_path, demolished_pa
                 classification_date=review["date"], classification_note_bg=override["note_bg"])
         if status == "excluded_incorrect_location":
             excluded.append(row)
-        elif status == "demolished":
-            demolished.append(row)
+        elif status in {"demolished", "pad_components"}:
+            inactive.append(row)
         else:
             existing.append(row)
-    if len(existing)+len(demolished)+len(excluded) != len(features):
+    if len(existing)+len(inactive)+len(excluded) != len(features):
         raise ValueError("Wind snapshot partition does not account for every position")
     audit_meta = {**meta, "audit_date": audit["audit_date"], "imagery_sources": audit["imagery_sources"],
                   "audit_counts": dict(imagery_counts), "classification_counts": dict(classification_counts),
                   "classification_review_date": review["date"], "classification_review_source": review["source"],
                   "excluded_from_map_count": len(excluded), "status_verified": False,
                   "audit_scope": "Visual presence at image dates and user-provided classification, not operational verification"}
-    for path, rows, role in [(existing_path, existing, "existing_and_pad_components"), (demolished_path, demolished, "demolished")]:
+    for path, rows, role in [(existing_path, existing, "visually_confirmed_existing"), (inactive_path, inactive, "removed_or_unbuilt")]:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"type":"FeatureCollection", "metadata": {**audit_meta,"layer_role":role},"features": rows},
                                    ensure_ascii=False, separators=(",",":"))+"\n", encoding="utf-8")
-    print(f"Audited wind: {len(existing)} existing-layer points (including {classification_counts['pad_components']} ghost), {len(demolished)} demolished, {len(excluded)} excluded; {dict(classification_counts)}")
-    return existing, demolished
+    print(f"Audited wind: {len(existing)} existing-layer points, {len(inactive)} inactive-layer points ({classification_counts['pad_components']} ghost, {classification_counts['demolished']} demolished), {len(excluded)} excluded; {dict(classification_counts)}")
+    return existing, inactive
