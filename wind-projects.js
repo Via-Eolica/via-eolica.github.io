@@ -18,7 +18,15 @@ const PROJECT_RD=185;
 const EXISTING_RD=90;
  
 const DEFAULT_EXISTING_TIP_HEIGHT=125;
-const FARM_DIMENSIONS=Object.freeze({stnikola:[105,90],kaliakra:[69,61.4],suvorovo:[80,90],kardam:[79,88]});
+const FARM_DIMENSIONS=Object.freeze({stnikola:[105,90],kaliakra:[69,61.4],suvorovo:[80,90],kardam:[79,88],nordtank130:[27,21.5]});
+const NORDTANK_LOCATIONS=Object.freeze({"osm-10_3-1359":[27.15859,42.54441],"osm-10_3-1362":[27.15882,42.54396]});
+function turbineProfile(feature){
+ if(feature.properties.k!=="turbine")return null;
+ const coordinates=NORDTANK_LOCATIONS[feature.id],p=feature.geometry?.coordinates;
+ if(coordinates&&p&&!isGhost(feature)&&feature.properties.audit_status!=="demolished"&&
+    Math.abs(coordinates[0]-p[0])<1e-6&&Math.abs(coordinates[1]-p[1])<1e-6)return "nordtank130";
+ return feature.properties.farm_code||null;
+}
 const EXISTING_SOURCE="ve-wind-existing";
 const EXISTING_LAYER=EXISTING_SOURCE+"-turbines";
 const EXISTING_STYLED=EXISTING_LAYER+"-styled";
@@ -43,7 +51,7 @@ function overviewPaint(color){
 function turbineLayout({pixels,metres},rd=PROJECT_RD){
   
   
- const diameter=rd===EXISTING_RD?["match",["get","farm_code"],"stnikola",90,"kaliakra",61.4,"suvorovo",90,"kardam",88,EXISTING_RD]:rd;
+ const diameter=rd===EXISTING_RD?["match",["coalesce",["get","model_profile"],["get","farm_code"],""],"stnikola",90,"kaliakra",61.4,"suvorovo",90,"kardam",88,"nordtank130",21.5,EXISTING_RD]:rd;
  const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width/PROJECT_RD,diameter,["get","mercator_units_per_metre"]];
  return {"icon-image":IMAGE,
    "icon-size":["interpolate",["exponential",2],["zoom"],DETAIL_ZOOM,iconSize(DETAIL_ZOOM),24,iconSize(24)],
@@ -446,7 +454,7 @@ function turbineModelScale(feature,tipHeight){
 }
 function turbineModelDimensions(feature,tipHeight,shape,offsetZ){
  const fallback=turbineModelScale(feature,tipHeight);
- const known=feature.properties.k==="turbine"?FARM_DIMENSIONS[feature.properties.farm_code]:null;
+ const known=FARM_DIMENSIONS[turbineProfile(feature)];
  if(!known)return {rotor:fallback,vertical:fallback};
  const [hubHeight,diameter]=known,rotor=diameter/(2*shape.radius);
  return {rotor,vertical:(hubHeight-rotor*offsetZ)/shape.hub.z};
@@ -978,9 +986,14 @@ function init(){
    }else{
      heading.textContent=p.audit_status==="demolished"?"Демонтиран ветрогенератор":p.farm_name||p.name||"Ветрогенератор (OSM)";box.append(heading);
      if(p.name&&p.name!==heading.textContent)detail(box,p.name);
+     if(p.model_profile==="nordtank130"){
+       detail(box,"Nordtank NTK 130 · RD 21.5 m · HH ≈ 27 m");
+       detail(box,"Височина до върха на перката (ориентировъчна): ~37.75 м");
+     }else{
      if(p.audit_status!=="demolished"&&p.farm_model)detail(box,"Тип за парка (по източника): "+p.farm_model);
      if(p.audit_status!=="demolished"&&Number(p.height_m)>0)detail(box,(p.height_typical?"Височина до върха на перката (ориентировъчна): ~":"Височина до върха на перката (по източника): ")+p.height_m+" м");
      else if(p.audit_status!=="demolished")detail(box,"Няма височина по източника; 3D моделът използва типична височина 125 м.");
+     }
      if(p.audit_status===GHOST_STATUS)detail(box,p.classification_source?"Ghost позиция по допълнително уточнение; моделът е условен.":"Ортофото/Esri: площадка, фундамент или компоненти; завършен ротор не е потвърден. Моделът е условен.");
      else if(p.audit_status==="demolished")detail(box,"Историческа позиция: демонтиран по уточнение от потребителя; не е действащ модел.");
      else if(p.audit_status==="confirmed_both")detail(box,"Изградена турбина: разпозната по Esri и ортофото 2024.");
@@ -1010,6 +1023,7 @@ function init(){
    for(const feature of features){
      const location=maplibregl.MercatorCoordinate.fromLngLat(feature.geometry.coordinates);
      feature.properties.mercator_units_per_metre=location.meterInMercatorCoordinateUnits();
+     if(turbineProfile(feature)==="nordtank130")feature.properties.model_profile="nordtank130";
    }
    return {type:"FeatureCollection",features};
  }
