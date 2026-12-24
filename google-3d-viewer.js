@@ -12,7 +12,7 @@
     setupText:'Google’s original satellite 3D view loads only after you enter your own API key. Via Eolica layers remain in the original map.',
     keyLabel:'Personal Maps Demo Key',start:'Load Google 3D',getKey:'Get a free demo key from Google ↗',
     keyNote:'Demo keys are for individual prototyping only. The key is never saved in the repository, page address or browser storage; it is sent only to Google on load. Do not use another person’s key or a billing-enabled key for this test.',
-    flight:'Aerial view',overhead:'Overhead',reference:'Balgarevo',retry:'Reload test',
+    flight:'Aerial view',overhead:'Overhead',retry:'Reload test',
     serviceNote:'Separate test viewer · Via Eolica layers are not shown'
   };
   if(en){document.documentElement.lang='en';Object.entries(strings).forEach(([id,value])=>$(id).textContent=value);$('controls').setAttribute('aria-label','Camera');}
@@ -86,5 +86,4 @@
     if(c){relativeFlight({lat:c.lat,lng:c.lng,range:Math.min(8000,Math.max(300,globe.range||1100)),tilt:82,heading:globe.heading||0});}
   });
   $('overhead').addEventListener('click',()=>{if(globe&&!failed)globe.tilt=0;});
-  $('reference').addEventListener('click',()=>relativeFlight(camera.reference));
 })();

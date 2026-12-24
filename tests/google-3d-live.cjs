@@ -11,7 +11,8 @@ const mockedKey='TEST_ONLY_NOT_A_REAL_API_KEY_123456';
 const mockMap={getCenter:()=>({lat:43.410741,lng:28.3994503}),getZoom:()=>16,getPitch:()=>78,getBearing:()=>-20,getContainer:()=>({clientHeight:780}),transform:{cameraToCenterDistance:1100},getTerrain:()=>true,queryTerrainElevation:()=>72};
 const handoff=source.fromMap(mockMap);
 assert.equal(handoff.heading,340);assert.equal(handoff.tilt,78);assert.equal(handoff.alt,72);assert.ok(handoff.range>100&&handoff.range<5000);
-assert.equal(source.fromSearch('').lat,43.410741);
+assert.equal(source.fromSearch('').lat,42.75);
+assert.equal(source.fromSearch('').lng,25.3);
 assert.equal(source.fromSearch('?range=abc&lat=NaN&tilt=500&heading=-20').tilt,85);
 assert.equal(source.fromSearch('?range=abc&lat=NaN&tilt=500&heading=-20').heading,340);
 assert.equal(source.options(source.fromSearch('')).center.altitude,undefined);
@@ -51,10 +52,10 @@ const fakeSdk=`class FakeMap extends HTMLElement {constructor(options){super();O
     assert.equal(mapOptions.mode,'SATELLITE');assert.equal(mapOptions.tilt,78);assert.equal(mapOptions.heading,340);assert.equal(mapOptions.center.altitude,72);
     assert.equal(await page.locator('#apiKey').inputValue(),'');assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
     assert.equal(new URL(page.url()).searchParams.has('key'),false);
-    await page.locator('#reference').click();let flight=await page.evaluate(()=>window.testFlight);
-    assert.equal(flight.endCamera.center.lat,43.410741);assert.equal(flight.endCamera.tilt,82);assert.equal(flight.endCamera.altitudeMode,'RELATIVE_TO_GROUND');
+    assert.equal(await page.locator('#reference').count(),0,'no location-specific button');
     await page.locator('#overhead').click();assert.equal(await page.locator('gmp-map-3d').evaluate(el=>el.tilt),0);
-    await page.locator('#flight').click();flight=await page.evaluate(()=>window.testFlight);assert.equal(flight.endCamera.tilt,82);
+    await page.locator('#flight').click();const flight=await page.evaluate(()=>window.testFlight);
+    assert.equal(flight.endCamera.tilt,82);assert.equal(flight.endCamera.center.lat,43.410741);assert.equal(flight.endCamera.center.lng,28.3994503);assert.equal(flight.endCamera.altitudeMode,'RELATIVE_TO_GROUND');
     assert.deepEqual(errors,[]);
     await page.close();
     const rejected=await browser.newPage();
@@ -62,6 +63,6 @@ const fakeSdk=`class FakeMap extends HTMLElement {constructor(options){super();O
     await rejected.goto(url);await rejected.locator('#apiKey').fill(mockedKey);await rejected.locator('#start').click();
     await rejected.locator('#retry').waitFor();assert.match(await rejected.locator('#status').textContent(),/Google отказа достъп/);
     assert.equal(await rejected.locator('gmp-map-3d').count(),0);
-    console.log('PASS Google 3D prototype: camera handoff, explicit personal key, satellite initialization via mock SDK, reference/flight controls, no stored key, authentication failure. Live Google service not tested.');
+    console.log('PASS Google 3D prototype: camera handoff, explicit personal key, satellite initialization via mock SDK, flight controls, no stored key, authentication failure. Live Google service not tested.');
   }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
 })().catch(err=>{console.error(err);process.exit(1);});

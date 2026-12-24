@@ -485,7 +485,7 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copy2(name,dest/name)
     for name in ("google-3d-camera.js","google-3d-viewer.js"):
         subprocess.run(["node","--check",name],check=True)
-    s=s.replace("</body>",'<script src="google-3d-camera.js?v=1" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="google-3d-camera.js?v=2" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
