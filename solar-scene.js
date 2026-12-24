@@ -16,8 +16,8 @@ function sunPosition(date,lng,lat){
  const up=Math.sin(phi)*Math.sin(decl)+Math.cos(phi)*Math.cos(decl)*Math.cos(hour);
  return {east,south:-north,up,azimuth:(Math.atan2(east,north)/RAD+360)%360,elevation:Math.asin(Math.max(-1,Math.min(1,up)))/RAD};
 }
-// Project a 3D point along sunlight onto the locally fitted terrain plane.
-// Coordinates in the map's east/south/up axis convention.
+ 
+ 
 function shadowProjection(sun,gx=0,gy=0){
  const {east:x,south:y,up:z}=sun,d=z-gx*x-gy*y;
  if(z<=0||d<.035)return null;
@@ -28,7 +28,7 @@ try{override=localStorage.getItem("veSceneOverride")||"auto";}catch{}
 if(!["auto","day","night"].includes(override))override="auto";
 function state(map,date=new Date(),mode=override){
  const c=map.getCenter();let sun=sunPosition(date,c.lng,c.lat),effective=date;
- // Forced daytime during real night uses local solar noon of the same date.
+  
  if(mode==="day"&&sun.elevation<=0){
    effective=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())+(12-c.lng/15)*3600000);
    sun=sunPosition(effective,c.lng,c.lat);
@@ -36,8 +36,8 @@ function state(map,date=new Date(),mode=override){
  return {sun,night:mode==="night"||(mode==="auto"&&sun.elevation<-.833),mode,minute:Math.floor(effective.getTime()/60000)};
 }
 function correctSurfaceMaterial(T,mat){
- // The map's combined projection reverses screen winding. Authored world
- // normals on closed meshes must not be reversed again by DoubleSide.
+  
+  
  mat.onBeforeCompile=shader=>{
    const chunk=T.ShaderChunk.normal_fragment_begin.replace(/float faceDirection = gl_FrontFacing \? 1\.0 : - 1\.0;/,"float faceDirection = 1.0;");
    shader.fragmentShader=shader.fragmentShader.replace("#include <normal_fragment_begin>",chunk);

@@ -9,6 +9,7 @@ const GLSL=`
 uniform int veShadowCount;
 uniform vec4 veShadowCaster[${MAX}];
 uniform vec4 veShadowAngle[${MAX}];
+uniform float veShadowVertical[${MAX}];
 uniform vec4 veShadowShape; // hub height, base radius, top radius, blade radius
 uniform vec3 veShadowHub;
 uniform vec3 veShadowRotor;
@@ -38,12 +39,11 @@ float veTurbineShade(){
     if(i>=veShadowCount)break;
     vec4 c=veShadowCaster[i],a=veShadowAngle[i];
     vec3 p=(veShadowPosition-c.xyz)/c.w;
-    // A conservative bound avoids ray tests for unrelated casters.
-    if(p.z > veShadowShape.x+veShadowShape.w+10.)continue;
+    float v=max(.01,veShadowVertical[i]),h=veShadowShape.x*v;
+    if(p.z > h+veShadowShape.w+10.)continue;
     if(length(p.xy)>8000.)continue;
     vec3 d=veShadowSun;
     p.xy=veUnyaw(p.xy,a.xy);d.xy=veUnyaw(d.xy,a.xy);
-    float h=veShadowShape.x;
     float t0=max(0.,-p.z/d.z),t1=(h-p.z)/d.z;
     if(t1>=t0){
       float t=clamp(-dot(p.xy,d.xy)/max(dot(d.xy,d.xy),1.e-8),t0,t1);
@@ -51,8 +51,9 @@ float veTurbineShade(){
       hit=max(hit,1.-smoothstep(r-.25,r+.25,length(p.xy+t*d.xy)));
     }
     if(hit>.995)break;
-    hit=max(hit,veBox(p-veShadowHub-vec3(0.,1.5,0.),d,vec3(1.6,3.4,1.6)));
-    vec3 rp=veUntilt(p-veShadowRotor),rd=veUntilt(d);
+    vec3 dz=vec3(0.,0.,h-veShadowShape.x);
+    hit=max(hit,veBox(p-veShadowHub-dz-vec3(0.,1.5,0.),d,vec3(1.6,3.4,1.6*v)));
+    vec3 rp=veUntilt(p-veShadowRotor-dz),rd=veUntilt(d);
     if(abs(rd.y)>1.e-6){
       float t=-rp.y/rd.y;
       if(t>=0.){
@@ -78,10 +79,11 @@ function intersects(row,b){
 }
 function makeRow(d,sun,shape){
   const horizontal=Math.hypot(sun.east,sun.south),dx=horizontal>1.e-8?-sun.east/horizontal:1,dy=horizontal>1.e-8?-sun.south/horizontal:0;
-  // Include downhill relief and all rotor orientations. Extend up to 6 km
-  // near sunrise/sunset; the light shader still determines the precise hit.
+   
+   
   const pad=(shape.radius+10)*d.scale;
-  const range=Math.min(LIMIT*d.groundScale,((shape.hub.z+shape.radius+10)*d.scale+180*d.groundScale)*horizontal/Math.max(.035,sun.up));
+  const verticalScale=d.verticalScale??d.scale;
+  const range=Math.min(LIMIT*d.groundScale,(shape.hub.z*verticalScale+(shape.radius+10)*d.scale+180*d.groundScale)*horizontal/Math.max(.035,sun.up));
   const x=d.anchor.x,y=d.anchor.y,ex=x+dx*range,ey=y+dy*range;
   return {x,y,z:d.baseZ,scale:d.scale,dx,dy,pad,range,bounds:[Math.min(x,ex)-pad,Math.min(y,ey)-pad,Math.max(x,ex)+pad,Math.max(y,ey)+pad],d};
 }
@@ -98,7 +100,7 @@ function select(bounds,rows=current.rows){
 function receiver(T,origin,bounds){
   const uniforms={
     veShadowCount:{value:0},veShadowCaster:{value:Array.from({length:MAX},()=>new T.Vector4())},veShadowAngle:{value:Array.from({length:MAX},()=>new T.Vector4())},
-    veShadowShape:{value:new T.Vector4()},veShadowHub:{value:new T.Vector3()},veShadowRotor:{value:new T.Vector3()},
+    veShadowVertical:{value:new Float32Array(MAX).fill(1)},veShadowShape:{value:new T.Vector4()},veShadowHub:{value:new T.Vector3()},veShadowRotor:{value:new T.Vector3()},
     veShadowTilt:{value:new T.Vector2()},veShadowSun:{value:new T.Vector3(0,0,1)},veShadowStrength:{value:0}
   };
   let rev=-1,rows=[];
@@ -112,6 +114,7 @@ function receiver(T,origin,bounds){
     u.veShadowTilt.value.set(Math.cos(sh.tilt),Math.sin(sh.tilt));
     rows.forEach((r,i)=>{
       u.veShadowCaster.value[i].set(r.x-origin.x,r.y-origin.y,r.z,r.scale);
+      u.veShadowVertical.value[i]=(r.d.verticalScale??r.scale)/r.scale;
       const yaw=r.d.yaw,spin=r.d.shadowSpin||0;
       u.veShadowAngle.value[i].set(Math.cos(yaw),Math.sin(yaw),Math.cos(spin),Math.sin(spin));
     });
@@ -132,9 +135,9 @@ function vegetationMaterial(T,material,origin,bounds){
       veShadowPosition=(modelMatrix*veP).xyz;`);
     shader.fragmentShader=GLSL+"\n"+shader.fragmentShader.replace("#include <opaque_fragment>","outgoingLight *= 1.0-veTurbineShade();\n#include <opaque_fragment>");
   };
-  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v1";
-  // A distinct material per tile makes Three upload that tile's uniforms;
-  // all these materials share the same compiled program.
+  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v2";
+   
+   
   mat.userData.veShadowReceiver=state;
   return mat;
 }
@@ -172,7 +175,7 @@ function terrainReceiver(T,ML,map,origin,scene){
       const xx=b[0]+(b[2]-b[0])*i/n,yy=b[1]+(b[3]-b[1])*j/n,m=new ML.MercatorCoordinate(xx,yy,0),ll=m.toLngLat();
       const e=hasTerrain?map.queryTerrainElevation(ll):0,meter=m.meterInMercatorCoordinateUnits();
       const ok=Number.isFinite(e);valid.push(ok);if(ok)count++;
-      // Small depth bias avoids z-fighting with MapLibre's DEM triangles.
+       
       pos.push(xx-origin.x,yy-origin.y,((ok?e:0)+(hasTerrain?.8:0.03))*meter);
     }
     if(!count)return null;

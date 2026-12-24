@@ -1,14 +1,14 @@
-/* AGKK INSPIRE cadastral parcels. WMS imagery plus an official, exact-point
-   GetFeatureInfo query; no private registry records or invented attributes. */
+ 
+
 (function(root){
 "use strict";
 const ENDPOINT="https://inspire.cadastre.bg/arcgis/services/Cadastral_Parcel/MapServer/WmsServer",ID="via-cadastre";
 const lat=(y,n)=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
 const present=v=>v!==undefined&&v!==null&&!["","null","none","undefined","nan","<null>"].includes(String(v).trim().toLowerCase());
 function featureInfoURL(lng,phi,zoom){
- // Query at the centre of an odd-sized, CRS:84 image. In contrast to
- // interpreting a Mercator tile row as a latitude, this places I/J exactly
- // on the selected geographic coordinate even near tile boundaries.
+  
+  
+  
  const z=Math.max(15,Math.min(21,Math.floor(zoom))),span=360/2**z,dy=span*Math.cos(phi*Math.PI/180);
  const params=new URLSearchParams({SERVICE:"WMS",VERSION:"1.3.0",REQUEST:"GetFeatureInfo",CRS:"CRS:84",
   BBOX:[lng-span/2,phi-dy/2,lng+span/2,phi+dy/2].join(","),WIDTH:"257",HEIGHT:"257",LAYERS:"0",QUERY_LAYERS:"0",
@@ -47,8 +47,8 @@ function parcelMetadata(p={}){
  add(technical,"Уникален служебен идентификатор",first("Unique identifier","ArcGIS for INSPIRE identifier, used in references to the object/feature"));
  add(technical,"Етикет",first("label"));
  add(technical,"Тип геометрия",first("Shape"));
- // st_area/st_perimeter may be geographic-coordinate units, not registered
- // parcel area. Void flags are not values, and never decode unknown codes.
+  
+  
  return {identifier:present(identifier)?String(identifier):null,rows,technical};
 }
 function parseInfo(body){

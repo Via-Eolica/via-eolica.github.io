@@ -1,4 +1,4 @@
-/* Polygon area mode using existing draggable ruler pins. */
+ 
 (function(){
 "use strict";
 function init(){
@@ -14,7 +14,7 @@ function init(){
  const area=document.createElement("button");area.type="button";area.id="veAreaChoice";
  area.setAttribute("role","menuitemradio");area.textContent="▱ Площ";
   menu.append(distance,area);
- // Relocate, rather than duplicate, the native ruler button and its icons.
+  
  btn.parentNode.insertBefore(wrap,btn);wrap.append(btn,menu);
  btn.setAttribute("aria-haspopup","menu");
  btn.setAttribute("aria-expanded","false");
@@ -32,7 +32,7 @@ function init(){
    if(!m.getLayer(ids[1]))m.addLayer({id:ids[1],type:"line",source:sid,
      paint:{"line-color":"#0891b2","line-width":2}});
  }
- // Chamberlain-Duquette spherical polygon area (WGS84 mean Earth radius).
+  
  function sqMeters(c){
    const R=6371008.8,k=Math.PI/180;let sum=0;
    for(let i=0;i<c.length;i++){
@@ -62,8 +62,8 @@ function init(){
    return result;
  }
  function polygonCenter(points){
-   // Area-weighted centroid in Mercator screen coordinates.
-   // If it falls outside a concave shape, locate an interior point instead.
+    
+    
    const projected=points.map(p=>m.project(p)),v=projected.map(p=>[p.x,p.y]);
    let twice=0,cx=0,cy=0;
    for(let i=0;i<v.length;i++){
@@ -73,7 +73,7 @@ function init(){
    const average=[v.reduce((x,p)=>x+p[0],0)/v.length,v.reduce((y,p)=>y+p[1],0)/v.length];
    let candidate=Math.abs(twice)>1e-6?[cx/(3*twice),cy/(3*twice)]:average;
    if(!inside(candidate,v)){
-     // Search within bounds for a point well clear of the boundary.
+      
      const xs=v.map(p=>p[0]),ys=v.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
      let best=null,score=-1;
      for(let iy=0;iy<=22;iy++)for(let ix=0;ix<=22;ix++){
@@ -127,7 +127,7 @@ function init(){
      closingLabel.setLngLat([(pts[pts.length-1][0]+pts[0][0])/2,(pts[pts.length-1][1]+pts[0][1])/2]);
    }catch(e){console.warn("Area measurement",e);}
  }
- // The original button click handler remains the authoritative activation path.
+  
  const nativeClick=btn.onclick;
  function setRulerOn(on){
    if(Boolean(window.wxRulerOn)===on)return;
@@ -139,7 +139,7 @@ function init(){
    if(same){
      setRulerOn(false);mode=null;active=false;window.wxAreaMode=false;
    }else{
-     // Start a fresh trace on mode changes. The upstream ruler owns draggable pins.
+      
      window.wxAreaMode=next==="area";
      if(mode!==next&&window.wxRulerSet)window.wxRulerSet([]);
      mode=next;active=next==="area";setRulerOn(true);
@@ -165,7 +165,7 @@ function init(){
        if(m.getSource(sid))m.getSource(sid).setData(empty);}
    }
  });
- // Keep state coherent if another native control turns the ruler off.
+  
  m.on("click",()=>{if(mode&&!window.wxRulerOn){mode=null;active=false;window.wxAreaMode=false;clearLabels();}});
  m.on("render",sync);
  m.on("style.load",()=>{signature="";sync();});

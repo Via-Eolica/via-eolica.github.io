@@ -1,4 +1,4 @@
-/* Via Eolica wind project turbine locations and registry links. */
+ 
 (function(){
 "use strict";
 const SOURCE="ve-wind-projects";
@@ -12,12 +12,13 @@ const EXISTING_ROTOR_RPM=14;
 const PROJECT_ROTOR_RPM=8;
 const RADIANS_PER_RPM_MILLISECOND=2*Math.PI/60000;
 const ROTOR_TILT_DEGREES=5;
-const ROTOR_FRONT_CLEARANCE=1.15; // metres forward along the tilted shaft
-// Cartographic rotor diameters, not factual turbine dimensions.
+const ROTOR_FRONT_CLEARANCE=1.15;  
+ 
 const PROJECT_RD=185;
 const EXISTING_RD=90;
-// Upstream obstacles/index.json defines the typical total height as 125 m.
+ 
 const DEFAULT_EXISTING_TIP_HEIGHT=125;
+const FARM_DIMENSIONS=Object.freeze({stnikola:[105,90],kaliakra:[69,61.4],suvorovo:[80,90],kardam:[79,88]});
 const EXISTING_SOURCE="ve-wind-existing";
 const EXISTING_LAYER=EXISTING_SOURCE+"-turbines";
 const EXISTING_STYLED=EXISTING_LAYER+"-styled";
@@ -32,7 +33,7 @@ const INACTIVE_DATA="data/wind-removed-or-unbuilt.geojson?v=1";
 const GHOST_STATUS="pad_components";
 const isGhost=feature=>feature.properties.audit_status===GHOST_STATUS;
 const ghostExpression=(ghost,normal)=>["case",["==",["get","audit_status"],GHOST_STATUS],ghost,normal];
-// Transparent, diffuse and unlit: no specular reflections, shadows or beacon.
+ 
 const GHOST_OPACITY=.34;
 const EXISTING_ATTR='<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>';
 function overviewPaint(color){
@@ -40,9 +41,10 @@ function overviewPaint(color){
    "circle-opacity":0.95,"circle-stroke-width":1,"circle-stroke-color":"#fff"};
 }
 function turbineLayout({pixels,metres},rd=PROJECT_RD){
- // The raster circle was drawn at PROJECT_RD. Scale it and the same image
- // together so its ground diameter is exactly rd, in either map view.
- const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width*(rd/PROJECT_RD),["get","mercator_units_per_metre"]];
+  
+  
+ const diameter=rd===EXISTING_RD?["match",["get","farm_code"],"stnikola",90,"kaliakra",61.4,"suvorovo",90,"kardam",88,EXISTING_RD]:rd;
+ const iconSize=zoom=>["*",512*2**zoom*metres/pixels.width/PROJECT_RD,diameter,["get","mercator_units_per_metre"]];
  return {"icon-image":IMAGE,
    "icon-size":["interpolate",["exponential",2],["zoom"],DETAIL_ZOOM,iconSize(DETAIL_ZOOM),24,iconSize(24)],
    "icon-allow-overlap":true,"icon-ignore-placement":true,
@@ -55,7 +57,7 @@ async function loadTurbineStyle(){
  image.src="data:image/webp;base64,"+TURBINE_WEBP;
  await image.decode();
 
- // The centered raster marker and dotted circle from the supplied QGIS style.
+  
  const diameter=PROJECT_RD,angle=-89*Math.PI/180,height=diameter*image.height/image.width;
  const offsetX=5,offsetY=-35,outlineWidth=2;
  const cos=Math.cos(angle),sin=Math.sin(angle);
@@ -110,10 +112,10 @@ function readTurbineMesh(three,view,offset){
  return {geometry,nextOffset};
 }
 
-// Refine the original airfoil without replacing the authored hub or paint bands.
-// The three blades are radial around the Y axis. Preserve their span and
-// leading edge; widen the mid chord subtly and smooth the vertex normals
-// across tessellation and stripe boundaries.
+ 
+ 
+ 
+ 
 function refineBladeProfiles(three,geometry){
  const pos=geometry.getAttribute("position"),normal=geometry.getAttribute("normal");
  const originalNormals=normal.array.slice(),blade=new Uint8Array(pos.count);
@@ -125,7 +127,7 @@ function refineBladeProfiles(three,geometry){
    const span=x*sin+z*cos,chord=x*cos-z*sin;
    if(span<2.875)continue;
    blade[i]=1;
-   // Rounded blend at both ends leaves the root connection and tip intact.
+    
    const t=Math.max(0,Math.min(1,(span-2.88)/(50.31-2.88)));
    const gain=1+0.12*Math.pow(Math.sin(Math.PI*t),2);
    const c=-0.53+(chord+0.53)*gain;
@@ -155,9 +157,9 @@ function refineBladeProfiles(three,geometry){
  normal.needsUpdate=true;
 }
 
-// The DAE rotor contains coincident front/back triangles (opposite normals).
-// Keep one physical surface per position triple and make all duplicated
-// airfoil vertices share a consistently outward normal. Paint is untouched.
+ 
+ 
+ 
 function removeRotorDoubleFaces(three,geometry){
  const pos=geometry.getAttribute("position"),normal=geometry.getAttribute("normal"),index=geometry.index.array;
  const profiles=[new Map(),new Map(),new Map()],info=[],groups=new Map();
@@ -180,7 +182,7 @@ function removeRotorDoubleFaces(three,geometry){
      let q=rings[d.b][0];for(const v of rings[d.b])if(Math.abs(v.r-d.r)<Math.abs(q.r-d.r))q=v;
      const c=d.c-(q.minC+q.maxC)/2,y=d.y-(q.minY+q.maxY)/2;
      out.set(c*d.co,y,-c*d.si);
-     // At a blade tip the span direction completes the outward normal.
+      
      if(d.r>51)out.addScaledVector(fallback.set(d.si,0,d.co),Math.min(.2,(d.r-51)*.06));
    }else out.set(d.x,(d.y+1.6)*.8,d.z);
    if(out.lengthSq()<1e-12)out.set(0,1,0);else out.normalize();
@@ -200,10 +202,10 @@ function removeRotorDoubleFaces(three,geometry){
  geometry.setIndex(new three.BufferAttribute(new Uint16Array(faces),1));normal.needsUpdate=true;
 }
 
-// The exported red/white seams contain overlapping, independently triangulated
-// airfoil strips (up to 48 nearly coincident points instead of 24 per ring).
-// Reconnect the original outer-blade profiles as a single watertight skin.
-// Preserve the original paint transitions, tip and inner blade attachment.
+ 
+ 
+ 
+ 
 function repairBladePaintSurface(three,geometry){
  const pos=geometry.getAttribute("position"),normal=geometry.getAttribute("normal"),color=geometry.getAttribute("color");
  const key=p=>p.map(x=>Math.round(x*100000)).join("/");
@@ -230,8 +232,8 @@ function repairBladePaintSurface(three,geometry){
    const profiles=[];
    for(const ring of outer){
      if(ring.length<24||ring.length>48)return;
-     // Near-duplicates only occur at color transitions. Keep one authored
-     // point from each closest pair, never collapse the thin rounded tip.
+      
+      
      const points=ring.map(v=>v);
      while(points.length>24){
        let best=Infinity,ai=-1,bi=-1;
@@ -247,7 +249,7 @@ function repairBladePaintSurface(three,geometry){
      const dc=Math.max(.001,...points.map(v=>Math.abs(v.c-cc))),dy=Math.max(.001,...points.map(v=>Math.abs(v.p[1]-yc)));
      const uv=v=>[(v.c-cc)/dc,(v.p[1]-yc)/dy];
      points.sort((a,b)=>Math.atan2(uv(a)[1],uv(a)[0])-Math.atan2(uv(b)[1],uv(b)[0]));
-     // Align successive airfoils even if the angular sort crosses its seam.
+      
      if(profiles.length){
        const prev=profiles[profiles.length-1].uv;
        let best=Infinity,shift=0;
@@ -283,8 +285,8 @@ function repairBladePaintSurface(three,geometry){
    affected.add(key(p));const mid=add(p,[0,0,0],red);
    for(let j=0;j<24;j++)faces.push(hi[j],hi[(j+1)%24],mid);
  }
- // Angle-weighted normals from the single skin, including the adjoining
- // original blade faces. Duplicate color vertices have exactly one normal.
+  
+  
  const a=new three.Vector3(),b=new three.Vector3(),c=new three.Vector3(),u=new three.Vector3(),v=new three.Vector3(),n=new three.Vector3();
  for(let i=0;i<faces.length;i+=3){
    const ids=faces.slice(i,i+3),keys=ids.map(t=>key(P.slice(t*3,t*3+3)));
@@ -322,7 +324,7 @@ function makeContactShadow(three,count){
  return mesh;
 }
 
-// Dimensions of the same lightweight silhouettes, in authored model metres.
+ 
 function shadowShape(geometry){
  const hub=geometry.hub,body=geometry.body.getAttribute("position"),rotor=geometry.rotor.getAttribute("position");
  let base=0,top=0,radius=0;
@@ -358,16 +360,16 @@ async function loadTurbineGeometry(three){
  removeRotorDoubleFaces(three,rotor.geometry);
  if(!repairBladePaintSurface(three,rotor.geometry))console.warn("Via Eolica: unexpected blade profile topology, retaining original surface");
  rotor.geometry.computeBoundingSphere();
- // Keep the sphere valid at every angle around the hub.
+  
  const sphere=rotor.geometry.boundingSphere;
  sphere.radius+=sphere.center.length();
  sphere.center.set(0,0,0);
  return {hub,body:body.geometry,rotor:rotor.geometry};
 }
 
-// Total height above the model's base when a blade is at its highest point.
-// Measure the actual mesh, including shaft offset and rotor tilt, rather than
-// treating the hub height as the blade-tip height.
+ 
+ 
+ 
 function modelTipHeight(geometry){
  const tilt=-ROTOR_TILT_DEGREES*Math.PI/180,sin=Math.sin(tilt),cos=Math.cos(tilt);
  const body=geometry.body.getAttribute("position"),rotor=geometry.rotor.getAttribute("position");
@@ -381,15 +383,22 @@ function modelTipHeight(geometry){
  return top;
 }
 function turbineModelScale(feature,tipHeight){
- // Project models retain their authored dimensions. Existing OSM turbines
- // have total (blade-tip) heights, many of which are explicitly typical.
+  
+  
  if(feature.properties.k!=="turbine")return 1;
  const h=Number(feature.properties.height_m);
  return (Number.isFinite(h)&&h>0?h:DEFAULT_EXISTING_TIP_HEIGHT)/tipHeight;
 }
-// Use the very same Open-Meteo 120 m forecast as the weather chip.
-// Prefer its exact nearby cell, then the cached 120 m wind-layer grid,
-// and only request missing local cells in a small deduplicated batch.
+function turbineModelDimensions(feature,tipHeight,shape,offsetZ){
+ const fallback=turbineModelScale(feature,tipHeight);
+ const known=feature.properties.k==="turbine"?FARM_DIMENSIONS[feature.properties.farm_code]:null;
+ if(!known)return {rotor:fallback,vertical:fallback};
+ const [hubHeight,diameter]=known,rotor=diameter/(2*shape.radius);
+ return {rotor,vertical:(hubHeight-rotor*offsetZ)/shape.hub.z};
+}
+ 
+ 
+ 
 function rotorForecast(map,onUpdate){
  const cache=new Map(),requested=new Map();
  let timer=0,controller=null,nextRequest=0,stopped=false,pending=[];
@@ -445,8 +454,8 @@ function rotorForecast(map,onUpdate){
  return {sample,request(coords){pending=coords;if(!timer&&!controller&&!stopped)timer=setTimeout(load,700);},
    resume(){stopped=false;},stop(){stopped=true;clearTimeout(timer);timer=0;controller?.abort();}};
 }
-// Keep the authored material in daylight, but suppress bluish baked
-// vertex tints on the white composite at night. Red paint remains red.
+ 
+ 
 function turbineSurfaceMaterial(three,mat,nightUniform){
  window.veSolarScene?.correctSurfaceMaterial(three,mat);
  const correct=mat.onBeforeCompile;
@@ -459,14 +468,18 @@ function turbineSurfaceMaterial(three,mat,nightUniform){
  mat.customProgramCacheKey=()=>"ve-authored-world-normals-neutral-night-v2";
 }
 function createTurbineModels(map,features,isVisible,geometry,three){
- const tipHeight=modelTipHeight(geometry);
+ const tipHeight=modelTipHeight(geometry),modelShape=shadowShape(geometry);
+ const rotorTilt=new three.Matrix4().makeRotationX(-three.MathUtils.degToRad(ROTOR_TILT_DEGREES));
+ const rotorOffset=new three.Vector3(0,-ROTOR_FRONT_CLEARANCE,0).applyMatrix4(rotorTilt);
+ const rotorCenter=geometry.hub.clone().add(rotorOffset);
  const goldenAngle=Math.PI*(3-Math.sqrt(5));
  const locations=features.map((feature,index)=>{
    const coordinates=feature.geometry.coordinates;
    const anchor=maplibregl.MercatorCoordinate.fromLngLat(coordinates);
    const groundScale=anchor.meterInMercatorCoordinateUnits();
    const rotorRpm=isGhost(feature)?0:feature.properties.k==="turbine"?EXISTING_ROTOR_RPM:PROJECT_ROTOR_RPM;
-   return {feature,coordinates,anchor,groundScale,scale:groundScale*turbineModelScale(feature,tipHeight),
+   const dimensions=turbineModelDimensions(feature,tipHeight,modelShape,rotorOffset.z);
+   return {feature,coordinates,anchor,groundScale,scale:groundScale*dimensions.rotor,verticalScale:groundScale*dimensions.vertical,
      rotorAngle:((index+1)*goldenAngle)%(2*Math.PI),rotorSpeed:rotorRpm*RADIANS_PER_RPM_MILLISECOND};
  });
  const origin=locations[0].anchor;
@@ -476,9 +489,6 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const originMatrix=new three.Matrix4().makeTranslation(origin.x,origin.y,0);
  const camera=new three.Camera(),projection=new three.Matrix4();
  const instance=new three.Matrix4(),size=new three.Vector3(),ray=new three.Raycaster();
- const rotorTilt=new three.Matrix4().makeRotationX(-three.MathUtils.degToRad(ROTOR_TILT_DEGREES));
- const rotorOffset=new three.Vector3(0,-ROTOR_FRONT_CLEARANCE,0).applyMatrix4(rotorTilt);
- const rotorCenter=geometry.hub.clone().add(rotorOffset);
  geometry.body.computeBoundingSphere();
  const modelBounds=geometry.body.boundingSphere.clone()
    .union(geometry.rotor.boundingSphere.clone().translate(rotorCenter));
@@ -487,7 +497,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  const displayed=[],solidDisplayed=[],ghostDisplayed=[];
  let renderer,scene,material,rotorMaterial,ghostMaterial,shadowMesh,meshes=[],ghostMeshes=[],dirty=true,rendered=false,
      terrainShadows,lights,ambient,daylight,solarKey="",solarState=null;
- const shadows=window.VETurbineShadows,shadowOwner={},shape={...shadowShape(geometry),rotor:rotorCenter,tilt:three.MathUtils.degToRad(ROTOR_TILT_DEGREES)},nightUniform={value:0};
+ const shadows=window.VETurbineShadows,shadowOwner={},shape={...modelShape,rotor:rotorCenter,tilt:three.MathUtils.degToRad(ROTOR_TILT_DEGREES)},nightUniform={value:0};
  const updateSolar=()=>{
    const state=window.veSolarScene?.state(map);
    if(!state)return;
@@ -513,14 +523,14 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      footprint.expandByPoint(corner.set(x,y,z).applyMatrix4(camera.projectionMatrixInverse));
    displayed.length=0;solidDisplayed.length=0;ghostDisplayed.length=0;
    for(const location of locations){
-     const {feature,coordinates,anchor,groundScale,scale,rotorAngle,rotorSpeed}=location;
+     const {feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed}=location;
      if(!isVisible(feature))continue;
      const x=anchor.x-origin.x,y=anchor.y-origin.y;
-     bounds.radius=modelBounds.radius*scale;
-     bounds.center.copy(modelBounds.center).multiplyScalar(scale);
+     bounds.radius=modelBounds.radius*Math.max(scale,verticalScale)+Math.abs(verticalScale-scale)*geometry.hub.z;
+     bounds.center.copy(modelBounds.center).multiply(size.set(scale,scale,verticalScale));
      bounds.center.x+=x;
      bounds.center.y+=y;
-     // Reject distant bases before sampling terrain, using the full 3D view.
+      
      if(bounds.center.x+bounds.radius<footprint.min.x||bounds.center.x-bounds.radius>footprint.max.x||
         bounds.center.y+bounds.radius<footprint.min.y||bounds.center.y-bounds.radius>footprint.max.y)continue;
      const elevation=map.queryTerrainElevation(coordinates);
@@ -529,27 +539,28 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      if(!frustum.intersectsSphere(bounds))continue;
      const ghost=isGhost(feature);
      const wind=ghost?null:forecast.sample(coordinates);
-     // Meteorological direction is FROM north clockwise. The authored rotor
-     // faces local -Y (north), so +Z rotation turns it towards the wind.
+      
+      
      if(wind)location.yaw=wind.direction*Math.PI/180;
      const yaw=location.yaw||0;
      yawMatrix.makeRotationZ(yaw);
-     instance.copy(yawMatrix).scale(size.setScalar(scale));
+     instance.copy(yawMatrix).scale(size.set(scale,scale,verticalScale));
      instance.setPosition(x,y,z);
      const batch=ghost?ghostDisplayed:solidDisplayed,index=batch.length;
      (ghost?ghostMeshes:meshes)[0].setMatrixAt(index,instance);
      if(!ghost){
-       // Uncertain installations never cast shadows or emit obstruction lights.
+        
        instance.makeScale(12*scale,12*scale,scale);
        instance.setPosition(x,y,z+0.16*groundScale);
        shadowMesh.setMatrixAt(index,instance);
        yawOffset.copy(geometry.hub).applyMatrix4(yawMatrix);
-       lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(geometry.hub.z+2.6)*scale);
+       lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(geometry.hub.z+2.6)*verticalScale);
      }
      yawOffset.copy(rotorCenter).applyMatrix4(yawMatrix);
-     const item={feature,coordinates,anchor,groundScale,scale,rotorAngle,rotorSpeed,yaw,baseZ:z,shadowSpin:rotorAngle,
-       rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ:yawOffset.z*scale,
-       x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+yawOffset.z*scale};
+     const rotorZ=yawOffset.z*scale+geometry.hub.z*(verticalScale-scale);
+     const item={feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed,yaw,baseZ:z,shadowSpin:rotorAngle,
+       rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ,
+       x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+rotorZ};
      batch.push(item);displayed.push(item);
    }
    for(const [batch,rows] of [[meshes,solidDisplayed],[ghostMeshes,ghostDisplayed]]){
@@ -569,13 +580,13 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    for(let index=0;index<solidDisplayed.length;index++){
      const {scale,rotorAngle,rotorSpeed,x,y,z,yaw}=solidDisplayed[index];
      const phase=(now*rotorSpeed)%(2*Math.PI);
-     // Looking from the front, the up vector turns towards screen right.
+      
      instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);
      rotor.setMatrixAt(index,instance);
      solidDisplayed[index].shadowSpin=rotorAngle+phase;
    }
-   // Only upload visible instances, not the entire nationwide allocation.
+    
    const update=(mesh,count)=>{mesh.instanceMatrix.clearUpdateRanges();if(count)mesh.instanceMatrix.addUpdateRange(0,count*16);mesh.instanceMatrix.needsUpdate=true;};
    update(rotor,solidDisplayed.length);
    if(lights.visible)lights.material.uniforms.pulse.value= .035+.965*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),7);
@@ -588,8 +599,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    }
    ghostMeshes[1].instanceMatrix.needsUpdate=true;ghostMeshes[1].computeBoundingSphere();
  }
- // MapLibre coalesces repaint requests on its native animation frame.
- // No independent 30 Hz timer: preserve continuous time-based rotor phase.
+  
+  
  function animateVisibleRotors(){
    if(window.wxMode==="3d"&&map.getZoom()>=DETAIL_ZOOM&&solidDisplayed.length)
      map.triggerRepaint();
@@ -613,8 +624,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      renderer=new three.WebGLRenderer({canvas:map.getCanvas(),context:gl});
      renderer.autoClear=false;
      scene=new three.Scene();
-     // Daylight and muted ground bounce give the white composite a shaded,
-     // satin finish instead of uniformly white, flat surfaces.
+      
+      
      ambient=new three.HemisphereLight(0xe4efff,0x939184,0.95);scene.add(ambient);
      daylight=new three.DirectionalLight(0xfff5e6,1.65);
      daylight.position.set(-1,1,2);
@@ -893,8 +904,8 @@ function init(){
      if(p.settlement)detail(box,p.settlement);
      if(p.parcel_id)detail(box,"ПИ "+p.parcel_id);
      detail(box,project.procedure);
-     // Independent official publications remain accessible even when
-     // the central EIA register cannot respond. Keep the original deep link.
+      
+      
      if(project.decision)reference(box,"Решение на компетентния орган",project.decision);
      if(project.announcement)reference(box,"Официално съобщение на РИОСВ",project.announcement);
      if(project.registry)reference(box,"Преписка в регистъра на МОСВ",project.registry);
@@ -981,7 +992,7 @@ function init(){
  }).catch(error=>{projectsPanel.status.textContent="Данните за вятърните паркове не се заредиха.";console.error("Via Eolica wind projects",error);});
  Promise.all([existingRequest,projectRequest,inactiveRequest]).then(()=>{catalogsReady=true;sync3D();});
 }
-// Original supplied WebP, embedded so the marker loads with this script.
+ 
 const TURBINE_WEBP=[
  "UklGRm4/AABXRUJQVlA4WAoAAAAwAAAAfAQAvAIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAA",
  "AAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAA",
@@ -1166,10 +1177,10 @@ const TURBINE_WEBP=[
  "LZATEI+iivGnK+je0sES5IaQgsOYrblQfbKm3CKwAAAAAAAAAAAAAAAAAAAAAA==",
 ].join("");
 
-// Assembled from Base_04(1).dae and Blade_04(1).dae in their authored units.
-// Gzip layout: XYZ hub position, then a tower mesh and a hub-centred rotor mesh.
-// Each mesh has uint16 vertex and face counts, 12 bytes per colored vertex and uint16 indices.
-// Positions use signed 5 mm units. Normals are signed bytes and colors are sRGB bytes.
+ 
+ 
+ 
+ 
 const TURBINE_MODEL=[
  "H4sIAAAAAAACA2SdCbxN1dvH1z5n731OMk8NZAxJZfob083UQNcQIqJukpChJGOcDq55nufIFCKhQmbKWJJKiEylKNGgyd3n/a3n2Wu4vT2f9Tzf85x11ll7",
  "rWcNe5/lllPUFTWbnoz/HssMlgWbmomzg1Kp1BTH5g3Blmbip8HgzMDwFGd3sK2Z+CNBfptnBe81E8f6Ux6bjwbbm4l/OI/NY4O1zcShPpTHcGbwerCymdjR",

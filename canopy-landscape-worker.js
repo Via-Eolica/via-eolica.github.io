@@ -1,4 +1,4 @@
-/* Range reads and topology/mesh processing never run in the UI thread. */
+ 
 "use strict";
 importScripts("vendor/geotiff-2.1.3.js","canopy-landscape-core.js?v=3");
 const C=self.VECanopyCore,GT=self.GeoTIFF;
@@ -43,8 +43,8 @@ async function build(job,signal){
  const {z,x,y}=job,[w,s,e,n]=C.bounds(z,x,y),span=e-w,size=job.size,step=span/size;
  const tiff=await open(C.url(z,x,y));
  if(signal.aborted)throw new DOMException("Aborted","AbortError");
- // The centres of these output samples lie exactly at the lattice vertices.
- // Neighbouring tiles have the same CHM sample positions at their borders.
+  
+  
  const values=await tiff.readRasters({bbox:[w-step/2,s-step/2,e+step/2,n+step/2],width:size+1,height:size+1,samples:[0],interleave:true,resampleMethod:"nearest",fillValue:0,signal});
  if(values.length!==(size+1)**2)throw Error("Invalid CHM lattice");
  const grid=Float32Array.from(values,h=>C.valid(h)?h:0);

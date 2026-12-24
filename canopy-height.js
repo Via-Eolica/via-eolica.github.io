@@ -1,5 +1,5 @@
-/* Meta/WRI CHMv2 canopy height, streamed from Taylor Geospatial's CORS COG mirror.
-   3D symbols are centered on source raster pixels at native detail, not detected plants. */
+ 
+
 (function(){
 "use strict";
 const ROOT="https://data.source.coop/tge-labs/meta-chm-v2/";
@@ -26,7 +26,7 @@ function tilesFor(bounds,zoom){
  }
  return [];
 }
-// Use a single plant symbol per positive sample. Width is illustrative, height is measured.
+ 
 function sample(h,x,y,spacing,native){
  const lng=lon(x),phi=lat(y);
  if(!valid(h)||!within(lng,phi))return null;
@@ -40,7 +40,7 @@ function samplePoints(data,z,x,y,size){
  }
  return points;
 }
-// Derive native pixel centroids from the TIFF georeferencing, not a resampled map tile.
+ 
 function nativeWindow(bbox,origin,resolution,width,height,offset=.5){
  const [ox,oy]=origin,[dx,dy]=resolution,[w,s,e,n]=bbox;
  if(!(dx>0&&dy<0)||![ox,oy,dx,dy].every(Number.isFinite))throw Error("Неподдържана CHM геореференция.");
@@ -59,7 +59,7 @@ function nativePoints(values,window,origin,resolution,offset=.5){
 }
 function vegetationDimensions(h,spacing){
  const shrub=h<5;
- // Crown diameter is illustrative and limited to avoid excessive overdraw on the dense grid.
+  
  const crownWidth=Math.min(Math.max(shrub ? .65 : 1.0,h*(shrub ? .85 : .30)),Math.max(1.8,spacing*2.15));
  const crownHeight=h*(shrub?1:.69);
  return {shrub,crownWidth,crownHeight,crownCenter:h-crownHeight/2,

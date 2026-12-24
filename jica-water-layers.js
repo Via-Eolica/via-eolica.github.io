@@ -1,5 +1,5 @@
-/* Via Eolica - JICA historical water, 18 full-resolution GeoJSON overlays.
-   Each layer loads only when selected. The original GeoPackage is unchanged. */
+ 
+
 (function () {
 "use strict";
 const GROUPS = [
@@ -138,7 +138,7 @@ function init(){
    heading.append(details);
  }
  root.append(heading);panel.append(root);
- // Re-enable selected layers if the main app swaps basemap style.
+  
  m.on("style.load",()=>{for(const cfg of all){
     const cb=root.querySelector('input[data-jica="'+cfg[0]+'"]');
     if(cb&&cb.checked&&cache.has(cfg[0]))try{show(m,cfg,cache.get(cfg[0]));}catch(e){console.warn(e);}

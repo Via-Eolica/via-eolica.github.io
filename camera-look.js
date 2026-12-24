@@ -1,6 +1,6 @@
-/* Native MapLibre 5.24.2 navigation, extended with a continuous eye pose
-   for near-horizontal / upward views. No DOM event interception, no
-   disabled gesture handlers, no jumpTo on each pointer event. */
+ 
+
+
 (function(){
 "use strict";
 const SKY_MAX=150, FREE_START=78, FREE_END=65, CLEARANCE_M=2;
@@ -16,7 +16,7 @@ function offset(p,distance,pitch,bearing){
 }
 function panEye(eye,dx,dy,pixel,bearing,pitch=0){
  const a=rad(bearing),right=[Math.cos(a),Math.sin(a)],forward=[Math.sin(a),-Math.cos(a)];
- // A bounded ground-plane drag, with no division by a horizon ray.
+  
  const speed=1/Math.max(.38,Math.abs(Math.cos(rad(pitch))));
  return [eye[0]+(-dx*right[0]+dy*forward[0]*speed)*pixel,
          eye[1]+(-dx*right[1]+dy*forward[1]*speed)*pixel,eye[2]];
@@ -33,8 +33,8 @@ function movePose(p,d,limits){
  const pan=d.panDelta||{x:0,y:0};
  const eye=panEye(p.eye,pan.x,pan.y,p.pixel,p.bearing,p.pitch);
  const motion=dolly(eye,p.distance,zoom-p.zoom,pitch,bearing);
- // Keep the zoom point under the cursor/pinch midpoint on a local plane
- // perpendicular to the view, including when that point is in the sky.
+  
+  
  const anchor=d.zoomAnchor;
  if(anchor&&zoom!==p.zoom){
    const b=rad(bearing),a=rad(pitch),ratio=(1-motion.distance/p.distance)*p.pixel;
@@ -78,7 +78,7 @@ function enterFree(){
  clearTerrainMovement();
  map.setCenterClampedToGround(false);
  h._bearingSnap=0;
- // Do not continue terrain-bound inertia into a sky-facing view.
+  
  h._inertia.clear();
 }
 function resetFree(){
@@ -97,9 +97,9 @@ function writePose(tr,p){
  tr.setZoom(p.zoom);tr.setPitch(p.pitch);tr.setBearing(p.bearing);
  tr.setCenter(c.toLngLat());tr.setElevation(c.toAltitude());
 }
-// Re-anchor to the ground only once the direction is comfortably downward.
-// Changing the local focus distance and zoom together keeps the physical eye
-// and projection unchanged; no zoom-to-horizon or jump to a previous center.
+ 
+ 
+ 
 function grounded(p){
  if(p.pitch>FREE_END)return null;
  const eye=new ML.MercatorCoordinate(...p.eye),ll=eye.toLngLat();
@@ -125,14 +125,14 @@ function finishGround(){
  if(!free||map.getPitch()>FREE_END)return;
  const pose=grounded(readPose());
  if(!pose)return;
- // Do not emit a second movement cycle just for changing the virtual focus.
+  
  const tr=map._getTransformForUpdate();
  writePose(tr,pose);map._applyUpdatedTransform(tr);
  resetFree();delete map._requestedCameraState;map._update();
 }
-// Native gesture processing, classification, click tolerance, render
-// batching, wheel smoothing and lifecycle remain untouched. Replace only
-// the map-ray intersection math, and only at angles where it is unstable.
+ 
+ 
+ 
 h._updateMapTransform=function(delta,events,deactivated){
  if(!threeD())return nativeUpdate.apply(this,arguments);
  const pitch=map.getPitch();
@@ -155,14 +155,14 @@ h._updateMapTransform=function(delta,events,deactivated){
  map._update();
  this._fireEvents(events,deactivated,true);
 };
-// Native inertia (which projects onto the ground) runs normally at normal
-// tilts. At sky angles it would move toward a fictitious ground intersection.
+ 
+ 
 h._inertia._onMoveEnd=function(){
  if(threeD()&&free){this.clear();return undefined;}
  return nativeInertia.apply(this,arguments);
 };
-// Use the engine's own ease scheduler for navigation buttons, double-tap,
-// keyboard, compass and programmatic angle-only changes above the horizon.
+ 
+ 
 helper.handleEaseTo=function(tr,opts){
  if(!freeEase)return nativeHelperEase.apply(this,arguments);
  const start=readPose(tr);
@@ -183,8 +183,8 @@ helper.handleEaseTo=function(tr,opts){
 };
 function groundForDestination(options){
  if(!free)return options;
- // A selected search result is a ground location, not the current aerial
- // focus. Its ordinary map fly-to must not inherit a sky-facing angle.
+  
+  
  resetFree();
  return {...options,pitch:Math.min(options.pitch??map.getPitch(),FREE_END)};
 }
@@ -207,8 +207,8 @@ map.flyTo=function(options,eventData){
 };
 map.jumpTo=function(options,eventData){
  if(threeD()&&free&&options?.center!==undefined)return nativeJump.call(this,groundForDestination(options),eventData);
- // A saved aerial pitch alone lacks the corresponding eye elevation.
- // Ground-only startup code should never place the camera below terrain.
+  
+  
  if(threeD()&&!free&&options?.pitch>90&&options.elevation===undefined)
    return nativeJump.call(this,{...options,pitch:FREE_END},eventData);
  return nativeJump.apply(this,arguments);
@@ -216,9 +216,9 @@ map.jumpTo=function(options,eventData){
 map.on("moveend",()=>{
  if(threeD()&&free&&map.getPitch()<=FREE_END)finishGround();
 });
-// Approximate a bounded ground neighborhood for legacy viewport-based
-// overlay fetchers when the actual central ray is in the sky. MapLibre's
-// render transform and projection continue to use the exact camera.
+ 
+ 
+ 
 map.getBounds=function(){
  if(!threeD()||!free||map.getPitch()<72)return nativeBounds.apply(this,arguments);
  const p=readPose(),eye=new ML.MercatorCoordinate(...p.eye);

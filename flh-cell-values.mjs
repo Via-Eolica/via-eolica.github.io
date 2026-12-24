@@ -19,7 +19,7 @@ function indexTile(layer){
  const bucketSize=layer.extent/BIN_COUNT;
  const bucket=value=>Math.min(BIN_COUNT-1,Math.max(0,Math.floor(value/bucketSize)));
  const bins=new Map();
- // Index the clipped detail geometries once so a lookup only examines nearby cells.
+  
  for(let i=0;i<layer.length;i++){
    const [minX,minY,maxX,maxY]=layer.feature(i).bbox();
    for(let row=bucket(minY);row<=bucket(maxY);row++){

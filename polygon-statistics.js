@@ -1,13 +1,13 @@
-/* Via Eolica: polygon overlay statistics. GeoJSON intersections are calculated
-   from complete selected source files, never from clipped screen pixels.
-   Physical blocks use indexed original GeoJSONSeq. */
+ 
+
+
 (function(){
 "use strict";
 function init(){
  const measureWrap=document.getElementById("veAreaWrap"),ruler=window.wxRulerGet;
  if(!measureWrap||typeof ruler!=="function"){setTimeout(init,350);return;}
  if(document.getElementById("vePolygonStatsButton"))return;
- // A separate pill immediately BELOW the measurement tools, never in their menu.
+  
  const stack=document.createElement("div");stack.id="veMeasureStatsStack";
  measureWrap.parentNode.insertBefore(stack,measureWrap);
  stack.append(measureWrap);

@@ -15,6 +15,7 @@ const receiver=S.receiver(T,row.anchor,box(0,200));receiver.update();
 const u=receiver.uniforms;
 assert.equal(u.veShadowCount.value,1);assert.equal(u.veShadowStrength.value,.3);
 assert.deepEqual(u.veShadowCaster.value[0].a,[0,0,row.baseZ,row.scale]);
+row.verticalScale=meter*1.5;receiver.update();assert.equal(u.veShadowVertical.value[0],1.5);
 row.shadowSpin=Math.PI/2;receiver.update();assert.ok(Math.abs(u.veShadowAngle.value[0].a[3]-1)<1e-10);
 S.publish(token,[row],{sun,night:true},shape);receiver.update();assert.equal(u.veShadowCount.value,0);assert.equal(u.veShadowStrength.value,0);
 S.publish(token,[row],{sun,night:false},shape);receiver.update();assert.equal(u.veShadowCount.value,1);

@@ -1,4 +1,4 @@
-/* Move the actual Tools section next to the language switch. */
+ 
 (function(){
 "use strict";
 function init(){
@@ -11,19 +11,19 @@ function init(){
  const btn=document.createElement("button");btn.type="button";btn.id="veToolsButton";btn.className="pill";
  btn.setAttribute("aria-haspopup","true");btn.setAttribute("aria-expanded","false");
  const menu=document.createElement("div");menu.id="veToolsMenu";menu.hidden=true;
- // Remove the obsolete drone-zone Google Earth/KML export from Tools.
+  
  const kml=section.querySelector('a[download],a[href$=".kml"]');
  if(kml)kml.remove();
  menu.append(section);wrap.append(btn,menu);lang.insertAdjacentElement("afterend",wrap);
- // Reset uses the existing page navigation to rebuild a clean 2D OSM view,
- // rather than merely hiding currently loaded MapLibre layers.
+  
+  
  const reset=section.querySelector("#rst");
  if(reset)reset.onclick=function(e){
    if(e)e.stopPropagation();
    try{localStorage.removeItem("settings");localStorage.removeItem("lang");}catch(_){}
    try{sessionStorage.removeItem("settings");}catch(_){}
-   // Hide physical blocks immediately, before the page reload.
-   // Covers maps whose PMTiles layer is already present in MapLibre.
+    
+    
    try{if(window.veResetPhysicalBlocks)window.veResetPhysicalBlocks();}catch(err){console.warn(err);}
    const physical=document.getElementById("vePhysicalEnabled");
    if(physical)physical.checked=false;
@@ -36,8 +36,8 @@ function init(){
    const clean=location.origin+location.pathname;
    if(location.href===clean)location.reload();else location.replace(clean);
  };
- // Reuse the native theme buttons without duplicating their handlers.
- // Right-side order: language, theme choices, 2D/3D, Tools, map controls.
+  
+  
  const theme=panel.querySelector("#veThemePanel")||
    panel.querySelector('[data-i18n="secTheme"]')?.closest(".psec");
  const mode=right.querySelector(":scope > .seg");

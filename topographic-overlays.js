@@ -1,6 +1,6 @@
-/* Via Eolica — independent kade.si topographic WMS overlays.
-   Unlike mutually exclusive basemaps, these are persistent raster overlays
-   above orthophoto and below thematic/vector layers. */
+ 
+
+
 (function(){
 "use strict";
 const WMS="https://via-eolica-wms.ladenspark-efe.workers.dev/";
@@ -22,9 +22,9 @@ function tilesFor(c){
    "&FORMAT=image/png&STYLES=&LAYERS="+encodeURIComponent(c.name);
 }
 function insertBefore(){
- // Orthophoto and all basemaps live below the Bulgarian border.
- // Inserting here keeps overlay rasters above orthophoto while preserving
- // borders, buildings, and other thematic layers above these rasters.
+  
+  
+  
  return map.getLayer("bg-danube")?"bg-danube":
         map.getLayer("bg-land")?"bg-land":undefined;
 }
@@ -41,7 +41,7 @@ function ensureLayer(c){
      layout:{visibility:s.enabled?"visible":"none"},
      paint:{"raster-opacity":s.opacity/100}},insertBefore());
  }
- // Restore position after an ortho basemap is created or the style changes.
+  
  if(insertBefore())map.moveLayer(id,insertBefore());
  map.setPaintProperty(id,"raster-opacity",s.opacity/100);
  map.setLayoutProperty(id,"visibility",s.enabled?"visible":"none");
@@ -59,8 +59,8 @@ function sync(){
 }
 function createControls(menu){
  if(menu.querySelector("#veTopoOverlays"))return;
- // Retire these two from the mutually exclusive basemap picker, replacing
- // them with independent overlay switches in the same kade.si menu.
+  
+  
  for(const id of ["kade_0","kade_1"]){
    menu.querySelectorAll('.bmopt[data-bm="'+id+'"]').forEach(el=>el.remove());
  }
@@ -109,8 +109,8 @@ function attachMenu(){
  const menu=document.getElementById("bmpanel");
  if(!menu)return;
  createControls(menu);
- // Basemap menu is rebuilt on UI language changes; restore the controls
- // and their switch values after every reconstruction.
+  
+  
  if(!menuWrap && typeof window.wxBuildBasemapMenu==="function"){
    const original=window.wxBuildBasemapMenu;
    window.wxBuildBasemapMenu=function(){
@@ -132,8 +132,8 @@ function start(){
  map=getMap();
  if(!map){setTimeout(start,400);return;}
  attachMenu();
- // Keep overlays active if the base orthophoto is changed.
- // The existing basemap function does not include these overlays in BM_ALL.
+  
+  
  if(typeof window.wxApplyBasemap==="function"&&!window.wxApplyBasemap.__veTopoWrapped){
    const original=window.wxApplyBasemap;
    const wrapped=function(){

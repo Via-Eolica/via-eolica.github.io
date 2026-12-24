@@ -1,6 +1,6 @@
-/* Contour-constrained CHM landscape geometry. Coordinates u/v are local to
- * a source tile; h is the observed canopy height in metres. No extrapolated
- * grove boxes, no crown scaled to the footprint of a coarse map cell. */
+ 
+
+
 (function(root,factory){const v=factory();if(typeof module==="object"&&module.exports)module.exports=v;else root.VECanopyCore=v;})(typeof self!=="undefined"?self:globalThis,function(){
 "use strict";
 const WORLD=40075016.68557849,R=WORLD/2,LIMIT=[22.2,41,28.8,44.4];
@@ -12,9 +12,9 @@ function lnglat(x,y,z){const n=2**z;return [x/n*360-180,Math.atan(Math.sinh(Math
 function bounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function url(z,x,y){const k=z-10;return "https://data.source.coop/tge-labs/meta-chm-v2/chm/"+quad(x>>k,y>>k,10)+".tif";}
-// A perspective view's camera is the world point where clip x, y and w
-// are all zero. Solve the three linear equations rather than guessing from
-// the map's zoom/pitch. Coordinates are normalized Mercator.
+ 
+ 
+ 
 function cameraFromMatrix(m,width,height){
  if(!m||m.length!==16||!width||!height)return null;
  const a=[m[0],m[4],m[8]],b=[m[1],m[5],m[9]],c=[m[3],m[7],m[11]];
@@ -47,8 +47,8 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
   if((x1-x0+1)*(y1-y0+1)>Math.max(4,Math.floor(maxTiles*.28))&&base>10)continue;
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(intersects(base,x,y))tiles.push({z:base,x,y});break;
  }
- // Select visible children near the actual camera first. Screen-ground
- // focus is a tie-break only, never the source of the distance tier.
+  
+  
  for(let round=0;round<maxTiles*3;round++){
   let best=-1,bestScore=-Infinity,children=null;
   for(let i=0;i<tiles.length;i++){
@@ -57,8 +57,8 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
    const ch=[];for(let j=0;j<4;j++){const v={z:t.z+1,x:t.x*2+j%2,y:t.y*2+(j>>1)};if(intersects(v.z,v.x,v.y))ch.push(v);}
    if(!ch.length||tiles.length-1+ch.length>maxTiles)continue;
    const closest=tiles.reduce((v,k)=>Math.min(v,dist(k,true)),Infinity);
-   // Reserve a path to the nearest visible foreground, then use the
-   // remaining subdivisions where the resolution deficit is largest.
+    
+    
    const foreground=lodAt(d,pose.focal)==="near"&&dist(t,true)<=closest+r.near*.10&&t.z<goal?14:0;
    const score=foreground+(goal-t.z)*4.0+10/(1+d/r.near)+4/(1+focusDist(t)/r.near);
    if(score>bestScore){bestScore=score;best=i;children=ch;}
@@ -66,9 +66,9 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
   if(best<0)break;tiles.splice(best,1,...children);
  }
  tiles.sort((a,b)=>dist(a)-dist(b)||focusDist(a)-focusDist(b));
- // Use centre distance for the surface tier, with a limited nearest-edge
- // allowance to keep approaching large tiles crisp without marking a whole
- // distant valley as foreground.
+  
+  
+  
  const lods=tiles.map(t=>lodAt(t.z>=18?Math.min(dist(t,true),dist(t)+r.near*.26):dist(t,true),pose.focal));
  const weights=tiles.map((t,i)=>lods[i]==="near"?5.8+1.5/(1+dist(t)/r.near):lods[i]==="mid"?3.2:1.55),sum=weights.reduce((a,b)=>a+b,0);
  const minimum=Math.min(1000,Math.floor(budget/Math.max(1,tiles.length))),remaining=Math.max(0,budget-minimum*tiles.length);
@@ -85,8 +85,8 @@ function leafColor(h,type,noise=0,skirt=false){
  const f=(.86+.25*noise)*(skirt?.70:1);
  return base.map(v=>{const c=clamp(v*f/255,0,1);return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
 }
-// Grow compact crown seeds only within occupied source pixels. The width
-// is clipped to the local mask, never derived from a coarse tile envelope.
+ 
+ 
 function crowns(grid,n,metres,types,maxCount,seed){
  if(maxCount<=0)return [];
  const step=metres/n,stride=n+1,candidates=[],chosen=[],used=new Uint8Array(grid.length);
@@ -104,7 +104,7 @@ function crowns(grid,n,metres,types,maxCount,seed){
   function extent(dx,dy){let r=.5;for(let k=1;k<=reach;k++){if(!occupied(p.x+k*dx,p.y+k*dy))break;r=k+.5;}return r*step;}
   const wx=Math.min(ideal,2*Math.min(extent(-1,0),extent(1,0))),wy=Math.min(ideal,2*Math.min(extent(0,-1),extent(0,1)));
   const rx=Math.max(.5,wx/step/2),ry=Math.max(.5,wy/step/2);
-  // prevent duplicate crown representations of the same patch
+   
   for(let dy=-Math.ceil(ry);dy<=Math.ceil(ry);dy++)for(let dx=-Math.ceil(rx);dx<=Math.ceil(rx);dx++){
    const xx=p.x+dx,yy=p.y+dy;if(xx>=0&&xx<=n&&yy>=0&&yy<=n&&(dx/rx)**2+(dy/ry)**2<=1.2)used[yy*stride+xx]=1;
   }
@@ -112,8 +112,8 @@ function crowns(grid,n,metres,types,maxCount,seed){
  }
  return chosen;
 }
-// Marching contour at observed positive/zero CHM transitions. In the
-// ambiguous diagonal case produce two disconnected polygons, not a bridge.
+ 
+ 
 function surface(grid,n,types,seeds,seed,lod="near"){
  const stride=n+1,coords=[],full=[],detail=[],colors=[],indices=[],lookup=new Map(),covered=new Uint8Array(grid.length);
  for(const p of seeds||[]){
@@ -142,7 +142,7 @@ function surface(grid,n,types,seeds,seed,lod="near"){
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
   const q=[get(x,y),get(x+1,y),get(x+1,y+1),get(x,y+1)],positive=q.map(p=>p.h>0),k=positive.filter(Boolean).length;
   if(!k)continue;if(k===4){polygon(q);continue;}
-  // Every positive arc bounded by two edges is a distinct canopy patch.
+   
   for(let i=0;i<4;i++){if(!positive[i]||positive[(i+3)%4])continue;
    const poly=[edge(q[(i+3)%4],q[i])];let j=i;
    while(positive[j]){poly.push(q[j]);j=(j+1)%4;}
@@ -153,7 +153,7 @@ function surface(grid,n,types,seeds,seed,lod="near"){
 }
 function reduce(grid,types,n,newN){
  const a=new Float32Array((newN+1)**2),b=new Uint8Array(a.length);
- // Select the nearest actual raster sample; no max-height fill of empty cells.
+  
  for(let y=0;y<=newN;y++)for(let x=0;x<=newN;x++){
   const j=Math.round(y*n/newN)*(n+1)+Math.round(x*n/newN),i=y*(newN+1)+x;a[i]=grid[j];b[i]=types?.[j]||0;
  }
@@ -162,8 +162,8 @@ function reduce(grid,types,n,newN){
 function build(grid,n,types,job){
  const seed=hash(job.x*73856093^job.y*19349663^job.z),limit=job.triangles;
  const positive=grid.reduce((a,b)=>a+(valid(b)?1:0),0),classified=types?.reduce((a,v,i)=>a+(valid(grid[i])&&(v===1||v===2)?1:0),0)||0;
- // Crown locations, width and height are always taken from the original
- // fine samples; mesh reduction is allowed only on their supporting skin.
+  
+  
  const lod=job.lod||(job.near?"near":"far"),COST=lod==="near"?144:lod==="mid"?64:36;
  const fraction=lod==="near"?.72:lod==="mid"?.65:.54;
  const crownLimit=Math.max(0,Math.min(lod==="near"?220:lod==="mid"?280:340,Math.floor(limit*fraction/COST)));

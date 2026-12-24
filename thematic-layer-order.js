@@ -1,15 +1,15 @@
-/* Via Eolica thematic layering and consistent left-menu order.
-   Boundary strokes of Natura 2000 and protected territories always topmost;
-   wind parks and ESO follow, then the remaining thematic fills.
-   No layers/sources are deleted; existing visibility and filters are retained. */
+ 
+
+
+
 (function(){
 "use strict";
 const BOUNDARIES=["wxnat-line","wxnat-t-line","wxnat-t-part","wxnat-t-ban"];
 function topLayers(ids){
  const high=[...ids.filter(id=>/^ve-eso-/.test(id)),...ids.filter(id=>/^ve-wind-(?:existing|ghost|demolished)-turbines(?:-styled)?$/.test(id)),...ids.filter(id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id))];
  if(ids.includes("ve-wind-turbines-3d"))high.push("ve-wind-turbines-3d");
- // Draw the existing native line layers, not a second copy: retain
- // independent SPA/SCI filters, dashed restrictions and visibility.
+  
+  
  return [...high,...BOUNDARIES.filter(id=>ids.includes(id))];
 }
 if(typeof module==="object"&&module.exports){module.exports={topLayers};return;}
@@ -58,17 +58,17 @@ function orderMap(){
  const modelId="ve-wind-turbines-3d";
  const isWind=id=>isExistingWind(id)||isProjectWind(id)||id===modelId;
  const isEso=id=>/^ve-eso-/.test(id);
- // Place the physical and JICA overlays BELOW the priority zones and
- // below the native Natura/Protected-area layers. Do not disturb electrical
- // grid 3D meshes, symbol layers or base maps.
+  
+  
+  
  const physical=ids.filter(id=>/^ve-physical-2025-(fill|line)$/.test(id));
  const jica=ids.filter(id=>/^ve-jica-/.test(id));
  const priority=ids.filter(id=>/^mosv-priority-(fill|line)$/.test(id));
  const nature=ids.filter(id=>/^wxnat-(?:t-|birdhatch|fill|hatch|line)/.test(id));
  const power=ids.filter(id=>/^(?:obs-|via-power-mesh)/.test(id));
- // When Nature is off its layers may not yet exist. Use the nearest
- // available higher-priority group as the anchor, so priority always
- // stays above JICA and JICA above physical blocks even in that case.
+  
+  
+  
  const firstNature=nature.find(id=>map.getLayer(id));
  const firstPriority=priority.find(id=>map.getLayer(id));
  const firstWater=jica.find(id=>map.getLayer(id));
@@ -78,8 +78,8 @@ function orderMap(){
    firstPriority?[...physical,...jica]:[...physical];
  busy=true;
  try{
-   // map.moveLayer changes the display order, so only move when necessary.
-   // Preserve original relative ordering inside each thematic group.
+    
+    
    if(anchor){
      let next=anchor;
      for(let i=overlays.length-1;i>=0;i--){
@@ -90,9 +90,9 @@ function orderMap(){
        next=id;
      }
    }
-   // The style array is bottom-to-top. Keep wind/ESO and native protected
-   // strokes in a single stable suffix, with the strokes after all rasters,
-   // fills, symbols and the 3D models. Avoid repeated conflicting moves.
+    
+    
+    
    const current=layerIds();
    const high=topLayers(current);
    if(high.length){

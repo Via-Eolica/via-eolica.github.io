@@ -1,4 +1,4 @@
-/* Status-only adapter for the restored CHMv2 release; no scene or input changes. */
+ 
 (function(){
 "use strict";
 function init(){

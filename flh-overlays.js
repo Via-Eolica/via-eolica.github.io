@@ -1,4 +1,4 @@
-/* Via Eolica FLH overlays. The PMTiles archives contain class overviews and original values. */
+ 
 (function(){
 "use strict";
 const SCHEME="veflh";
@@ -75,7 +75,7 @@ function init(){
  });
  details.append(heading,controls,legend);section.append(details);panel.append(section);
 
- // Exact cell values are shown at the mouse position, not at the central crosshair.
+  
  let popup,hoverPopup,tapVersion=0,hoverVersion=0,hoverTimer=0,hoverPending=false,hoverEvent=null;
  const opacity=state=>(100-state.slider.valueAsNumber)/100;
  function color(field){

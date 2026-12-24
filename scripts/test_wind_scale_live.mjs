@@ -30,8 +30,11 @@ try{
   const pick=existing.find(f=>f.geometry.coordinates[0]===24.77242&&f.geometry.coordinates[1]===43.67792);
   if(!pick)throw Error("Somovit reference not found");
   const second=existing.find(f=>f.properties.height_m===99.7);
-  const target=f=>({coords:f.geometry.coordinates,height:f.properties.height_m,rpm:14});
-  return [target(pick),target(second),{coords:projects[0].geometry.coordinates,height:null,rpm:8}];
+  const values={stnikola:[105,90],kaliakra:[69,61.4],suvorovo:[80,90],kardam:[79,88]};
+  const target=f=>({coords:f.geometry.coordinates,height:f.properties.height_m,dimensions:values[f.properties.farm_code]||null,rpm:14});
+  const v90=existing.find(f=>f.id==="osm-12_4-1201")||existing.find(f=>f.properties.farm_code==="stnikola");
+  if(!v90)throw Error("V90 reference not found");
+  return [target(pick),target(second),target(v90),{coords:projects[0].geometry.coordinates,height:null,dimensions:null,rpm:8}];
  });
  for(const target of targets){
   await page.evaluate(({coords})=>{
@@ -49,13 +52,18 @@ try{
    const [i,b]=hit,r=t.rotor.get(i),rotor=r.geometry.getAttribute("position");
    const scale=m=>[Math.hypot(m[0],m[1],m[2]),Math.hypot(m[4],m[5],m[6]),Math.hypot(m[8],m[9],m[10])].map(v=>v/b.groundScale);
    const bodyScale=scale(b.e),rotorScale=scale(r.e);
-   const hubHeight=(r.e[14]-b.e[14])/b.groundScale/bodyScale[0],tilt=-5*Math.PI/180;
-   let top=0;
-   for(let j=0;j<rotor.count;j++)top=Math.max(top,hubHeight+rotor.getY(j)*Math.sin(tilt)+Math.hypot(rotor.getX(j),rotor.getZ(j))*Math.cos(tilt));
-   return {height,modelHeight:top*bodyScale[0],bodyScale,rotorScale,groundZ:b.e[14]/b.groundScale,elevation:b.elevation};
+   const hubHeight=(r.e[14]-b.e[14])/b.groundScale,tilt=-5*Math.PI/180;
+   let top=0,radius=0;
+   for(let j=0;j<rotor.count;j++){
+     radius=Math.max(radius,Math.hypot(rotor.getX(j),rotor.getZ(j)));
+     top=Math.max(top,hubHeight+rotorScale[0]*(rotor.getY(j)*Math.sin(tilt)+Math.hypot(rotor.getX(j),rotor.getZ(j))*Math.cos(tilt)));
+   }
+   return {height,modelHeight:top,hubHeight,rotorDiameter:2*radius*rotorScale[0],bodyScale,rotorScale,groundZ:b.e[14]/b.groundScale,elevation:b.elevation};
   },target);
-  if(!result.bodyScale.every(x=>Math.abs(x-result.bodyScale[0])<1e-6)||!result.rotorScale.every(x=>Math.abs(x-result.bodyScale[0])<1e-6))throw Error("Unequal body/rotor scale "+JSON.stringify(result));
-  if(target.height===null ? Math.abs(result.bodyScale[0]-1)>1e-6 : Math.abs(result.modelHeight-target.height)>0.02)throw Error("Incorrect turbine height "+JSON.stringify(result));
+  if(Math.abs(result.bodyScale[0]-result.bodyScale[1])>1e-6||!result.rotorScale.every(x=>Math.abs(x-result.bodyScale[0])<1e-6))throw Error("Incorrect radial scale "+JSON.stringify(result));
+  if(target.dimensions){
+   if(Math.abs(result.hubHeight-target.dimensions[0])>0.02||Math.abs(result.rotorDiameter-target.dimensions[1])>0.02)throw Error("Incorrect turbine dimensions "+JSON.stringify(result));
+  }else if(target.height===null ? Math.abs(result.bodyScale[0]-1)>1e-6 : Math.abs(result.modelHeight-target.height)>0.02)throw Error("Incorrect turbine height "+JSON.stringify(result));
   if(Number.isFinite(result.elevation)&&Math.abs(result.groundZ-result.elevation)>0.05)throw Error("Ground altitude unexpectedly scaled "+JSON.stringify(result));
   console.log("PASS live 3D turbine dimensions",JSON.stringify(result));
 

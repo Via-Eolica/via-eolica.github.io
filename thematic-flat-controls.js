@@ -1,5 +1,5 @@
-/* Permanent thematic layer panels. Preserve original event handlers,
-   slider, legend and subclass filters; only remove outer collapsing UI. */
+ 
+
 (function(){
 "use strict";
 const ids=["veGridPanel","veNaturaPanel","veProtectedPanel","gwaPanel",
@@ -37,8 +37,8 @@ function flattenNested(root){
      d.append(group);
      addBulkControls(group);
    }
-   // A <details> without <summary> generates a browser-native "Подробности"
-   // disclosure. Replace the wrapper with a regular div, retaining children.
+    
+    
    const plain=document.createElement("div");
    plain.className="ve-flat-details";
    while(d.firstChild)plain.append(d.firstChild);
@@ -70,8 +70,8 @@ function construct(root){
  const choice=root.id==="gwaPanel"?details.querySelector("#gwaChoice"):null;
  let savedChoice="wind-speed";
  if(primary){
-   // Hide only the duplicate label of the primary checkbox. Other elements
-   // (sliders, legends, filtering options) remain visible.
+    
+    
    const primaryLabel=primary.closest("label");
    if(primaryLabel&&details.contains(primaryLabel))primaryLabel.classList.add("ve-flat-duplicate");
  }
@@ -100,13 +100,13 @@ function construct(root){
  details.before(header);
  details.open=true;
  details.classList.add("ve-flat-root");
- // The root <details> would render an automatic disclosure after removing its
- // summary. Swap only the wrapper; all original controls keep their listeners.
+  
+  
  const body=document.createElement("div");
  body.className="ve-flat-root";
  while(details.firstChild)body.append(details.firstChild);
  details.replaceWith(body);
- // Keep all original inputs in place to preserve upstream event listeners.
+  
  flattenNested(body);
  if(root.id==="veNaturaPanel"){
    const controls=body.querySelector(".ve-natura-controls")||body;

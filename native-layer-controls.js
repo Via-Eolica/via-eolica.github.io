@@ -1,5 +1,5 @@
-/* Native Via Eolica layer controls. Preserve original MapLibre engine handlers
-   and stored states; re-present the existing native chips as independent layers. */
+ 
+
 (function(){
 "use strict";
 const DEFINITIONS=[
@@ -27,7 +27,7 @@ function section(def){
  );
  details.append(summary,label,text);
  if(message)details.append(message);
- // Keep the real original chip, event handler and saved ST preference intact.
+  
  box.addEventListener("change",()=>{
    const state=original.classList.contains("on");
    if(box.checked!==state)original.click();
@@ -39,7 +39,7 @@ function section(def){
  });
  observer.observe(original,{attributes:true,attributeFilter:["class"]});
  if(def.chip==="cbNat"){
-   // Upstream remains the data loader; SPA and habitats use independent filters.
+    
    label.remove();text.remove();
    const selected={birds:box.checked,habitats:box.checked};
    const controls=document.createElement("div"), inputs={};
@@ -89,8 +89,8 @@ function init(){
  const created=DEFINITIONS.map(section);
  if(created.some(x=>!x))return;
  theme.id="veThemePanel";
- // Move the existing Theme control, not a copy: original theme event handlers
- // remain attached, and the theme is always first under the panel header.
+  
+  
  const head=panel.querySelector(":scope > .phead");
  let cursor=head;
  for(const el of [theme,...created]){
@@ -101,7 +101,7 @@ function init(){
  nativeNature.classList.add("ve-native-source");
  nativeGrid.setAttribute("aria-hidden","true");
  nativeNature.setAttribute("aria-hidden","true");
- // The disabled aviation sections are already hidden by the main site.
+  
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();

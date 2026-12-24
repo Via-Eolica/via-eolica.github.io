@@ -1,7 +1,3 @@
-# Via Eolica | Automated retrieval preference.
-# Applies to the published site; licenses and third-party rights are unchanged.
-# Crawling, AI training, AI search and agent collection are not requested.
-# This is a voluntary Robots Exclusion Protocol policy, not authentication.
 User-agent: GPTBot
 User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
@@ -21,6 +17,5 @@ User-agent: cohere-ai
 User-agent: Diffbot
 Disallow: /
 
-# The same preference applies to other compliant automated crawlers.
 User-agent: *
 Disallow: /

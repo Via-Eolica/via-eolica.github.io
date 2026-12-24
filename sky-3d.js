@@ -1,4 +1,4 @@
-/* Atmospheric scattering and sunny clouds beneath the MapLibre terrain. */
+ 
 (function(){
 "use strict";
 const map=window.map;
@@ -26,10 +26,10 @@ function showFlatSky(){
 }
 
 
-// Local spherical atmosphere, using the published CesiumJS SkyAtmosphere
-// Rayleigh/Mie coefficients, scale heights and anisotropy (converted to km).
-// https://cesium.com/learn/cesiumjs/ref-doc/SkyAtmosphere.html
-// Independent single-scattering approximation; no ion service or token.
+ 
+ 
+ 
+ 
 function atmosphericRGB(dx,dy,dz){
   const earth=6371,top=earth+100,r=earth+0.3;
   const rayleigh=[0.0055,0.013,0.0284],mie=0.021,g=0.9;
@@ -47,7 +47,7 @@ function atmosphericRGB(dx,dy,dz){
     const px=dx*t,py=r+dy*t,pz=dz*t;
     const radius=Math.hypot(px,py,pz),h=Math.max(0,radius-earth);
     const densityR=Math.exp(-h/10),densityM=Math.exp(-h/3.2);
-    // Sun is above the horizon; local vertical optical depth with curvature.
+     
     const cosSun=Math.max(0.15,(px*sun[0]+py*sun[1]+pz*sun[2])/radius);
     const sr=densityR*10/cosSun,sm=densityM*3.2/cosSun;
     for(let c=0;c<3;c++){
@@ -58,13 +58,13 @@ function atmosphericRGB(dx,dy,dz){
     opticalR+=densityR*ds;
     opticalM+=densityM*ds;
   }
-  // Tone-map the daylight radiance into the existing sRGB sky texture.
+   
   return sum.map(v=>255*Math.pow(1-Math.exp(-50*v),1/2.2));
 }
 
-// Keep the low-angle aerosol colours intact while enriching the clear
-// sky above them. This is a gradual colour grade of the scattered light,
-// not a new cloud layer; retain the directional variation of the atmosphere.
+ 
+ 
+ 
 function upperSkyRGB(rgb,elevation){
   const degrees=elevation*180/Math.PI;
   const t=Math.max(0,Math.min(1,(degrees-3)/12));
@@ -92,8 +92,8 @@ function makeAtmosphereTexture(three,image){
   const output=document.createElement("canvas");output.width=width;output.height=height;
   const oc=output.getContext("2d");
   oc.drawImage(low,0,0,width,height);
-  // Preserve the original sunny cloud panorama in the lower sky band.
-  // Desaturated bright pixels are clouds; the blue photo sky is replaced.
+   
+   
   if(image){
     const clouds=document.createElement("canvas");clouds.width=width;
     clouds.height=Math.ceil(height*14/90);
@@ -108,17 +108,17 @@ function makeAtmosphereTexture(three,image){
       const neutral=1-Math.min(1,Math.max(0,(b-r-20)/95));
       const light=Math.min(1,Math.max(0,(r-95)/100));
       const fade=Math.min(1,y/Math.max(1,band*0.22));
-      // Keep the original blue sky and cloud detail instead of bleaching the photo.
-      // Its gradual transition leaves the computed atmosphere visible above it.
+       
+       
       const lowerFade=Math.min(1,(band-1-y)/Math.max(1,band*0.10));
       const opacity=(0.60+0.38*neutral*light)*fade*lowerFade;
       cloudy.data[i+3]=Math.round(255*opacity);
     }
     cc.putImageData(cloudy,0,0);oc.drawImage(clouds,0,height-band);
   }
-  // A soft grey-blue aerosol veil behind the terrain, for contrast with
-  // white turbines at near-horizontal viewing angles. Fade over 12 degrees
-  // and composite after the clouds so the horizon blends without a seam.
+   
+   
+   
   const hazeTop=height*(1-12/90);
   const haze=oc.createLinearGradient(0,hazeTop,0,height);
   for(let i=0;i<=8;i++){
@@ -133,10 +133,10 @@ function makeAtmosphereTexture(three,image){
   return texture;
 }
 
-// A deep, moonless-looking sky with a subtle light-pollution horizon.
-// Stars are point primitives at fixed directions on the sky sphere, not
-// blurry pixels baked into a stretched panorama. This is a visual sky,
-// not an ephemeris or a catalogue of measured star positions.
+ 
+ 
+ 
+ 
 function seededStars(){
  let seed=812731;
  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
@@ -192,8 +192,8 @@ function createDome(three){
 
   const scene=new three.Scene();
   const camera=new three.PerspectiveCamera(36.87,1,0.01,2);
-  // Extend the dome below the geometric horizon so a low-pitch map view
-  // never exposes a horizontal strip of the renderer's clear color.
+   
+   
   const geometry=new three.SphereGeometry(1,72,48);
   const uv=geometry.getAttribute("uv");
   for(let i=0;i<uv.count;i++)uv.setY(i,Math.max(0,2*uv.getY(i)-1));
@@ -283,7 +283,7 @@ function syncSky(){
   flatBackground();
   const groundExists=Boolean(map.getLayer(ground));
   if(enabled&&!groundExists){
-    // Keep terrain opaque while aerial or street-map tiles are being fetched.
+     
     map.addLayer({id:ground,type:"background",paint:{"background-color":"#c3d0c7"}},
       map.getLayersOrder()[0]);
   }else if(!enabled&&groundExists){

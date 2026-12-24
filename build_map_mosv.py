@@ -6,7 +6,13 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["git","clone","https://github.com/MartinovEm/drone-zones-bg.git",str(src)],check=True)
     subprocess.run(["git","-C",str(src),"checkout","--detach","5902a3d8a313b6cd03034736b896cf9ac4ef0ae5"],check=True)
     dest=Path("_site")
-    shutil.copytree(src,dest,dirs_exist_ok=True,ignore=shutil.ignore_patterns(".git",".github"))
+    def public_files(directory, names):
+        excluded={".git",".github"}
+        if Path(directory)==src:
+            excluded.update({"tools","README.md"})
+        return set(names)&excluded
+    shutil.copytree(src,dest,dirs_exist_ok=True,ignore=public_files)
+    shutil.copy2("README.md",dest/"README.md")
     (dest/".nojekyll").touch()
     assert (dest/"index.html").is_file() and (dest/"LICENSE").is_file()
     p=dest/"index.html"
@@ -438,9 +444,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node","--check","turbine-shadows.js"],check=True)
     subprocess.run(["node","tests/turbine-shadows.cjs"],check=True)
     shutil.copy2("turbine-shadows.js",dest/"turbine-shadows.js")
-    s=s.replace("</body>",'<script src="turbine-shadows.js?v=1" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="turbine-shadows.js?v=2" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=22" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=23" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
@@ -468,7 +474,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("canopy-landscape-core.js","canopy-landscape-worker.js","canopy-landscape-layer.js"):
         subprocess.run(["node","--check",name],check=True)
         shutil.copy2(name,dest/name)
-    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=3" defer></script>\n<script src="canopy-landscape-layer.js?v=4" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=3" defer></script>\n<script src="canopy-landscape-layer.js?v=5" defer></script>\n</body>',1)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
     s=s.replace("</body>",'<script src="canopy-height.js?v=21" defer></script>\n</body>',1)
     subprocess.run(["node","--check","canopy-loading.js"],check=True)

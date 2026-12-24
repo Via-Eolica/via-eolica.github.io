@@ -1,7 +1,7 @@
-/* Via Eolica — ESO Capacity / Joining, two independent MapLibre overlays.
- * Public legend conventions from the supplied ESO HTML, CSS and map screenshots.
- * Only the external Joining legend's categories are included in the snapshot.
- */
+ 
+
+
+
 (function () {
   "use strict";
   const SOURCE = {
@@ -50,7 +50,7 @@
       const response = await fetch(dataUrl(name));
       if (!response.ok) throw Error("HTTP " + response.status + " — " + name);
       const bytes = await response.arrayBuffer();
-      // Static host may serve an already decompressed file. Check gzip magic.
+       
       const head = new Uint8Array(bytes,0,Math.min(2,bytes.byteLength));
       let text;
       if (head[0] === 31 && head[1] === 139) {
@@ -76,7 +76,7 @@
     const c = canvas.getContext("2d");
     c.scale(2,2);
     if (type === "joining") {
-      // Colored pin with a dark (planned) or white (existing) center.
+       
       c.beginPath(); c.moveTo(12,30);
       c.bezierCurveTo(12,30,3.8,19.8,3.8,12.3);
       c.bezierCurveTo(3.8,7.24,7.84,3.2,12,3.2);
@@ -87,7 +87,7 @@
       c.beginPath(); c.arc(12,12,4.4,0,Math.PI*2); c.fillStyle=future?"#111111":"#ffffff";
       c.globalAlpha=.96; c.fill(); c.globalAlpha=1;
     } else {
-      // The Capacity screenshot uses a small colored bullseye.
+       
       c.strokeStyle=color; c.lineWidth=1.1;
       c.beginPath(); c.arc(12,12,8.5,0,Math.PI*2); c.stroke();
       c.beginPath(); c.arc(12,12,5.6,0,Math.PI*2); c.fillStyle=color; c.fill();
@@ -168,8 +168,8 @@
       and(vFilter,["!",incomplete]));
     const allProjectFilter=projectFilter(PROJECTS.map(p=>p.key));
     const red=["==",["get","voltage"],400];
-    // Incomplete routes use the source's dashed style, and are not
-    // double-rendered when a project-specific route is selected.
+     
+     
     const basicDash=["case",statusIn([4]),"#111111",statusIn([1]),
       ["case",red,"rgba(17,17,17,0.45)","rgba(239,68,68,0.45)"],
       ["case",red,"#ef4444","#22c55e"]];
@@ -178,7 +178,7 @@
       and(vFilter,["any",incomplete,statusIn([4])],["!",allProjectFilter]));
     for (const p of PROJECTS) {
       const pid=id("joining-project-"+p.key), isTen=p.key==="tenYearsRehab";
-      // Color rules of the ESO source for future, built and rehab traces.
+       
       const futureRed=isTen?"rgba(231,216,200,0.45)":"rgba(17,17,17,0.45)";
       const futureGreen=isTen?"rgba(231,216,200,0.45)":"rgba(239,68,68,0.45)";
       const planned=["case",red,futureRed,futureGreen];
@@ -217,9 +217,9 @@
     try {
       if (!cache.has(source+"_points")||!cache.has(source+"_lines")) message(source,"Зареждане на данните…");
       const [points,lines] = await Promise.all([loadData(source+"_points"),loadData(source+"_lines")]);
-      // Respect any switch changes that occurred during asynchronous loading.
+       
       if (!s.enabled) { hide(source); return; }
-      if (!m.isStyleLoaded() && !m.getStyle()?.layers?.length) return; // style.load retries
+      if (!m.isStyleLoaded() && !m.getStyle()?.layers?.length) return;  
       if (source==="capacity") capacityLayers(points,lines); else joiningLayers(points,lines);
       message(source,points.features.length+" точкови обекта · "+lines.features.length+" електропровода");
     } catch (e) {
@@ -308,7 +308,7 @@
     join.append(node("h4","ve-eso-project-title","Планирана реконструкция и планирано изграждане (развитие) на електропреносната мрежа до 2031 г."));
     for(const p of PROJECTS) row(join,p.name,swatch(p.legend),js.projects.has(p.key),
       checked=>{setMember(js.projects,p.key,checked);sync("joining");},p.key);
-    // Separate top-level section; thematic-layer-order.js maintains priority.
+     
     const wind=host.querySelector(":scope > #veWindProjectsPanel");
     const header=host.querySelector(":scope > .phead");
     if(wind||header)(wind||header).insertAdjacentElement("afterend",root);
@@ -321,7 +321,7 @@
           snapshotLabel=d+"."+mo+"."+y+" г.";
           root.querySelectorAll(".ve-eso-snapshot-date").forEach(el=>{el.textContent="Данни от "+snapshotLabel+" · ";});
         }
-      }).catch(()=>{ /* The current bundled snapshot date is the safe fallback. */ });
+      }).catch(()=>{   });
   }
 
   function addField(parent,label,value) {
@@ -379,7 +379,7 @@
   }
   function gridFeatureAt(point){
     if(!m)return null;
-    // Wind turbines are above ESO, so the grid hint must not cover them.
+     
     const winds=visibleIds(["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"]);
     if(nearby(point,winds,0).length)return null;
     const visible=[];
@@ -388,7 +388,7 @@
     const f=features.find(x=>x.geometry?.type==="Point"||x.geometry?.type==="MultiPoint")||
       features.find(x=>x.properties?.name)||features[0];
     if(f)return {f,source:f.layer.id.startsWith(id("capacity"))?"capacity":"joining"};
-    // Also cover the pre-existing electricity network; its click chooser stays intact.
+     
     const native=nearby(point,visibleIds(["obs-line","obs-eso","obs-minor","obs-sym","obs-sym2","obs-sup","obs-3d"]),5)
       .filter(x=>["line","minor","eso","portal","substation"].includes(x.properties?.k));
     const n=native.find(x=>x.properties?.k==="portal"||x.properties?.k==="substation")||native[0];
@@ -431,7 +431,7 @@
       m.on("click",clickMap);
     }
     createPanel();
-    // Native controls may be installed by a later deferred script.
+     
     if (!document.getElementById("veEsoPanel")) setTimeout(start,150);
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);

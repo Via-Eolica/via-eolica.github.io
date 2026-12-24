@@ -1,5 +1,5 @@
-/* Bounded, progressive terrain-aligned landscape tiles. Worker builds topology;
-   the map's own pointer/touch/wheel handlers remain completely untouched. */
+ 
+
 (function(){
 "use strict";
 window.veCreateCanopyLandscape=function(map,visible,onBusy){
@@ -19,8 +19,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    working=false;notify();map.triggerRepaint();
  }
  function makeTexture(){
-   // Leaf-cluster shading at two scales. Repeated mottling avoids a
-   // monochromatic plastic heightfield without loading photographic assets.
+    
+    
    const size=128,canvas=document.createElement("canvas");canvas.width=canvas.height=size;
    const ctx=canvas.getContext("2d");ctx.fillStyle="#d8d8d8";ctx.fillRect(0,0,size,size);
    for(let j=0;j<1100;j++){
@@ -29,9 +29,9 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    }
    const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
  }
- // The skin has a seamless world-metric crown-cluster texture. It adds
- // forest structure at medium/far distances without a tree per screen pixel.
- // This is procedural shading only; the geometry/mask still comes from CHM.
+  
+  
+  
  function makeForestTexture(){
    const size=256,canvas=document.createElement("canvas");canvas.width=canvas.height=size;
    const ctx=canvas.getContext("2d");ctx.fillStyle="#999";ctx.fillRect(0,0,size,size);
@@ -48,8 +48,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
  }
  function cameraPose(){
-   // Read the latest native render matrix. Fallback only for the first
-   // frame, before MapLibre has invoked this custom layer's render method.
+    
+    
    const c=map.getCenter(),g=Number(map.queryTerrainElevation?.(c))||0,anchor=ML.MercatorCoordinate.fromLngLat(c,g);
    if(viewPose)return {...viewPose,ground:anchor.z};
    const w=map.getCanvas().clientWidth,h=map.getCanvas().clientHeight,pitch=map.getPitch()*Math.PI/180,bearing=map.getBearing()*Math.PI/180;
@@ -62,7 +62,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    const p=[],col=[],uv=[],idx=[],N=lod==="near"?12:lod==="mid"?8:6,rows=levels.length;
    for(let j=0;j<rows;j++)for(let i=0;i<N;i++){
      const a=i*Math.PI*2/N,noise=C.hash(i*113+j*791+type*39)/4294967296;
-     // Distinct rounded lobes, rather than a cone or single pyramid.
+      
      const lobe=.84+.10*Math.sin(3*a+j*.9)+.06*noise;
      const r=levels[j][1]*lobe,h=levels[j][0]+(noise-.5)*.07;
      p.push(Math.cos(a)*r,Math.sin(a)*r,h);const v=.76+noise*.24;col.push(v,v,v);
@@ -106,7 +106,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
        batch.userData.veCanopyRole="crowns";batch.userData.veCanopyLOD=lod;batch.userData.veCanopyDistance=job.distanceM;
        plants[type].forEach((p,i)=>{
          const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(lod==="far"?.48:lod==="mid"?.30:type===2?.18:.30);
-         // Independent x/y width is constrained by actual occupied samples.
+          
          position.set(x,y,z+base*m);scale.set(p.wx*m,p.wy*m,(p.h-base)*m);
          const rot=p.seed/4294967296*Math.PI*2;matrix.makeRotationZ(rot);matrix.premultiply(scaleMatrix.makeScale(scale.x,scale.y,scale.z));matrix.setPosition(position);batch.setMatrixAt(i,matrix);
          tint.setRGB(...C.leafColor(p.h,p.type,(p.seed%1024)/1024));batch.setColorAt(i,tint);
@@ -119,8 +119,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  }
  function overlaps(a,b){const z=Math.min(a.z,b.z),da=2**(a.z-z),db=2**(b.z-z);return Math.floor(a.x/da)===Math.floor(b.x/db)&&Math.floor(a.y/da)===Math.floor(b.y/db);}
  function promote(){
-   // Replace an old tile as soon as every requested descendant/intersecting
-   // replacement is ready; avoid double layers or waiting for the horizon.
+    
+    
    for(const [key,old] of [...active]){
      if(staged.has(key))continue;
      const replacements=plan.filter(job=>overlaps(job,old.job));
@@ -177,7 +177,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  };
  function invalidateTerrain(){
    if(map.isMoving()||working||!scene)return;
-   // Refresh at most one tile per task; skip unchanged DEM grids.
+    
    const snapshot=[...active.values()];let i=0;
    function next(){if(!scene||map.isMoving()||working||i>=snapshot.length)return;const t=snapshot[i++];if(active.get(t.job.key)===t&&t.group){const ground=terrain(t.job);if(ground.values.some((v,j)=>Math.abs(v-t.ground.values[j])>.25)){const replacement=buildTile(t.job,t.mesh,ground);release(t);active.set(t.job.key,replacement);staged.set(t.job.key,replacement);if(replacement.group)scene.add(replacement.group);map.triggerRepaint();}}setTimeout(next,30);}
    next();

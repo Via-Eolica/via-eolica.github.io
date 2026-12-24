@@ -1,8 +1,8 @@
-/* Via Eolica — original full-geometry MZH polygon intersections.
- * Uses complete source geometries, partitioned into small gzip GeoJSONSeq
- * chunks on GitHub Raw; never uses generalized visual PMTiles.
- * No server, local file selector, authentication or external storage required.
- */
+ 
+
+
+
+
 (function(){
 "use strict";
 const MANIFEST="data/physical-original-manifest.json";
@@ -96,7 +96,7 @@ window.vePhysicalStatsSource=function({includeHidden=false}={}){
    if(filterByUsage&&!selected.size)return {warning:"Не са избрани класове USAGEBUL."};
    for(let j=0;j<shards.length;j++){
      const shard=shards[j];
-     // Every original feature in a shard lies entirely inside its indexed bounds.
+      
      const region=fullZone?t.intersect(polygon,t.bboxPolygon(shard.bbox)):polygon;
      if(!region)continue;
      const regionBox=fullZone?t.bbox(region):bbox;

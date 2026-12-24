@@ -1,4 +1,4 @@
-/* Via Eolica – MRRB geological hazards; full GeoJSON for display and statistics. */
+ 
 (function(){
 "use strict";
 const base=new URL("data/geological/",document.baseURI);
@@ -51,7 +51,7 @@ async function init(){
  try{
   const response=await fetch(url("manifest.json"));if(!response.ok)throw Error("HTTP "+response.status);
   const cfg=await response.json();
-  if(cfg.ready!==true||cfg.displayFormat!=="GeoJSON"||cfg.layers?.length!==9||!cfg.layers.every(c=>c.displayFile===c.id+".geojson"))throw Error("Непълен GeoJSON набор."); // Require technically validated dataset.
+  if(cfg.ready!==true||cfg.displayFormat!=="GeoJSON"||cfg.layers?.length!==9||!cfg.layers.every(c=>c.displayFile===c.id+".geojson"))throw Error("Непълен GeoJSON набор.");  
   manifest=cfg;
  }catch(e){console.warn("Geological hazards unavailable:",e);started=false;setTimeout(init,4000);return;}
  const section=mk("div");section.id="veGeologicalPanel";section.className="psec";
@@ -63,7 +63,7 @@ async function init(){
  for(const [button,enabled] of [[all,true],[none,false]]){
   button.addEventListener("click",event=>{
    event.preventDefault();event.stopPropagation();
-   // Includes each of the nine hazards and the overview risk image.
+    
    for(const input of detail.querySelectorAll('input[type="checkbox"]')){
     if(input.checked!==enabled)input.click();
    }
@@ -80,8 +80,8 @@ async function init(){
   row.append(mk("small",c.hazardField),legend);
   const status=mk("small");status.setAttribute("role","status");row.append(status);detail.append(row);
   controls.set(c.id,{cb,opacity,status});let clickBound=false,generation=0;
-  // MapLibre match branch labels must be integers; MRRB hazard values are decimals.
-  // Match thousandths without changing source properties or statistical values.
+   
+   
   const scaled=["round",["*",["to-number",["get",c.hazardField],-999],1000]];
   const color=["match",scaled,...c.legend.flatMap(x=>[Math.round(Number(x.value)*1000),x.color]),"#888888"];
   const anchor=()=>m.getLayer("soil-bg-fill")?"soil-bg-fill":m.getStyle()?.layers?.find(l=>l.type==="symbol")?.id;
@@ -93,8 +93,8 @@ async function init(){
     if(!m.getSource(id)){
      const geo=await loadStats(c);
      if(token!==generation||!cb.checked)return;
-     // A style change may have occurred while the full GeoJSON was downloading.
-     // The style.load handler below will retry using the cached geometry.
+      
+      
      if(!m.getStyle()?.layers)return;
      m.addSource(id,{type:"geojson",data:geo,attribution});
     }
@@ -114,7 +114,7 @@ async function init(){
   m.on("sourcedata",e=>{if(cb.checked&&e.sourceId===id&&m.getSource(id)&&m.isSourceLoaded(id))status.textContent="";});
   m.on("error",e=>{if(cb.checked&&e.sourceId===id)status.textContent="Грешка при зареждане: "+(e.error?.message||"GeoJSON");});
  }
- // Cropped reference map, not a statistically analyzable vector layer.
+  
  if(manifest.raster?.enabled===true&&manifest.raster.clippedToNationalBoundary===true){
   const r=manifest.raster,id=prefix+"risk",row=mk("div"),label=mk("label"),cb=mk("input");cb.type="checkbox";
   row.style.cssText="margin:10px 0";label.append(cb,document.createTextNode(" Обща карта на геоложкия риск – 2025"));row.append(label);

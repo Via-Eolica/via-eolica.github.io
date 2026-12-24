@@ -1,6 +1,6 @@
-/* Via Eolica — МЗХ 2025 physical blocks.
-   Layer controls live in the LEFT panel beside JICA; every USAGEBUL category
-   has an independent filter. Original PMTiles stay unchanged. */
+ 
+
+
 (function(){
 "use strict";
 const ARCHIVE_URL=new window.URL("data/physical_blocks_2025.pmtiles",document.baseURI).href;
@@ -76,7 +76,7 @@ function start(){
  sectionText.textContent="Отметни само класовете, които искаш да виждаш. Цветовете съответстват на оригиналните категории USAGEBUL.";
  detail.append(summary,label,small,opacityBox,filterHeading,actions,groupArea,sectionText,status,zoomBtn);
  section.append(detail);
- // Left-side layers control, aligned with the existing JICA section.
+  
  const jica=panel.querySelector("#veJicaPanel");
  if(jica)jica.insertAdjacentElement("afterend",section);
  else panel.append(section);
@@ -181,7 +181,7 @@ function start(){
  checkbox.addEventListener("change",toggle);
  m.on("style.load",()=>{if(checkbox.checked&&archive)try{ensure();}catch(e){fail(e);}});
  updateCount();
- // Always start hidden, including when a previously styled map reuses the layers.
+  
  checkbox.checked=false;
  for(const id of [FILL,LINE])
    if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");

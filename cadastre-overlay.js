@@ -1,7 +1,7 @@
-/* Via Eolica cadastral parcels overlay: activates only after the national
-   PMTiles manifest has been published alongside all 28 provincial archives.
-   Not currently injected into main map; incomplete data must never be shown
-   as a complete national cadastral layer. */
+ 
+
+
+
 (function () {
 "use strict";
 const SOURCE_PREFIX="ve-kais-", LINE_PREFIX="ve-kais-line-",

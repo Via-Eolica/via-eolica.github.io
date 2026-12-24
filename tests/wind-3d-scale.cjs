@@ -6,8 +6,8 @@ const vm=require("node:vm");
 const zlib=require("node:zlib");
 const source=fs.readFileSync(path.resolve(__dirname,"../wind-projects.js"),"utf8");
 const ctx={document:{readyState:"loading",addEventListener(){}},Buffer};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,"globalThis.test={modelTipHeight,turbineModelScale,TURBINE_MODEL};})();"),ctx);
-const {modelTipHeight,turbineModelScale,TURBINE_MODEL}=ctx.test;
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,"globalThis.test={modelTipHeight,turbineModelScale,turbineModelDimensions,shadowShape,TURBINE_MODEL};})();"),ctx);
+const {modelTipHeight,turbineModelScale,turbineModelDimensions,shadowShape,TURBINE_MODEL}=ctx.test;
 const bytes=zlib.gunzipSync(Buffer.from(TURBINE_MODEL,"base64"));
 const hub={x:bytes.readInt16LE(0)/200,y:bytes.readInt16LE(2)/200,z:bytes.readInt16LE(4)/200};
 let offset=6;
@@ -44,3 +44,13 @@ for(const invalid of [null,undefined,0,-1,"invalid"]){
  assert.ok(Math.abs(turbineModelScale({properties:{k:"turbine",height_m:invalid}},tip)*tip-125)<1e-10);
 }
 console.log("PASS model dimensions, project scale and source-typical fallback; unscaled height:",tip.toFixed(3),"m");
+
+const sh=shadowShape(geometry),offsetZ=1.15*Math.sin(5*Math.PI/180);
+for(const [farm_code,hubHeight,diameter] of [["stnikola",105,90],["kaliakra",69,61.4],["suvorovo",80,90],["kardam",79,88]]){
+ const d=turbineModelDimensions({properties:{k:"turbine",farm_code,height_m:hubHeight+diameter/2}},tip,sh,offsetZ);
+ assert.ok(Math.abs(2*sh.radius*d.rotor-diameter)<1e-8);
+ assert.ok(Math.abs(sh.hub.z*d.vertical+offsetZ*d.rotor-hubHeight)<1e-8);
+ console.log("PASS",farm_code,hubHeight,diameter);
+}
+const p=turbineModelDimensions({properties:{project_id:"demo"}},tip,sh,offsetZ);
+assert.equal(p.rotor,1);assert.equal(p.vertical,1);
