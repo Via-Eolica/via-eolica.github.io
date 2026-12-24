@@ -22,7 +22,15 @@ const EXISTING_SOURCE="ve-wind-existing";
 const EXISTING_LAYER=EXISTING_SOURCE+"-turbines";
 const EXISTING_STYLED=EXISTING_LAYER+"-styled";
 const EXISTING_LAYERS=[EXISTING_LAYER,EXISTING_STYLED];
-const EXISTING_DATA="data/wind-existing.geojson?v=1";
+const EXISTING_DATA="data/wind-existing.geojson?v=2";
+const UNCONFIRMED_SOURCE="ve-wind-unconfirmed";
+const UNCONFIRMED_LAYER=UNCONFIRMED_SOURCE+"-turbines";
+const UNCONFIRMED_DATA="data/wind-unconfirmed.geojson?v=1";
+const GHOST_STATUS="pad_components";
+const isGhost=feature=>feature.properties.audit_status===GHOST_STATUS;
+const ghostExpression=(ghost,normal)=>["case",["==",["get","audit_status"],GHOST_STATUS],ghost,normal];
+// Transparent, diffuse and unlit: no specular reflections, shadows or beacon.
+const GHOST_OPACITY=.34;
 const EXISTING_ATTR='<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>';
 function overviewPaint(color){
  return {"circle-color":color,"circle-radius":["interpolate",["linear"],["zoom"],6,2.4,10,4.2,14,6],
@@ -471,7 +479,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const coordinates=feature.geometry.coordinates;
    const anchor=maplibregl.MercatorCoordinate.fromLngLat(coordinates);
    const groundScale=anchor.meterInMercatorCoordinateUnits();
-   const rotorRpm=feature.properties.k==="turbine"?EXISTING_ROTOR_RPM:PROJECT_ROTOR_RPM;
+   const rotorRpm=isGhost(feature)?0:feature.properties.k==="turbine"?EXISTING_ROTOR_RPM:PROJECT_ROTOR_RPM;
    return {feature,coordinates,anchor,groundScale,scale:groundScale*turbineModelScale(feature,tipHeight),
      rotorAngle:((index+1)*goldenAngle)%(2*Math.PI),rotorSpeed:rotorRpm*RADIANS_PER_RPM_MILLISECOND};
  });
@@ -490,8 +498,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    .union(geometry.rotor.boundingSphere.clone().translate(rotorCenter));
  const frustum=new three.Frustum(),footprint=new three.Box3();
  const corner=new three.Vector3(),bounds=new three.Sphere();
- const displayed=[];
- let renderer,scene,material,rotorMaterial,shadowMesh,meshes=[],dirty=true,rendered=false,
+ const displayed=[],solidDisplayed=[],ghostDisplayed=[];
+ let renderer,scene,material,rotorMaterial,ghostMaterial,shadowMesh,meshes=[],ghostMeshes=[],dirty=true,rendered=false,
      shadowParts=[],castMaterial,lights,ambient,daylight,solarKey="",solarState=null;
  const shadowMatrix=new three.Matrix4(),localProjection=new three.Matrix4(),bodyMatrix=new three.Matrix4();
  const proxies=shadowGeometry(three,geometry),nightUniform={value:0};
@@ -543,7 +551,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    footprint.makeEmpty();
    for(const x of [-1,1])for(const y of [-1,1])for(const z of [-1,1])
      footprint.expandByPoint(corner.set(x,y,z).applyMatrix4(camera.projectionMatrixInverse));
-   displayed.length=0;
+   displayed.length=0;solidDisplayed.length=0;ghostDisplayed.length=0;
    for(const location of locations){
      const {feature,coordinates,anchor,groundScale,scale,rotorAngle,rotorSpeed}=location;
      if(!isVisible(feature))continue;
@@ -559,7 +567,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      const z=Number.isFinite(elevation)?elevation*groundScale:0;
      bounds.center.z+=z;
      if(!frustum.intersectsSphere(bounds))continue;
-     const wind=forecast.sample(coordinates);
+     const ghost=isGhost(feature);
+     const wind=ghost?null:forecast.sample(coordinates);
      // Meteorological direction is FROM north clockwise. The authored rotor
      // faces local -Y (north), so +Z rotation turns it towards the wind.
      if(wind)location.yaw=wind.direction*Math.PI/180;
@@ -567,49 +576,53 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      yawMatrix.makeRotationZ(yaw);
      instance.copy(yawMatrix).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);
-     meshes[0].setMatrixAt(displayed.length,instance);
-     // The soft contact shadow sits at the terrain height, not on the turbine.
-     instance.makeScale(12*scale,12*scale,scale);
-     instance.setPosition(x,y,z+0.16*groundScale);
-     shadowMesh.setMatrixAt(displayed.length,instance);
-     const shadowKey=solarKey+"/"+Math.round(z/groundScale);
-     if(location.shadowKey!==shadowKey){location.shadowKey=shadowKey;location.shadow=projectShadow(location,x,y,z);}
-     const shadow=location.shadow;
+     const batch=ghost?ghostDisplayed:solidDisplayed,index=batch.length;
+     (ghost?ghostMeshes:meshes)[0].setMatrixAt(index,instance);
      const groundZ=z+.32*groundScale;
-     const index=displayed.length;
-     if(shadow){
-       shadowMatrix.copy(shadow).multiply(yawMatrix).scale(size.setScalar(scale)).setPosition(x,y,groundZ);
-     }else shadowMatrix.makeScale(0,0,0).setPosition(x,y,groundZ);
-     shadowParts[0].setMatrixAt(index,shadowMatrix);
-     yawOffset.copy(geometry.hub).applyMatrix4(yawMatrix);
-     lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(geometry.hub.z+2.6)*scale);
+     let shadow=null;
+     if(!ghost){
+       // Ghosts represent uncertain structures, so never cast shadows or emit obstruction lights.
+       instance.makeScale(12*scale,12*scale,scale);
+       instance.setPosition(x,y,z+0.16*groundScale);
+       shadowMesh.setMatrixAt(index,instance);
+       const shadowKey=solarKey+"/"+Math.round(z/groundScale);
+       if(location.shadowKey!==shadowKey){location.shadowKey=shadowKey;location.shadow=projectShadow(location,x,y,z);}
+       shadow=location.shadow;
+       if(shadow){
+         shadowMatrix.copy(shadow).multiply(yawMatrix).scale(size.setScalar(scale)).setPosition(x,y,groundZ);
+       }else shadowMatrix.makeScale(0,0,0).setPosition(x,y,groundZ);
+       shadowParts[0].setMatrixAt(index,shadowMatrix);
+       yawOffset.copy(geometry.hub).applyMatrix4(yawMatrix);
+       lights.geometry.attributes.position.setXYZ(index,x+yawOffset.x*scale,y+yawOffset.y*scale,z+(geometry.hub.z+2.6)*scale);
+     }
      yawOffset.copy(rotorCenter).applyMatrix4(yawMatrix);
-     displayed.push({feature,coordinates,scale,rotorAngle,rotorSpeed,yaw,shadow,baseX:x,baseY:y,groundZ,
+     const item={feature,coordinates,scale,rotorAngle,rotorSpeed,yaw,shadow,baseX:x,baseY:y,groundZ,
        rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ:yawOffset.z*scale,
-       x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+yawOffset.z*scale});
+       x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+yawOffset.z*scale};
+     batch.push(item);displayed.push(item);
    }
-   meshes[0].count=displayed.length;
-   meshes[0].instanceMatrix.needsUpdate=true;
-   meshes[0].computeBoundingSphere();
-   meshes[1].count=displayed.length;
-   shadowMesh.count=displayed.length;
+   for(const [batch,rows] of [[meshes,solidDisplayed],[ghostMeshes,ghostDisplayed]]){
+     batch[0].count=rows.length;batch[1].count=rows.length;
+     batch[0].instanceMatrix.needsUpdate=true;batch[0].computeBoundingSphere();
+   }
+   shadowMesh.count=solidDisplayed.length;
    shadowMesh.instanceMatrix.needsUpdate=true;
    shadowMesh.computeBoundingSphere();
-   for(const mesh of shadowParts){mesh.count=displayed.length;mesh.instanceMatrix.needsUpdate=true;}
-   lights.geometry.setDrawRange(0,displayed.length);lights.geometry.attributes.position.needsUpdate=true;
-   if(!map.isMoving())forecast.request(displayed.map(d=>d.coordinates));
+   for(const mesh of shadowParts){mesh.count=solidDisplayed.length;mesh.instanceMatrix.needsUpdate=true;}
+   lights.geometry.setDrawRange(0,solidDisplayed.length);lights.geometry.attributes.position.needsUpdate=true;
+   if(!map.isMoving())forecast.request(solidDisplayed.map(d=>d.coordinates));
    dirty=false;
  }
  function turnRotors(now){
    const rotor=meshes[1];
-   for(let index=0;index<displayed.length;index++){
-     const {scale,rotorAngle,rotorSpeed,x,y,z,yaw}=displayed[index];
+   for(let index=0;index<solidDisplayed.length;index++){
+     const {scale,rotorAngle,rotorSpeed,x,y,z,yaw}=solidDisplayed[index];
      const phase=(now*rotorSpeed)%(2*Math.PI);
      // Looking from the front, the up vector turns towards screen right.
      instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
      instance.setPosition(x,y,z);
      rotor.setMatrixAt(index,instance);
-     const d=displayed[index];
+     const d=solidDisplayed[index];
      if(!shadowParts[1].visible)continue;
      if(d.shadow){
        // Use the same instantaneous rotation and shaft tilt as the visible rotor.
@@ -620,14 +633,22 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      shadowParts[1].setMatrixAt(index,shadowMatrix);
    }
    // Only upload visible instances, not the entire nationwide allocation.
-   const update=mesh=>{mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,displayed.length*16);mesh.instanceMatrix.needsUpdate=true;};
-   update(rotor);if(shadowParts[1].visible)update(shadowParts[1]);
+   const update=(mesh,count)=>{mesh.instanceMatrix.clearUpdateRanges();if(count)mesh.instanceMatrix.addUpdateRange(0,count*16);mesh.instanceMatrix.needsUpdate=true;};
+   update(rotor,solidDisplayed.length);if(shadowParts[1].visible)update(shadowParts[1],solidDisplayed.length);
    if(lights.visible)lights.material.uniforms.pulse.value= .035+.965*Math.pow(.5+.5*Math.cos(now*2*Math.PI/2000),7);
+ }
+ function setGhostRotors(){
+   for(let index=0;index<ghostDisplayed.length;index++){
+     const {scale,rotorAngle,x,y,z,yaw}=ghostDisplayed[index];
+     instance.makeRotationY(-rotorAngle).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
+     instance.setPosition(x,y,z);ghostMeshes[1].setMatrixAt(index,instance);
+   }
+   ghostMeshes[1].instanceMatrix.needsUpdate=true;ghostMeshes[1].computeBoundingSphere();
  }
  // MapLibre coalesces repaint requests on its native animation frame.
  // No independent 30 Hz timer: preserve continuous time-based rotor phase.
  function animateVisibleRotors(){
-   if(window.wxMode==="3d"&&map.getZoom()>=DETAIL_ZOOM&&displayed.length)
+   if(window.wxMode==="3d"&&map.getZoom()>=DETAIL_ZOOM&&solidDisplayed.length)
      map.triggerRepaint();
  }
  function invalidate(){
@@ -640,8 +661,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    const inverse=camera.projectionMatrixInverse;
    const start=ray.ray.origin.set(x,y,-1).applyMatrix4(inverse);
    ray.ray.direction.set(x,y,0).applyMatrix4(inverse).sub(start).normalize();
-   const hit=ray.intersectObjects(meshes,false)[0];
-   return hit&&displayed[hit.instanceId]?.feature;
+   const hit=ray.intersectObjects([...meshes,...ghostMeshes],false)[0];
+   return hit&&(ghostMeshes.includes(hit.object)?ghostDisplayed:solidDisplayed)[hit.instanceId]?.feature;
  }
  const layer={
    id:MODEL_LAYER,type:"custom",renderingMode:"3d",
@@ -672,7 +693,11 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      lights=obstructionLights(three,locations.length);lights.visible=false;scene.add(lights);
      solarKey="";forecast.resume();
      meshes=[geometry.body,geometry.rotor].map((part,i)=>new three.InstancedMesh(part,i?rotorMaterial:material,locations.length));
-     for(const mesh of meshes){
+     ghostMaterial=new three.MeshBasicMaterial({color:0xb8d3d9,transparent:true,opacity:GHOST_OPACITY,
+       side:three.FrontSide,depthWrite:false,depthTest:true,toneMapped:false});
+     const ghostCount=Math.max(1,locations.filter(l=>isGhost(l.feature)).length);
+     ghostMeshes=[geometry.body,geometry.rotor].map(part=>new three.InstancedMesh(part,ghostMaterial,ghostCount));
+     for(const mesh of [...meshes,...ghostMeshes]){
        mesh.instanceMatrix.setUsage(three.DynamicDrawUsage);
        mesh.count=0;
        scene.add(mesh);
@@ -694,7 +719,7 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      const now=Date.now(),nextWindKey=[Math.floor(now/3600000),window.wxFcState?.hour||0,window.veWeather120Revision?.()||0,window.wxWindState?.at||0].join("/");
      if(nextWindKey!==windKey||now-windRefreshAt>15000){windKey=nextWindKey;windRefreshAt=now;dirty=true;}
      const updateBounds=dirty;
-     if(updateBounds)refreshInstances();
+     if(updateBounds){refreshInstances();setGhostRotors();}
      if(!displayed.length)return;
      turnRotors(performance.now());
      if(updateBounds)meshes[1].computeBoundingSphere();
@@ -705,8 +730,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
    },
    onRemove(){
      forecast.stop();
-     for(const mesh of meshes)mesh.dispose();
-     material?.dispose();rotorMaterial?.dispose();
+     for(const mesh of [...meshes,...ghostMeshes])mesh.dispose();
+     material?.dispose();rotorMaterial?.dispose();ghostMaterial?.dispose();
      for(const m of shadowParts)m.dispose();
      
      castMaterial?.dispose();lights?.geometry.dispose();lights?.material.dispose();
@@ -714,8 +739,8 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      if(shadowMesh){shadowMesh.material.map.dispose();shadowMesh.material.dispose();shadowMesh.geometry.dispose();shadowMesh.dispose();shadowMesh=null;}
      
      renderer?.dispose();
-     meshes=[];
-     renderer=scene=material=null;
+     meshes=[];ghostMeshes=[];
+     renderer=scene=material=ghostMaterial=null;
      rendered=false;
    }
  };
@@ -734,8 +759,9 @@ function init(){
    details.append(header,list,status);section.append(details);panel.append(section);
    return {section,list,status};
  };
- const existing=makeSection("veWindExistingPanel","Вятърни паркове в експлоатация");
+ const existing=makeSection("veWindExistingPanel","Вятърни паркове в експлоатация (OSM)");
  const info=document.createElement("small");info.className="flnote";info.textContent="3D ориентация: прогноза Open-Meteo на 120 m; не е телеметрия от турбините. При липса на данни се запазва последната ориентация.";existing.section.append(info);
+ const unconfirmed=makeSection("veWindUnconfirmedPanel","Непотвърдени позиции (OSM)");
  const projectsPanel=makeSection("veWindProjectsPanel","Проектни вятърни паркове");
  const createToggle=(parent,labelText,id)=>{
    const label=document.createElement("label");label.className="ve-native-label";
@@ -745,15 +771,21 @@ function init(){
    return {box,label:labelNode};
  };
  const existingToggle=createToggle(existing.list,"Съществуващи ветрогенератори","veWindExistingToggle");
+ const unconfirmedToggle=createToggle(unconfirmed.list,"Без видима турбина","veWindUnconfirmedToggle");
+ unconfirmedToggle.box.checked=false;
+ const ghostNote=document.createElement("div");ghostNote.className="flnote";existing.list.append(ghostNote);
+ const missingNote=document.createElement("div");missingNote.className="flnote";
+ missingNote.textContent="Точки без разпознаваема турбина на Esri и ортофото 2024. Възможна е промяна след заснемането.";unconfirmed.list.append(missingNote);
  const projectToggle=createToggle(projectsPanel.list,"Всички проектни паркове","veWindProjectsToggle");
  projectToggle.box.disabled=true;
  existing.status.textContent="Зареждане на съществуващите турбини…";
+ unconfirmed.status.textContent="Зареждане на непотвърдените позиции…";
  projectsPanel.status.textContent="Зареждане на проектите…";
  const note=document.createElement("div");note.className="flnote";
  note.textContent="Картографирани в OpenStreetMap; експлоатационният статус не е потвърден от официален регистър.";
  existing.list.append(note);
  const projects=new Map(),visible=new Set(),projectBoxes=new Map();
- let data=null,existingData=null,existingMeta={},popup=null,turbineStyle=null,styleFailed=false;
+ let data=null,existingData=null,unconfirmedData=null,existingMeta={},popup=null,turbineStyle=null,styleFailed=false;
  let catalogsReady=false,models=null,loadingModels=false,modelFailed=false;
 
  function setVisibility(id,shown){
@@ -783,6 +815,7 @@ function init(){
    popup?.remove();
  }
  existingToggle.box.addEventListener("change",syncExistingVisibility);
+ unconfirmedToggle.box.addEventListener("change",()=>{setVisibility(UNCONFIRMED_LAYER,unconfirmedToggle.box.checked);popup?.remove();});
  projectToggle.box.addEventListener("change",()=>{
    for(const [id,box] of projectBoxes){
      box.checked=projectToggle.box.checked;
@@ -801,7 +834,8 @@ function init(){
    if(turbineStyle&&!m.getLayer(styled)){
      registerImage();
      m.addLayer({id:styled,type:"symbol",source,minzoom:DETAIL_ZOOM,
-       ...(filter?{filter}:{}),layout:{...turbineLayout(turbineStyle,rd),...layout}});
+       ...(filter?{filter}:{}),layout:{...turbineLayout(turbineStyle,rd),...layout},
+       ...(source===EXISTING_SOURCE?{paint:{"icon-opacity":ghostExpression(.38,1)}}:{})});
      m.setLayerZoomRange(overview,0,DETAIL_ZOOM);
    }
  }
@@ -842,9 +876,19 @@ function init(){
  }
  function restore(){
    if(existingData)try{
-     addPair(EXISTING_SOURCE,EXISTING_LAYER,EXISTING_STYLED,existingData,overviewPaint("#536273"),null,existingToggle.box.checked,EXISTING_ATTR,EXISTING_RD);
+     const paint={...overviewPaint(ghostExpression("#9bbcc7","#536273")),
+       "circle-opacity":ghostExpression(.32,.95),"circle-stroke-opacity":ghostExpression(.45,1)};
+     addPair(EXISTING_SOURCE,EXISTING_LAYER,EXISTING_STYLED,existingData,paint,null,existingToggle.box.checked,EXISTING_ATTR,EXISTING_RD);
      existing.status.textContent=styleFailed?"Изображението на турбината не се зареди.":"";
    }catch(error){existing.status.textContent="Съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);}
+   if(unconfirmedData)try{
+     if(!m.getSource(UNCONFIRMED_SOURCE))m.addSource(UNCONFIRMED_SOURCE,{type:"geojson",data:unconfirmedData,attribution:EXISTING_ATTR});
+     if(!m.getLayer(UNCONFIRMED_LAYER))m.addLayer({id:UNCONFIRMED_LAYER,type:"circle",source:UNCONFIRMED_SOURCE,
+       layout:{visibility:unconfirmedToggle.box.checked?"visible":"none"},
+       paint:{"circle-radius":["interpolate",["linear"],["zoom"],6,3,14,7,20,11],"circle-color":"#bf6544",
+         "circle-opacity":.15,"circle-stroke-color":"#d26b43","circle-stroke-width":2,"circle-stroke-opacity":.95}});
+     unconfirmed.status.textContent="";
+   }catch(error){unconfirmed.status.textContent="Непотвърдените позиции не се заредиха.";console.error("Via Eolica unconfirmed wind",error);}
    if(data)try{
      const colors=[...projects.values()].flatMap(project=>[project.id,project.color]);
      addPair(SOURCE,LAYER,STYLED_LAYER,data,overviewPaint(["match",["get","project_id"],...colors,"#536273"]),projectFilter(),true);
@@ -894,7 +938,7 @@ function init(){
  function showTurbine(event){
    if(window.wxRulerOn)return;
    const modelHit=window.vePickWindTurbine3D(event.point);
-   const layers=[...MARKER_LAYERS,...EXISTING_LAYERS].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
+   const layers=[...MARKER_LAYERS,...EXISTING_LAYERS,UNCONFIRMED_LAYER].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
    const hits=modelHit||!layers.length?[]:m.queryRenderedFeatures(event.point,{layers});
    const point=modelHit||hits.find(f=>MARKER_LAYERS.includes(f.layer.id))||hits[0];
    if(!point)return;
@@ -916,12 +960,20 @@ function init(){
      if(project.notice)reference(box,"Координатна таблица в уведомлението (регистър)",project.notice);
      if(project.decision||project.announcement)detail(box,"При недостъпен регистър ползвайте официалния документ по-горе.");
    }else{
-     heading.textContent=p.farm_name||p.name||"Съществуващ ветрогенератор";box.append(heading);
+     heading.textContent=p.audit_status==="not_visible"?"Непотвърдена OSM позиция":p.farm_name||p.name||"Ветрогенератор (OSM)";box.append(heading);
      if(p.name&&p.name!==heading.textContent)detail(box,p.name);
      if(p.farm_model)detail(box,"Тип за парка (по източника): "+p.farm_model);
      if(Number(p.height_m)>0)detail(box,(p.height_typical?"Височина до върха на перката (ориентировъчна): ~":"Височина до върха на перката (по източника): ")+p.height_m+" м");
      else detail(box,"Няма височина по източника; 3D моделът използва типична височина 125 м.");
-     detail(box,"Картографиран съществуващ ветрогенератор; статусът не е официално потвърден.");
+     if(p.audit_status===GHOST_STATUS)detail(box,"Ортофото/Esri: площадка, фундамент или компоненти; завършен ротор не е потвърден. Моделът е условен.");
+     else if(p.audit_status==="not_visible")detail(box,"Ортофото/Esri: не се разпознава турбина на тази позиция.");
+     else if(p.audit_status==="confirmed_both")detail(box,"Изградена турбина: разпозната по Esri и ортофото 2024.");
+     else if(p.audit_status==="confirmed_ortho")detail(box,"Изградена турбина: разпозната по ортофото 2024.");
+     else if(p.audit_status==="confirmed_esri")detail(box,"Изградена турбина: разпозната по Esri.");
+     if(p.esri_date_metadata)detail(box,"Дата Esri: "+p.esri_date_metadata.split("; ").map(dateLabel).join("; "));
+     if(p.audit_date)detail(box,"Визуална проверка: "+dateLabel(p.audit_date));
+     if(p.audit_note_bg)detail(box,p.audit_note_bg);
+     detail(box,"Експлоатационният статус не е официално потвърден.");
      if(existingMeta.source_date)detail(box,"Данни от "+dateLabel(existingMeta.source_date));
      reference(box,"OpenStreetMap · източник и лиценз","https://www.openstreetmap.org/copyright");
    }
@@ -929,7 +981,7 @@ function init(){
    popup=new maplibregl.Popup({maxWidth:"300px"}).setLngLat(point.geometry.coordinates).setDOMContent(box).addTo(m);
  }
  m.on("click",showTurbine);
- for(const id of [...MARKER_LAYERS,...EXISTING_LAYERS]){
+ for(const id of [...MARKER_LAYERS,...EXISTING_LAYERS,UNCONFIRMED_LAYER]){
    m.on("mouseenter",id,()=>{if(!window.wxRulerOn)m.getCanvas().style.cursor="pointer";});
    m.on("mouseleave",id,()=>{if(!window.wxRulerOn)m.getCanvas().style.cursor="";});
  }
@@ -953,10 +1005,18 @@ function init(){
    if(catalog.type!=="FeatureCollection"||!catalog.features?.length)throw Error("Невалидни данни за съществуващите ветрогенератори.");
    existingMeta=catalog.metadata||{};
    existingData=prepareFeatures(catalog.features);
+   const ghosts=catalog.features.filter(isGhost).length;
    existingToggle.label.textContent="Съществуващи ветрогенератори · "+catalog.features.length;
+   ghostNote.textContent=ghosts?`${ghosts} позиции с площадки/фундаменти или компоненти – полупрозрачни; завършен ротор не е потвърден.`:"";
    if(existingMeta.source_date)note.textContent+=" Данни от "+dateLabel(existingMeta.source_date)+".";
    restore();
  }).catch(error=>{existing.status.textContent="Данните за съществуващите турбини не се заредиха.";console.error("Via Eolica existing turbines",error);});
+ const unconfirmedRequest=loadJson(UNCONFIRMED_DATA).then(catalog=>{
+   if(catalog.type!=="FeatureCollection"||!Array.isArray(catalog.features))throw Error("Невалидни данни за непотвърдените позиции.");
+   unconfirmedData=prepareFeatures(catalog.features);
+   unconfirmedToggle.label.textContent="Без видима турбина · "+catalog.features.length;
+   restore();
+ }).catch(error=>{unconfirmed.status.textContent="Данните за непотвърдените позиции не се заредиха.";console.error("Via Eolica unconfirmed wind",error);});
  const projectRequest=loadJson(DATA).then(catalog=>{
    if(catalog.type!=="FeatureCollection"||!catalog.projects?.length||!catalog.features?.length)
      throw Error("Невалидни данни за вятърните паркове.");
@@ -974,7 +1034,7 @@ function init(){
    projectToggle.box.disabled=false;
    syncProjectVisibility();restore();
  }).catch(error=>{projectsPanel.status.textContent="Данните за вятърните паркове не се заредиха.";console.error("Via Eolica wind projects",error);});
- Promise.all([existingRequest,projectRequest]).then(()=>{catalogsReady=true;sync3D();});
+ Promise.all([existingRequest,projectRequest,unconfirmedRequest]).then(()=>{catalogsReady=true;sync3D();});
 }
 // Original supplied WebP, embedded so the marker loads with this script.
 const TURBINE_WEBP=[

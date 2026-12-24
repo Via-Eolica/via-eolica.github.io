@@ -6,7 +6,7 @@
 "use strict";
 const BOUNDARIES=["wxnat-line","wxnat-t-line","wxnat-t-part","wxnat-t-ban"];
 function topLayers(ids){
- const high=[...ids.filter(id=>/^ve-eso-/.test(id)),...ids.filter(id=>/^ve-wind-existing-turbines(?:-styled)?$/.test(id)),...ids.filter(id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id))];
+ const high=[...ids.filter(id=>/^ve-eso-/.test(id)),...ids.filter(id=>/^ve-wind-(?:existing|unconfirmed)-turbines(?:-styled)?$/.test(id)),...ids.filter(id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id))];
  if(ids.includes("ve-wind-turbines-3d"))high.push("ve-wind-turbines-3d");
  // Draw the existing native line layers, not a second copy: retain
  // independent SPA/SCI filters, dashed restrictions and visibility.
@@ -21,6 +21,7 @@ function panelSections(){
  const panel=document.getElementById("panel");
  if(!panel)return null;
  const existingWind=panel.querySelector(":scope > #veWindExistingPanel");
+ const unconfirmedWind=panel.querySelector(":scope > #veWindUnconfirmedPanel");
  const windParks=panel.querySelector(":scope > #veWindProjectsPanel");
  const eso=panel.querySelector(":scope > #veEsoPanel");
  const theme=panel.querySelector(":scope > #veThemePanel");
@@ -30,7 +31,7 @@ function panelSections(){
  const priority=panel.querySelector(":scope > #mosvPanel");
  const water=panel.querySelector(":scope > #veJicaPanel");
  const physical=panel.querySelector(":scope > #vePhysicalPanel");
- return {panel,nodes:[existingWind,windParks,eso,theme,grid,natura,protectedAreas,priority,water,physical]};
+ return {panel,nodes:[existingWind,unconfirmedWind,windParks,eso,theme,grid,natura,protectedAreas,priority,water,physical]};
 }
 function alignMenu(){
  const found=panelSections();if(!found)return;
@@ -52,7 +53,7 @@ function orderMap(){
  if(!map?.getStyle?.()||busy)return;
  const ids=layerIds();
  if(!ids.length)return;
- const isExistingWind=id=>/^ve-wind-existing-turbines(?:-styled)?$/.test(id);
+ const isExistingWind=id=>/^ve-wind-(?:existing|unconfirmed)-turbines(?:-styled)?$/.test(id);
  const isProjectWind=id=>/^ve-wind-projects-turbines(?:-styled)?$/.test(id);
  const modelId="ve-wind-turbines-3d";
  const isWind=id=>isExistingWind(id)||isProjectWind(id)||id===modelId;
