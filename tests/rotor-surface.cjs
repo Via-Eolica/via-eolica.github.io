@@ -1,6 +1,6 @@
 const fs=require('fs'),T=require('../_site/vendor/three-0.160.1.min.js'),zlib=require('zlib');
 const source=fs.readFileSync('wind-projects.js','utf8');
-const read=new Function('three','view','offset',source.slice(source.indexOf('function readTurbineMesh('),source.indexOf('// Refine the original airfoil'))+'\nreturn readTurbineMesh(three,view,offset);');
+const read=new Function('three','view','offset',source.slice(source.indexOf('function readTurbineMesh('),source.indexOf('function refineBladeProfiles('))+'\nreturn readTurbineMesh(three,view,offset);');
 const refine=new Function('three','geometry',source.slice(source.indexOf('function refineBladeProfiles('),source.indexOf('function makeContactShadow('))+'\nrefineBladeProfiles(three,geometry);');
 const s=source.slice(source.indexOf('const TURBINE_MODEL=[')).match(/const TURBINE_MODEL=(\[[\s\S]*?\])\.join\("?"?"?\);/);
 let b64;
