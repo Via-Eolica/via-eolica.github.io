@@ -242,6 +242,10 @@ jobs:
           s=p.read_text(encoding="utf-8").replace("jica-water-layers.js?v=stats2","jica-water-layers.js?v=cadastre3").replace("geological-overlay.js?v=7","geological-overlay.js?v=cadastre8")
           p.write_text(s,encoding="utf-8")
           PYCODE
+      - name: Apply and verify crawler opt-out; guard private build inputs
+        run: |
+          python3 tests/check_crawl_policy.py
+          python3 scripts/apply_crawl_policy.py _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
