@@ -99,9 +99,15 @@ function init(){
       const check=element('input',{type:'checkbox',checked:q.override,disabled:!!worker});
       const checkLabel=element('label',{},[check,document.createTextNode(tr(' Ръчен сценарий за всички ВГ',' Manual scenario for all turbines'))]);
       check.onchange=()=>{q.override=check.checked;forget();updatePark();};
-      const model=C.PROJECT_MODEL;
+      const model=C.PROJECT_MODEL,reference=p.referenceModel;
       const meta=element('small',{textContent:p.kind==='project'?tr(`Сценарий: ${model.name} · HH ${model.hub} м · RD ${model.rotor} м · връх ${model.tip} м (не е потвърдено по преписка)`,`Scenario: ${model.name} · HH ${model.hub} m · RD ${model.rotor} m · tip ${model.tip} m (not verified permit data)`):tr(`${missing} без височина за този режим · ${estimates} типични/паркови параметри`,`${missing} missing height for this mode · ${estimates} typical/farm-model heights`)});
       const card=element('div',{className:'ve-vs-park'},[header,meta,checkLabel]);
+      if(reference){
+        meta.textContent=tr(`Първоначален модел: ${reference.name} · HH ~${reference.hub} м · RD ${reference.rotor} м · връх ~${reference.tip} м. След подмяна - непотвърдени параметри.`,`Original model: ${reference.name} · HH ~${reference.hub} m · RD ${reference.rotor} m · tip ~${reference.tip} m. Post-replacement parameters unverified.`);
+        const sources=element('small',{},[document.createTextNode(tr('Източници: ','Sources: ')),element('a',{href:reference.sources[0],target:'_blank',rel:'noopener noreferrer',textContent:'ДКЕВ 2010'}),document.createTextNode(' · '),element('a',{href:reference.sources[1],target:'_blank',rel:'noopener noreferrer',textContent:'ДКЕВ 2011'}),document.createTextNode(' · '),element('a',{href:reference.ownerSource,target:'_blank',rel:'noopener noreferrer',textContent:'Renalfa IPP'})]);
+        sources.style.color='inherit';for(const a of sources.querySelectorAll('a'))a.style.color='inherit';
+        card.append(sources);
+      }
       if(missing||q.override){
         const hh=element('input',{type:'number',min:'1',max:'300',step:'0.1',value:q.hh,disabled:!!worker});
         const rd=element('input',{type:'number',min:'1',max:'350',step:'0.1',value:q.rd,disabled:!!worker});
@@ -133,7 +139,7 @@ function init(){
   function forget(){removeLayer();result=null;imageUrl=null;resultBox.hidden=true;inspect.textContent='';}
   clear.onclick=()=>{stop();forget();status.textContent='';};
   cancel.onclick=()=>stop(tr('Анализът е прекъснат.','Analysis cancelled.'));
-  park.onchange=()=>{if(!park.value)return;selection.set(park.value,{id:park.value,hh:park.value.startsWith('project:')?String(C.PROJECT_MODEL.hub):'',rd:park.value.startsWith('project:')?String(C.PROJECT_MODEL.rotor):'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
+  park.onchange=()=>{if(!park.value)return;const entry=catalog.find(p=>p.id===park.value),preset=entry?.kind==='project'?C.PROJECT_MODEL:entry?.referenceModel;selection.set(park.value,{id:park.value,hh:preset?String(preset.hub):'',rd:preset?String(preset.rotor):'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
   target.onchange=()=>{forget();updatePark();status.textContent='';};
   for(const field of [radius,cell,eye,canopy])field.onchange=()=>{forget();status.textContent='';};
   const errors={WORK_LIMIT:['Изчислението е твърде голямо. Увеличете клетката или намалете радиуса.','Calculation too large. Increase cell size or reduce radius.'],DEM_EXTENT_LIMIT:['Територията е твърде голяма. Намалете радиуса.','Area too large. Reduce radius.'],CHM_UNAVAILABLE:['Слоят с височина на растителността не се зареди. Опитайте отново или изключете растителността за анализ само по релеф.','Vegetation heights could not be loaded. Retry or disable vegetation for terrain-only analysis.'],DEM_UNAVAILABLE:['DEM плочките не се заредиха. Опитайте отново.','DEM tiles could not be loaded. Try again.'],UNSUPPORTED_BROWSER:['Браузърът не поддържа необходимия фонов графичен режим.','This browser does not support background image decoding.'],INVALID_DEM:['DEM източникът не е съвместим.','Incompatible elevation source.']};
@@ -157,7 +163,7 @@ function init(){
     forget();
     try{worker=new Worker('viewshed-worker.js?v=5');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
     const thisWorker=worker;
-    const metadata={includeCanopy:canopy.checked,projectScenario:chosen.some(({park:p,scenario:q})=>p.kind==='project'&&!q.override),park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
+    const metadata={historicalVetrokom:chosen.some(({park:p,scenario:q})=>p.id==='existing:vetrokom'&&!q.override),includeCanopy:canopy.checked,projectScenario:chosen.some(({park:p,scenario:q})=>p.kind==='project'&&!q.override),park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
     for(const e of [park,radius,cell,eye,target,canopy])e.disabled=true;
     updatePark();run.disabled=true;cancel.hidden=progress.hidden=false;progress.value=0;
     status.textContent=tr('Подготовка на DEM…','Preparing DEM…');
@@ -208,6 +214,7 @@ function init(){
     const chmLabel=element('small',{textContent:s.includeCanopy?tr(` · Релеф + растителност CHMv2; стъпка на пробите ${fmt(result.step)} м.`,` · Terrain + vegetation CHMv2; sampling step ${fmt(result.step)} m.`):tr(' · Само релеф.',' · Terrain only.')});
     stats.append(chmLabel);
     if(s.projectScenario)stats.append(element('small',{textContent:tr(' · Проектен сценарий: ',' · Project scenario: ')+`${C.PROJECT_MODEL.name} · HH ${C.PROJECT_MODEL.hub} m · RD ${C.PROJECT_MODEL.rotor} m`}));
+    if(s.historicalVetrokom)stats.append(element('small',{textContent:tr(' · Ветроком: първоначален модел FL 2500-90, HH ~85 м, RD 90 м; след подмяна - непотвърдени параметри.',' · Vetrokom: original FL 2500-90 model, HH ~85 m, RD 90 m; post-replacement parameters unverified.')}));
     if(s.assumptions.length)stats.append(element('small',{textContent:tr(' · Ръчни параметри: ',' · Manual dimensions: ')+s.assumptions.map(a=>`${a.park}: HH ${a.hh} m${a.rd===null?'':`, RD ${a.rd} m`}`).join('; ')}));
     legend.replaceChildren();
     for(const b of [...result.displayBins.slice().reverse(),{color:C.UNKNOWN,min:null}]){

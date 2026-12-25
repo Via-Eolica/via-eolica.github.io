@@ -9,6 +9,52 @@
   // Uniform user-selected project visualization/analysis scenario; not permit data.
   const PROJECT_MODEL=Object.freeze({name:'Vestas V172-7.2 MW',powerMW:7.2,hub:166,rotor:172,tip:252,source:'https://www.vestas.com/en/energy-solutions/onshore-wind-turbines/enventus-platform/V172-7-2-MW'});
   const DIMENSIONS={stnikola:[105,90],kaliakra:[69,61.4],suvorovo:[80,90],kardam:[79,88],nordtank130:[27,21.5]};
+  // Historical licensing parameters, not a confirmed post-replacement turbine specification.
+  // Source: DКЕВ decisions R-125/2010 (Vetrokom) and R-149/2011 (Kontakt Konsul).
+  // Tower height (85 m) is used as an approximation of hub height.
+  const VETROKOM_MODEL=Object.freeze({
+    name:'Fuhrländer FL 2500-90',powerMW:2.5,hub:85,rotor:90,tip:130,
+    sources:Object.freeze(['https://www.dker.bg/files/DOWNLOAD/res_r_125_10.pdf#page=3','https://www.dker.bg/files/DOWNLOAD/res_r-149_11.pdf#page=2']),
+    ownerSource:'https://www.renalfaipp.com/'
+  });
+  // The 29 mapped positions from the pinned OSM snapshot (2026-12-11), each confirmed
+  // present in Via Eolica's imagery audit. Renalfa reports 29 turbines in the combined
+  // park. Match both source ID and exact audited coordinates, never a broad spatial box.
+  const VETROKOM_MEMBERS=new Map([
+    ['osm-6_3-2508',[25.4146,42.73457]],
+    ['osm-6_3-2517',[25.41667,42.73098]],
+    ['osm-6_3-2523',[25.41788,42.7333]],
+    ['osm-6_3-2535',[25.42309,42.72517]],
+    ['osm-6_3-2538',[25.4234,42.734]],
+    ['osm-6_3-2539',[25.42344,42.71796]],
+    ['osm-6_3-2551',[25.42494,42.73177]],
+    ['osm-6_3-2553',[25.42556,42.72937]],
+    ['osm-6_3-2555',[25.42644,42.71914]],
+    ['osm-6_3-2556',[25.42655,42.72695]],
+    ['osm-6_3-2562',[25.42793,42.72386]],
+    ['osm-6_3-2569',[25.42874,42.7437]],
+    ['osm-6_3-2573',[25.42965,42.72058]],
+    ['osm-6_3-2587',[25.43302,42.71629]],
+    ['osm-6_3-2595',[25.43452,42.75655]],
+    ['osm-6_3-2596',[25.43491,42.75274]],
+    ['osm-6_3-2597',[25.43496,42.76049]],
+    ['osm-6_3-2599',[25.43507,42.74888]],
+    ['osm-6_3-2602',[25.43557,42.71413]],
+    ['osm-6_3-2609',[25.43649,42.74501]],
+    ['osm-6_3-2614',[25.43803,42.74722]],
+    ['osm-6_3-2622',[25.44013,42.74369]],
+    ['osm-6_3-2625',[25.44066,42.76142]],
+    ['osm-6_3-2626',[25.44068,42.74104]],
+    ['osm-6_3-2627',[25.44158,42.71213]],
+    ['osm-6_3-2633',[25.44309,42.7385]],
+    ['osm-6_3-2635',[25.44352,42.74413]],
+    ['osm-6_3-2636',[25.4443,42.7356]],
+    ['osm-6_3-2649',[25.44915,42.74391]]
+  ]);
+  function isVetrokom(f){
+    const c=f.geometry?.coordinates,known=VETROKOM_MEMBERS.get(String(f.id));
+    return f.properties?.project_id==null&&known&&c&&c[0]===known[0]&&c[1]===known[1];
+  }
   const NORDTANK=new Set(['osm-10_3-1359','osm-10_3-1362']);
   function project(lon,lat){
     const a=lat*Math.PI/180;
@@ -18,6 +64,7 @@
   function tip(feature){
     const p=feature.properties||{};
     if(p.project_id!=null)return {height:PROJECT_MODEL.tip,hub:PROJECT_MODEL.hub,rotor:PROJECT_MODEL.rotor,quality:'project-scenario'};
+    if(isVetrokom(feature))return {height:VETROKOM_MODEL.tip,hub:VETROKOM_MODEL.hub,rotor:VETROKOM_MODEL.rotor,quality:'historical-park-model'};
     const known=DIMENSIONS[NORDTANK.has(String(feature.id))?'nordtank130':p.model_profile||p.farm_code];
     if(known)return {height:known[0]+known[1]/2,hub:known[0],rotor:known[1],quality:'park-model'};
     const h=Number(p.height_m);
@@ -29,10 +76,11 @@
       const p=f.properties||{},c=f.geometry?.coordinates;
       if(f.geometry?.type!=='Point'||!c||!Number.isFinite(c[0])||!Number.isFinite(c[1])||Math.abs(c[1])>85||Math.abs(c[0])>180)return;
       if(kind==='existing'&&['demolished','pad_components'].includes(p.audit_status))return;
-      const id=kind==='existing'?(p.farm_code||p.farm_name):p.project_id;
+      const vetrokom=kind==='existing'&&isVetrokom(f);
+      const id=kind==='existing'?(vetrokom?'vetrokom':p.farm_code||p.farm_name):p.project_id;
       if(!id)return;
       const key=kind+':'+id;
-      if(!groups.has(key))groups.set(key,{id:key,kind,name:kind==='existing'?(p.farm_name||String(id)):(names.get(String(id))||String(id)),turbines:[],seen:new Set()});
+      if(!groups.has(key))groups.set(key,{id:key,kind,name:kind==='existing'?(vetrokom?'Ветроком (с Контакт Консулт)':p.farm_name||String(id)):(names.get(String(id))||String(id)),...(vetrokom?{referenceModel:VETROKOM_MODEL}:{}),turbines:[],seen:new Set()});
       const g=groups.get(key),coordinate=c[0]+','+c[1];
       if(g.seen.has(coordinate))return;
       g.seen.add(coordinate);g.turbines.push({lon:c[0],lat:c[1],...tip(f)});
@@ -152,5 +200,5 @@
     }
     return {rgba,stats:{cells,visibleCells,unknownCells,knownZero,maxVisible},bins:b};
   }
-  return {R,WORLD,PROJECT_MODEL,project,unproject,tip,parks,terrainHeight,createGrid,rayCount,curvature,analyze,bins,colorize,UNKNOWN};
+  return {R,WORLD,PROJECT_MODEL,VETROKOM_MODEL,project,unproject,tip,parks,terrainHeight,createGrid,rayCount,curvature,analyze,bins,colorize,UNKNOWN};
 });

@@ -31,6 +31,7 @@ jobs:
             /tests/wind-3d-scale.cjs
             /tests/viewshed*
             /data/wind-projects.geojson
+            /data/wind-osm-audit.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
