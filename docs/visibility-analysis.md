@@ -15,3 +15,5 @@ The rendered result is an approximate zone of theoretical visibility (ZTV). It p
 ## Tests
 
 `node tests/viewshed.cjs` uses deterministic synthetic DEMs to verify flat terrain, occluding ridge, missing data, cumulative turbine and farm counts, radius, curvature, input grouping, heights, and raster colors. `node tests/viewshed-browser.cjs` uses a local fixture web page, intercepted synthetic DEM tiles and a real Worker; it requires Playwright Core and Chromium/Chrome. It checks mobile panel behavior, explicit dimension validation, raster creation, modes, protected layer ordering, style reload, localization, CSV and clearing.
+
+`node tests/viewshed-live.cjs` exercises the network integration through the real MapLibre GL 4.7.1 renderer and AWS Terrarium endpoint. It uses two positions from the actual Lozenec proposal catalogue with clearly hypothetical HH=100 m and RD=100 m test inputs; checks loaded raster, known DEM coverage, cumulative counts, export, and style recreation. This is a software integration check, not validation of project dimensions, actual optical visibility, or field conditions. It requires internet access to the DEM endpoint.
