@@ -116,10 +116,10 @@
     if(group!==null)finishPark();
     return {visible,covered,unknown,parkVisible,parkCovered,parkUnknown,rays,step};
   }
-  // ColorBrewer Spectral (QGIS), low red/orange through yellow/green to high blue.
+  // Reversed ColorBrewer Spectral (QGIS), low blue/green through yellow to high red.
   // Cynthia Brewer, Mark Harrower and The Pennsylvania State University: https://colorbrewer2.org/
   const SPECTRAL={
-    1:[[43,131,186]],
+    1:[[215,25,28]],
     2:[[215,25,28],[43,131,186]],
     3:[[215,25,28],[255,255,191],[43,131,186]],
     4:[[215,25,28],[253,174,97],[171,221,164],[43,131,186]],
@@ -130,7 +130,7 @@
     const b=[{min:0,max:0,color:[0,0,0],alpha:0}],classes=Math.min(5,n);let last=0;
     for(let q=1;q<=classes;q++){
       const end=Math.ceil(q*n/classes);
-      b.push({min:last+1,max:end,color:SPECTRAL[classes][q-1],alpha:255});last=end;
+      b.push({min:last+1,max:end,color:SPECTRAL[classes][classes-q],alpha:255});last=end;
     }
     return b;
   }
