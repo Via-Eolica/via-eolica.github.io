@@ -5,6 +5,8 @@ on:
     paths:
       - 'turbine-shadows.js'
       - 'wind-projects.js'
+      - 'viewshed-core.js'
+      - 'tests/wind-3d-scale.cjs'
       - 'canopy-landscape-layer.js'
       - 'tests/turbine-shadows*'
       - '.github/workflows/test-turbine-shadows.yml'
@@ -21,6 +23,7 @@ jobs:
           sparse-checkout: |
             turbine-shadows.js
             wind-projects.js
+            viewshed-core.js
             canopy-landscape-layer.js
             solar-scene.js
             tests/turbine-shadows.cjs

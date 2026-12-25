@@ -1,6 +1,6 @@
 /* Via Eolica – load elevation tiles and calculate park visibility off the UI thread. GPL-3.0-or-later. */
 'use strict';
-importScripts('viewshed-core.js?v=1');
+importScripts('viewshed-core.js?v=2');
 const C=VeViewshedCore;
 function plan(grid,maxZoom){
   for(let z=Math.min(13,maxZoom);z>=10;z--){

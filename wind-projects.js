@@ -14,7 +14,8 @@ const RADIANS_PER_RPM_MILLISECOND=2*Math.PI/60000;
 const ROTOR_TILT_DEGREES=5;
 const ROTOR_FRONT_CLEARANCE=1.15;  
  
-const PROJECT_RD=185;
+const PROJECT_MODEL=globalThis.VeViewshedCore.PROJECT_MODEL;
+const PROJECT_RD=PROJECT_MODEL.rotor;
 const EXISTING_RD=90;
  
 const DEFAULT_EXISTING_TIP_HEIGHT=125;
@@ -454,7 +455,7 @@ function turbineModelScale(feature,tipHeight){
 }
 function turbineModelDimensions(feature,tipHeight,shape,offsetZ){
  const fallback=turbineModelScale(feature,tipHeight);
- const known=FARM_DIMENSIONS[turbineProfile(feature)];
+ const known=feature.properties.project_id!=null?[PROJECT_MODEL.hub,PROJECT_MODEL.rotor]:FARM_DIMENSIONS[turbineProfile(feature)];
  if(!known)return {rotor:fallback,vertical:fallback};
  const [hubHeight,diameter]=known,rotor=diameter/(2*shape.radius);
  return {rotor,vertical:(hubHeight-rotor*offsetZ)/shape.hub.z};
@@ -976,6 +977,9 @@ function init(){
      if(p.settlement)detail(box,p.settlement);
      if(p.parcel_id)detail(box,"ПИ "+p.parcel_id);
      detail(box,project.procedure);
+     detail(box,"3D и анализ – условен модел: "+PROJECT_MODEL.name+" · HH "+PROJECT_MODEL.hub+" м · RD "+PROJECT_MODEL.rotor+" м · номинален връх "+PROJECT_MODEL.tip+" м.");
+     detail(box,"Не е потвърден модел по преписката.");
+     reference(box,"Технически данни на производителя",PROJECT_MODEL.source);
       
       
      if(project.decision)reference(box,"Решение на компетентния орган",project.decision);

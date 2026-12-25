@@ -89,7 +89,8 @@ function init(){
       const check=element('input',{type:'checkbox',checked:q.override,disabled:!!worker});
       const checkLabel=element('label',{},[check,document.createTextNode(tr(' Ръчен сценарий за всички ВГ',' Manual scenario for all turbines'))]);
       check.onchange=()=>{q.override=check.checked;forget();updatePark();};
-      const meta=element('small',{textContent:tr(`${missing} без височина за този режим · ${estimates} типични/паркови параметри`,`${missing} missing height for this mode · ${estimates} typical/farm-model heights`)});
+      const model=C.PROJECT_MODEL;
+      const meta=element('small',{textContent:p.kind==='project'?tr(`Сценарий: ${model.name} · HH ${model.hub} м · RD ${model.rotor} м · връх ${model.tip} м (не е потвърдено по преписка)`,`Scenario: ${model.name} · HH ${model.hub} m · RD ${model.rotor} m · tip ${model.tip} m (not verified permit data)`):tr(`${missing} без височина за този режим · ${estimates} типични/паркови параметри`,`${missing} missing height for this mode · ${estimates} typical/farm-model heights`)});
       const card=element('div',{className:'ve-vs-park'},[header,meta,checkLabel]);
       if(missing||q.override){
         const hh=element('input',{type:'number',min:'1',max:'300',step:'0.1',value:q.hh,disabled:!!worker});
@@ -122,7 +123,7 @@ function init(){
   function forget(){removeLayer();result=null;imageUrl=null;resultBox.hidden=true;inspect.textContent='';}
   clear.onclick=()=>{stop();forget();status.textContent='';};
   cancel.onclick=()=>stop(tr('Анализът е прекъснат.','Analysis cancelled.'));
-  park.onchange=()=>{if(!park.value)return;selection.set(park.value,{id:park.value,hh:'',rd:'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
+  park.onchange=()=>{if(!park.value)return;selection.set(park.value,{id:park.value,hh:park.value.startsWith('project:')?String(C.PROJECT_MODEL.hub):'',rd:park.value.startsWith('project:')?String(C.PROJECT_MODEL.rotor):'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
   target.onchange=()=>{forget();updatePark();status.textContent='';};
   for(const field of [radius,cell,eye])field.onchange=()=>{forget();status.textContent='';};
   const errors={WORK_LIMIT:['Изчислението е твърде голямо. Увеличете клетката или намалете радиуса.','Calculation too large. Increase cell size or reduce radius.'],DEM_EXTENT_LIMIT:['Територията е твърде голяма. Намалете радиуса.','Area too large. Reduce radius.'],DEM_UNAVAILABLE:['DEM плочките не се заредиха. Опитайте отново.','DEM tiles could not be loaded. Try again.'],UNSUPPORTED_BROWSER:['Браузърът не поддържа необходимия фонов графичен режим.','This browser does not support background image decoding.'],INVALID_DEM:['DEM източникът не е съвместим.','Incompatible elevation source.']};
@@ -144,9 +145,9 @@ function init(){
     const template=dem?.tiles?.[0];
     if(dem?.encoding!=='terrarium'||dem.tileSize!==256||!template){status.textContent=tr(...errors.INVALID_DEM);return;}
     forget();
-    try{worker=new Worker('viewshed-worker.js?v=1');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
+    try{worker=new Worker('viewshed-worker.js?v=2');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
     const thisWorker=worker;
-    const metadata={park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
+    const metadata={projectScenario:chosen.some(({park:p,scenario:q})=>p.kind==='project'&&!q.override),park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
     for(const e of [park,radius,cell,eye,target])e.disabled=true;
     updatePark();run.disabled=true;cancel.hidden=progress.hidden=false;progress.value=0;
     status.textContent=tr('Подготовка на DEM…','Preparing DEM…');
@@ -194,6 +195,7 @@ function init(){
     resultBox.hidden=false;
     const total=k.cells*g.cell*g.cell/1e6,visible=k.visibleCells*g.cell*g.cell/1e6;
     stats.textContent=tr(`${s.parkCount} парка · ${s.n} ВГ · ~${fmt(visible)} / ${fmt(total)} км² с видимост при пълни данни · ${fmt(k.unknownCells/k.cells*100)}% несигурни клетки. Клетка ${fmt(g.cell)} м; DEM z${result.zoom}, стъпка ${fmt(result.step)} м.`,`${s.parkCount} farms · ${s.n} turbines · ~${fmt(visible)} / ${fmt(total)} km² visible with complete data · ${fmt(k.unknownCells/k.cells*100)}% uncertain cells. Cell ${fmt(g.cell)} m; DEM z${result.zoom}, step ${fmt(result.step)} m.`);
+    if(s.projectScenario)stats.append(element('small',{textContent:tr(' · Проектен сценарий: ',' · Project scenario: ')+`${C.PROJECT_MODEL.name} · HH ${C.PROJECT_MODEL.hub} m · RD ${C.PROJECT_MODEL.rotor} m`}));
     if(s.assumptions.length)stats.append(element('small',{textContent:tr(' · Ръчни параметри: ',' · Manual dimensions: ')+s.assumptions.map(a=>`${a.park}: HH ${a.hh} m${a.rd===null?'':`, RD ${a.rd} m`}`).join('; ')}));
     legend.replaceChildren();const units=mode.value==='parks'?tr(' парка',' farms'):tr(' ВГ',' turbines');
     for(const b of [...result.displayBins,{color:C.UNKNOWN,min:null}]){

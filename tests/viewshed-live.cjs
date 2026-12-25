@@ -1,5 +1,5 @@
 /* Network integration: real project catalogue coordinates, real terrain tiles and MapLibre 4.7.1.
-   Heights are TEST scenario inputs, not verified project specifications. */
+   User-selected Vestas scenario parameters, not verified project specifications. */
 'use strict';
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
@@ -33,7 +33,7 @@ var map=new maplibregl.Map({container:'map',style:baseStyle(),center:${JSON.stri
    await page.locator('#veViewshedMenuButton').click();
    await page.locator('#veViewshedPark option[value="project:lozenec"]').waitFor({state:'attached'});
    await page.locator('#veViewshedPark').selectOption('project:lozenec');
-   await page.getByLabel('HH – hub (m)',{exact:true}).fill('100');await page.getByLabel('RD – rotor (m)',{exact:true}).fill('100');
+   assert.match(await page.locator('#veViewshedPanel').innerText(),/Vestas V172-7\.2 MW · HH 166 m · RD 172 m · tip 252 m/);
    await page.getByLabel('Radius (km)',{exact:true}).selectOption('5');
    await page.locator('#veViewshedRun').click();
    try{await page.getByText('Analysis complete.',{exact:true}).waitFor({timeout:180000});}catch(e){console.error('Analysis status:',await page.locator('#veViewshedStatus').innerText());throw e;}
@@ -48,7 +48,7 @@ var map=new maplibregl.Map({container:'map',style:baseStyle(),center:${JSON.stri
    assert.ok(rows.every(r=>r[3]===0&&r[6]===0),'all DEM paths should be known in test extent');
    assert.ok(rows.some(r=>r[2]===2),'real terrain scenario has overlapping theoretical visibility');
    assert.ok(rows.every(r=>r[5]===Number(r[2]>0)&&r[7]===1),'one selected park');
-   console.log('REAL DEM TEST: project',fixture.projects[0].name,'positions',features.map(f=>f.geometry.coordinates),'; scenario HH=100 m, RD=100 m (hypothetical); sampled cells',rows.length,'with visibility',rows.filter(r=>r[2]>0).length,'screened',rows.filter(r=>r[2]===0).length,'two turbines visible',rows.filter(r=>r[2]===2).length);
+   console.log('REAL DEM TEST: project',fixture.projects[0].name,'positions',features.map(f=>f.geometry.coordinates),'; scenario Vestas V172-7.2 MW HH=166 m, RD=172 m (not permit data); sampled cells',rows.length,'with visibility',rows.filter(r=>r[2]>0).length,'screened',rows.filter(r=>r[2]===0).length,'two turbines visible',rows.filter(r=>r[2]===2).length);
    await page.evaluate(()=>{map.setStyle(baseStyle(),{diff:false});});
    await page.waitForFunction(()=>map.loaded()&&map.getLayer('ve-viewshed-raster')&&map.isSourceLoaded('ve-viewshed-source'));
    await page.getByRole('button',{name:'Clear',exact:true}).click();

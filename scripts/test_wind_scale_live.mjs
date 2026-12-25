@@ -34,7 +34,7 @@ try{
   const target=f=>({coords:f.geometry.coordinates,height:f.properties.height_m,dimensions:values[f.properties.farm_code]||null,rpm:14});
   const v90=existing.find(f=>f.id==="osm-12_4-1201")||existing.find(f=>f.properties.farm_code==="stnikola");
   if(!v90)throw Error("V90 reference not found");
-  return [target(pick),target(second),target(v90),{coords:projects[0].geometry.coordinates,height:null,dimensions:null,rpm:8}];
+  return [target(pick),target(second),target(v90),{coords:projects[0].geometry.coordinates,height:null,dimensions:[166,172],rpm:8}];
  });
  for(const target of targets){
   await page.evaluate(({coords})=>{

@@ -455,8 +455,8 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["node","--check",file],check=True)
         shutil.copy2(file,dest/file)
     subprocess.run(["node","tests/viewshed.cjs"],check=True)
-    s=s.replace("</body>",'<script src="viewshed-core.js?v=1" defer></script>\n<script src="viewshed.js?v=1" defer></script>\n</body>',1)
-    s=s.replace("</body>",'<script src="wind-projects.js?v=29" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="viewshed-core.js?v=2" defer></script>\n<script src="viewshed.js?v=2" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=30" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")

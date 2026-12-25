@@ -6,6 +6,8 @@
 })(typeof self!=='undefined'?self:globalThis,function(){
   'use strict';
   const R=6371008.8,WORLD=2*Math.PI*6378137,TAU=2*Math.PI;
+  // Uniform user-selected project visualization/analysis scenario; not permit data.
+  const PROJECT_MODEL=Object.freeze({name:'Vestas V172-7.2 MW',powerMW:7.2,hub:166,rotor:172,tip:252,source:'https://www.vestas.com/en/energy-solutions/onshore-wind-turbines/enventus-platform/V172-7-2-MW'});
   const DIMENSIONS={stnikola:[105,90],kaliakra:[69,61.4],suvorovo:[80,90],kardam:[79,88],nordtank130:[27,21.5]};
   const NORDTANK=new Set(['osm-10_3-1359','osm-10_3-1362']);
   function project(lon,lat){
@@ -15,6 +17,7 @@
   function unproject(x,y){return [x/WORLD*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y/WORLD)))*180/Math.PI];}
   function tip(feature){
     const p=feature.properties||{};
+    if(p.project_id!=null)return {height:PROJECT_MODEL.tip,hub:PROJECT_MODEL.hub,rotor:PROJECT_MODEL.rotor,quality:'project-scenario'};
     const known=DIMENSIONS[NORDTANK.has(String(feature.id))?'nordtank130':p.model_profile||p.farm_code];
     if(known)return {height:known[0]+known[1]/2,hub:known[0],rotor:known[1],quality:'park-model'};
     const h=Number(p.height_m);
@@ -128,5 +131,5 @@
     }
     return {rgba,stats:{cells,visibleCells,unknownCells,knownZero,maxVisible},bins:b};
   }
-  return {R,WORLD,project,unproject,tip,parks,terrainHeight,createGrid,rayCount,curvature,analyze,bins,colorize,UNKNOWN};
+  return {R,WORLD,PROJECT_MODEL,project,unproject,tip,parks,terrainHeight,createGrid,rayCount,curvature,analyze,bins,colorize,UNKNOWN};
 });

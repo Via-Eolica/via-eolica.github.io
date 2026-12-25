@@ -29,6 +29,10 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    await page.locator('#veViewshedPark option[value="existing:kaliakra"]').waitFor({state:'attached'});
    await page.locator('#veViewshedPark').selectOption('existing:kaliakra');await page.locator('#veViewshedPark').selectOption('project:p');
    console.log('Selection UI:',await page.locator('#veViewshedPanel').innerText());
+   assert.match(await page.locator('#veViewshedPanel').innerText(),/Vestas V172-7.2 MW/);
+   const projectCard=page.locator('.ve-vs-park').filter({hasText:'Test project'});
+   await projectCard.getByRole('checkbox').check();
+   await page.getByLabel('HH – главина (м)',{exact:true}).fill('');
    await page.locator('#veViewshedRun').click();
    console.log('Validation status:',await page.locator('#veViewshedStatus').innerText());
    assert.match(await page.locator('#veViewshedStatus').innerText(),/HH\/RD.*Test project/);
