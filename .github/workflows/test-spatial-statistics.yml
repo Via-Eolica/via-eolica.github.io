@@ -1,0 +1,57 @@
+name: Test cross-layer spatial statistics
+on:
+  push:
+    paths:
+      - 'polygon-statistics.js'
+      - 'spatial-statistics-*.js'
+      - 'physical-blocks-statistics.js'
+      - 'jica-water-layers.js'
+      - 'viewshed.js'
+      - 'tests/spatial-statistics*'
+      - '.github/workflows/test-spatial-statistics.yml'
+  pull_request:
+    paths:
+      - 'polygon-statistics.js'
+      - 'spatial-statistics-*.js'
+      - 'physical-blocks-statistics.js'
+      - 'jica-water-layers.js'
+      - 'viewshed.js'
+      - 'tests/spatial-statistics*'
+      - '.github/workflows/test-spatial-statistics.yml'
+jobs:
+  spatial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /polygon-statistics.js
+            /spatial-statistics-*.js
+            /physical-blocks-statistics.js
+            /jica-water-layers.js
+            /viewshed.js
+            /viewshed-chm.js
+            /tests/spatial-statistics*
+            /vendor/flh-vector-tile.mjs
+            /data/flh-pgn.pmtiles
+            /BGR_wind-speed_150m.tif
+            /BGR_power-density_150m.tif
+          sparse-checkout-cone-mode: false
+      - name: Fetch pinned runtime libraries and test exact intersections
+        run: |
+          mkdir -p "$RUNNER_TEMP/stats-vendor"
+          curl -fsSL --retry 3 'https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js' -o "$RUNNER_TEMP/stats-vendor/turf.min.js"
+          curl -fsSL --retry 3 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js' -o "$RUNNER_TEMP/stats-vendor/xlsx.full.min.js"
+          curl -fsSL --retry 3 'https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js' -o "$RUNNER_TEMP/stats-vendor/pmtiles.js"
+          curl -fsSL --retry 3 'https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js' -o "$RUNNER_TEMP/stats-vendor/geotiff-2.1.3.js"
+          node --check polygon-statistics.js
+          node --check spatial-statistics-core.js
+          node --check spatial-statistics-sources.js
+          node --check physical-blocks-statistics.js
+          node --check jica-water-layers.js
+          node --check viewshed.js
+          TURF_PATH="$RUNNER_TEMP/stats-vendor/turf.min.js" node tests/spatial-statistics.cjs
+      - name: Verify mobile interface, exports and real numeric source reads
+        run: |
+          npm install --prefix "$RUNNER_TEMP/stats-deps" --no-save --no-audit --no-fund playwright-core@1.62.1
+          STATS_REAL=1 STATS_VENDOR="$RUNNER_TEMP/stats-vendor" NODE_PATH="$RUNNER_TEMP/stats-deps/node_modules" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/spatial-statistics-browser.cjs

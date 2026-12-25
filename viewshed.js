@@ -229,6 +229,28 @@ function init(){
     }
     const url=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));const a=element('a',{href:url,download:`Via-Eolica-visibility-${s.target}-${s.radius}km${s.includeCanopy?'-chm':''}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   };
+  // Expose actual calculation cells for zonal/cross-layer statistics, not the display PNG.
+  window.veViewshedStatsSource=()=>{
+    if(!result)return null;
+    const d=result,g=d.extent;
+    return {id:"viewshed-result",name:tr("Анализ на видимостта - резултат","Visibility analysis - result"),selected:false,
+      method:"Viewshed - "+g.cell+" m "+tr("изчислителни клетки","calculation cells"),
+      attribute:"visibility",attributes:["visibility","visible_turbines","visible_farms"],approximate:true,
+      group:p=>String(p.visibility),grid:true,fetchData:async({bbox}={})=>{
+        const out=[];
+        const a=bbox?C.project(bbox[0],bbox[3]):[g.minX,g.minY],b=bbox?C.project(bbox[2],bbox[1]):[g.maxX,g.maxY];
+        const x0=Math.max(0,Math.floor((a[0]-g.minX)/g.pixel)),x1=Math.min(g.width-1,Math.floor((b[0]-g.minX)/g.pixel));
+        const y0=Math.max(0,Math.floor((a[1]-g.minY)/g.pixel)),y1=Math.min(g.height-1,Math.floor((b[1]-g.minY)/g.pixel));
+        if((x1-x0+1)*(y1-y0+1)>120000)throw Error(tr("Над 120 000 клетки. Намали текущия изглед.","Over 120,000 cells. Reduce the current view."));
+        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+          const i=y*g.width+x;if(!d.covered[i])continue;
+          const sw=C.unproject(g.minX+x*g.pixel,g.minY+(y+1)*g.pixel),ne=C.unproject(g.minX+(x+1)*g.pixel,g.minY+y*g.pixel);
+          const uncertain=!!d.unknown[i];
+          out.push({type:"Feature",id:i,properties:{visibility:uncertain?tr("Несигурно","Uncertain"):String(d.visible[i]),visible_turbines:uncertain?null:d.visible[i],visible_farms:d.parkUnknown[i]?null:d.parkVisible[i]},geometry:{type:"Polygon",coordinates:[[[sw[0],sw[1]],[ne[0],sw[1]],[ne[0],ne[1]],[sw[0],ne[1]],[sw[0],sw[1]]]]}});
+        }return {type:"FeatureCollection",features:out};
+      }
+    };
+  };
   function inspectAt(event){
     if(!result||panel.hidden||!event.lngLat)return;
     const g=result.extent,[x,y]=C.project(event.lngLat.lng,event.lngLat.lat),ix=Math.floor((x-g.minX)/g.pixel),iy=Math.floor((y-g.minY)/g.pixel);
@@ -243,3 +265,4 @@ function init(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
+

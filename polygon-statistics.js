@@ -14,33 +14,42 @@ function init(){
  const trigger=document.createElement("button");trigger.id="vePolygonStatsButton";
  trigger.type="button";trigger.className="pill";
  trigger.textContent="▦ Статистика";
- trigger.title="Пресичания по зона от Натура 2000 или начертан полигон · CSV / Excel";
+ trigger.title="Пресичания на слоеве или начертан полигон · CSV / Excel";
  trigger.setAttribute("aria-haspopup","dialog");
  stack.append(trigger);
  const overlay=document.createElement("div");overlay.id="veStatsOverlay";overlay.hidden=true;
  overlay.innerHTML='<section id="veStatsDialog" role="dialog" aria-modal="true" aria-labelledby="veStatsHeading">'+
   '<header><strong id="veStatsHeading">Статистика на пресичанията</strong><button id="veStatsClose" type="button" aria-label="Затвори">✕</button></header>'+
-  '<div class="ve-stats-boundary"><label for="veStatsBoundary">Граница за анализа</label>'+
+  '<div class="ve-stats-boundary"><label for="veStatsBoundary">Основа за анализа</label>'+
   '<select id="veStatsBoundary"><option value="natura">Зона от Натура 2000</option>'+
-  '<option value="drawn">Начертан полигон</option></select>'+
+  '<option value="drawn">Начертан полигон</option><option value="layer">Слой със слой</option></select>'+
   '<div id="veStatsZoneControls" hidden>'+
   '<input id="veStatsZoneSearch" type="search" aria-label="Търси зона от Натура 2000" placeholder="Търси по име или код" disabled>'+
   '<select id="veStatsNaturaZone" aria-label="Избери зона от Натура 2000" disabled>'+
-  '<option value="">Избери зона</option></select></div></div>'+
+  '<option value="">Избери зона</option></select></div>'+
+  '<div id="veStatsLayerControls" hidden class="ve-stats-layer-controls">'+
+  '<label for="veStatsReference">Референтен слой (A)</label><select id="veStatsReference"></select>'+
+  '<label for="veStatsReferenceAttribute">Групиране на слой A</label><select id="veStatsReferenceAttribute"></select>'+
+  '<label for="veStatsScope">Обхват</label><select id="veStatsScope"><option value="full">Целият обхват на слой A</option><option value="view">Текущ изглед на картата</option></select>'+
+  '<small>Големите масиви и числовите растери изискват ограничен обхват. За текущ изглед геометриите се изрязват до границите му.</small></div></div>'+
+  '<div class="ve-stats-boundary"><strong id="veStatsTargetsHeading">Слоеве за пресичане (B)</strong><input id="veStatsLayerSearch" type="search" placeholder="Търси слой" aria-label="Търси слой"><button id="veStatsClearTargets" type="button">Изчисти избора</button></div>'+
   '<div id="veStatsSources"></div>'+
   '<div class="ve-stats-actions"><button id="veStatsGenerate" type="button">Генерирай статистика</button>'+
   '<button id="veStatsCSV" type="button" disabled>Експорт CSV</button>'+
   '<button id="veStatsXLSX" type="button" disabled>Експорт Excel</button></div>'+
   '<div id="veStatsStatus" role="status" aria-live="polite"></div>'+
   '<div id="veStatsResults"></div>'+
-  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се използват пълни оригинални геометрии, автоматично зареждани по територии от GitHub, без локален файл. За WMS растери пълен пространствен анализ не се извършва.</p></section>';
+  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се използват пълни оригинални геометрии, автоматично зареждани по територии от GitHub, без локален файл. При слой със слой площите и дължините са суми по двойки, а не уникално обединение. Числовите растери се представят като клетки; WMS изображения без стойности или геометрии не се изчисляват.</p></section>';
+ const css=document.createElement("style");css.textContent="#veStatsLayerControls:not([hidden]){display:grid;gap:6px}#veStatsLayerControls[hidden]{display:none!important}#veStatsClearTargets{justify-self:start;border:1px solid var(--border,#888);border-radius:6px;padding:4px 8px;background:var(--glass-bg,#fff);color:inherit;cursor:pointer}#veStatsSources .ve-stats-source-row[hidden],#veStatsSources small[hidden]{display:none!important}";document.head.append(css);
  document.body.append(overlay);
  const $=id=>document.getElementById(id);
  const status=$("veStatsStatus"),sources=$("veStatsSources"),results=$("veStatsResults");
  const boundary=$("veStatsBoundary"),zoneSearch=$("veStatsZoneSearch"),zoneSelect=$("veStatsNaturaZone");
- const generate=$("veStatsGenerate");
+ const generate=$("veStatsGenerate"),reference=$("veStatsReference"),refAttr=$("veStatsReferenceAttribute"),scopeChoice=$("veStatsScope");
+ const core=()=>window.VeSpatialStatistics;
  let candidates=[],report=null,busy=false,naturaData=null,zones=null;
- const byNatura=()=>boundary.value==="natura";
+ const byNatura=()=>boundary.value==="natura",byLayer=()=>boundary.value==="layer";
+ const selectedReference=()=>candidates.find(c=>c.id===reference.value&&c.available&&c.fetchData);
  const selectedZone=()=>zones?.get(zoneSelect.value);
  const mapRef=()=>{try{return typeof map!=="undefined"&&map&&map.getLayer?map:window.map;}catch(_){return window.map;}};
  const active=(m,id)=>!!m?.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none";
@@ -96,23 +105,37 @@ function init(){
    $("veStatsCSV").disabled=$("veStatsXLSX").disabled=true;
  }
  function updateGenerate(){
-   generate.disabled=busy||!(byNatura()?selectedZone():coords());
+   generate.disabled=busy||!(byLayer()?selectedReference():byNatura()?selectedZone():coords());
  }
  function zoneChanged(){
    clearReport();
    updateGenerate();
    status.textContent=selectedZone()?"Избери слоевете за пресичане.":"Избери зона от Натура 2000.";
  }
+ function updateTargetRows(){
+   for(const c of candidates){const checkbox=sources.querySelector('input[value="'+c.id+'"]');if(!checkbox)continue;
+     const excluded=(byNatura()&&c.id==="natura")||(byLayer()&&c.id===reference.value);
+     const query=$("veStatsLayerSearch").value.trim().toLocaleLowerCase("bg");
+     const hide=excluded||!!query&&!(c.name+" "+(window.veI18n?.translate(c.name)||"")).toLocaleLowerCase("bg").includes(query);
+     checkbox.disabled=!c.available||excluded;checkbox.closest(".ve-stats-source-row").hidden=hide;
+     const note=sources.querySelector('small[data-source="'+c.id+'"]');if(note)note.hidden=hide;
+   }
+ }
+ function updateReferenceAttribute(){
+   const src=selectedReference();
+   refAttr.replaceChildren(new Option("Категория (авто)",""));
+   for(const key of src?.attributes||[])refAttr.add(new Option(src.attributeLabels?.[key]||key,key));
+   refAttr.value=src?.attribute||"";
+   if(src?.requiresScope)scopeChoice.value="view";
+   updateTargetRows();clearReport();updateGenerate();
+ }
  async function changeBoundary(){
    clearReport();
-   const useZone=byNatura();
+   const useZone=byNatura(),layer=byLayer();
    $("veStatsZoneControls").hidden=!useZone;
-   const naturaTarget=sources.querySelector('input[value="natura"]');
-   if(naturaTarget){
-     naturaTarget.disabled=useZone;
-     naturaTarget.closest(".ve-stats-source-row").hidden=useZone;
-   }
-   updateGenerate();
+   $("veStatsLayerControls").hidden=!layer;
+   updateTargetRows();updateGenerate();
+   if(layer){status.textContent="Избери референтен слой и един или повече слоеве за пресичане.";return;}
    if(!useZone){
      status.textContent=coords()?"Избери слоевете за пресичане.":
        "Избери „Площ“ на картата и очертай поне 3 точки.";
@@ -132,21 +155,21 @@ function init(){
    if(byNatura())zoneChanged();
  }
  boundary.addEventListener("change",changeBoundary);
+ reference.addEventListener("change",updateReferenceAttribute);refAttr.addEventListener("change",clearReport);scopeChoice.addEventListener("change",clearReport);
+ $("veStatsLayerSearch").addEventListener("input",updateTargetRows);
+ $("veStatsClearTargets").onclick=()=>{for(const box of sources.querySelectorAll("input[type=checkbox]"))box.checked=false;clearReport();};
  zoneSearch.addEventListener("input",()=>{renderZones();zoneChanged();});
  zoneSelect.addEventListener("change",zoneChanged);
  function discover(){
-   const m=mapRef(),out=[];
+   const out=[];
    const add=source=>out.push({available:true,...source});
    const unsupported=(name,reason)=>out.push({id:"unsupported-"+out.length,name,available:false,reason});
-   if(window.wxNatOn&&active(m,"wxnat-fill")){
-     const birds=$("veNatBirdsToggle")?.checked??true,habitats=$("veNatHabitatsToggle")?.checked??true;
-     if(birds||habitats)add({
-       id:"natura",name:"Натура 2000",fetchData:fetchNatura,
-       group:p=>({A:"Птици (SPA)",B:"Местообитания (SCI/SAC)",C:"Птици и местообитания"}[p.t]||"Други"),
-       filter:p=>(p.t==="A"&&birds)||(p.t==="B"&&habitats)||(p.t==="C"&&(birds||habitats)),
-       attribute:"t",attributes:["t","c","b","n"]
-     });
-   }
+   const birds=$("veNatBirdsToggle")?.checked??false,habitats=$("veNatHabitatsToggle")?.checked??false;
+   const nature={name:"Натура 2000",fetchData:fetchNatura,approximate:true,method:"GeoJSON · опростени граници",
+     group:p=>({A:"Птици (SPA)",B:"Местообитания (SCI/SAC)",C:"Птици и местообитания"}[p.t]||"Други"),attribute:"t",attributes:["t","c","b","n"]};
+   add({...nature,id:"natura",selected:birds||habitats});
+   add({...nature,id:"natura-birds",name:"Натура 2000 - птици (SPA)",selected:false,filter:p=>p.t==="A"||p.t==="C"});
+   add({...nature,id:"natura-habitats",name:"Натура 2000 - местообитания (SCI/SAC)",selected:false,filter:p=>p.t==="B"||p.t==="C"});
    add({
      id:"mosv",name:"Приоритетни зони за вятърна енергия",fetchData:fromJson("mosv-priority.geojson"),
      selected:Boolean($("mosvPanel")?.querySelector('input[type="checkbox"]')?.checked),
@@ -166,35 +189,32 @@ function init(){
      attribute:"FAOSMU",attributes:["FAOSMU","soilGroup","BG_LEGENDE","TEXTURE"]
    });
    for(const cfg of (window.veGeologicalStatsSources?.()||[]))add(cfg);
-   for(const cfg of (window.veJicaStatsSources?.()||[])){
-     const prefix="ve-jica-"+cfg.id;
-     if(["-fill","-line","-circle"].some(s=>active(m,prefix+s))){
-       add({
-         id:prefix,name:cfg.name,fetchData:cfg.fetchData,
-         group:p=>String(p.type||p.KIND||p.CLASS||cfg.name),
-         attributes:cfg.attributes?.length?cfg.attributes:["type","KIND","CLASS","NAME","CODE"]
-       });
-     }
+   for(const cfg of (window.veJicaStatsSources?.({includeHidden:true})||[])){
+     add({id:"ve-jica-"+cfg.id,name:cfg.name,fetchData:cfg.fetchData,selected:!!cfg.selected,
+       group:p=>String(p.type||p.KIND||p.CLASS||cfg.name),attributes:cfg.attributes?.length?cfg.attributes:["type","KIND","CLASS","NAME","CODE"]});
    }
-   const physical=window.vePhysicalStatsSource?.({includeHidden:true});
+   const physical=window.vePhysicalStatsSource?.({includeHidden:true,allClasses:true});
    if(physical)out.push(physical);
-   else if($("vePhysicalEnabled")?.checked)
-     unsupported("МЗХ · Физически блокове","Оригиналните геометрии все още не са достъпни за статистика.");
-   if($("veGridPanelToggle")?.checked)
-     unsupported("ЕП и ЕР мрежа","Данните се зареждат по текущ изглед; пълната геометрия не е достъпна за този анализ.");
-   const topo=[...document.querySelectorAll('input[data-topo]:checked')];
-   if(topo.length)unsupported("Топографски WMS","Растерните изображения не съдържат векторни геометрии за пресичане.");
+   else unsupported("МЗХ · Физически блокове","Оригиналните геометрии все още не са достъпни за статистика.");
+   for(const cfg of (window.VeStatisticsSources?.sources()||[]))add(cfg);
+   const viewshed=window.veViewshedStatsSource?.();if(viewshed)add(viewshed);
+   else unsupported("Анализ на видимостта - резултат","Първо изчисли видимостта на картата.");
+   unsupported("Кадастър - INSPIRE WMS","Няма проверен пълен векторен източник за пространствено пресичане; WMS показва изображения.");
+   unsupported("Топографски WMS и картографски подложки","Растерните изображения не съдържат векторни геометрии или числови стойности за пресичане.");
    return out;
  }
  function show(){
    if(busy)return;
    clearReport();
-   candidates=discover();sources.replaceChildren();
+   candidates=discover();sources.replaceChildren();$("veStatsLayerSearch").value="";
+   const refs=candidates.filter(c=>c.available&&c.fetchData);
+   reference.replaceChildren(...refs.map(c=>new Option(c.name,c.id)));
+   reference.value=refs.some(c=>c.id==="natura")?"natura":(refs[0]?.id||"");scopeChoice.value="full";
    candidates.forEach(c=>{
      const label=document.createElement("label");label.className="ve-stats-source";
      const checkbox=document.createElement("input");checkbox.type="checkbox";
-     checkbox.value=c.id;checkbox.checked=c.available&&c.selected!==false;checkbox.disabled=!c.available;
-     const span=document.createElement("span");span.textContent=c.name+(c.approximate?" — приблизително":c.available?"":" — няма достъпен източник");
+     checkbox.value=c.id;checkbox.checked=c.available&&c.selected!==false;checkbox.disabled=!c.available;checkbox.addEventListener("change",clearReport);
+     const span=document.createElement("span");span.textContent=c.name+(c.approximate?" - приблизително":c.available?"":" - няма достъпен източник");
      label.append(checkbox,span);
      const row=document.createElement("div");row.className="ve-stats-source-row";row.append(label);
      if(c.available&&c.attributes?.length){
@@ -207,15 +227,15 @@ function init(){
        }
        attr.value=c.attribute||"";
        c.attribute=attr.value;
-       attr.addEventListener("change",()=>{c.attribute=attr.value;});
+       attr.addEventListener("change",()=>{c.attribute=attr.value;clearReport();});
        row.append(attr);
      }
      sources.append(row);
-     if(!c.available){const note=document.createElement("small");note.textContent=c.reason;sources.append(note);}
+     if(!c.available){const note=document.createElement("small");note.textContent=c.reason;note.dataset.source=c.id;sources.append(note);}
    });
    boundary.value=coords()?"drawn":"natura";
    overlay.hidden=false;
-   changeBoundary();
+   updateReferenceAttribute();changeBoundary();
  }
  trigger.addEventListener("click",e=>{
    e.stopPropagation();
@@ -255,50 +275,6 @@ function init(){
    return Number.isFinite(minX)?[minX,minY,maxX,maxY]:null;
  };
  const overlaps=(a,b)=>a&&b&&a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
- function measureLine(g,poly,t){
-   let total=0;
-   const lines=g.type==="LineString"?[g.coordinates]:g.type==="MultiLineString"?g.coordinates:[];
-   const borders=t.polygonToLine(poly);
-   for(const coords of lines)for(let i=1;i<coords.length;i++){
-     const a=coords[i-1],b=coords[i];
-     if(a[0]===b[0]&&a[1]===b[1])continue;
-     let hits=[];
-     try{hits=t.lineIntersect(t.lineString([a,b]),borders).features.map(f=>f.geometry.coordinates);}catch(_){}
-     const fractions=[0,1];
-     for(const pt of hits){
-       const dx=b[0]-a[0],dy=b[1]-a[1];
-       const v=Math.abs(dx)>=Math.abs(dy)?(pt[0]-a[0])/(dx||1):(pt[1]-a[1])/(dy||1);
-       if(v>0&&v<1)fractions.push(v);
-     }
-     fractions.sort((x,y)=>x-y);
-     const unique=fractions.filter((v,j)=>j===0||Math.abs(v-fractions[j-1])>1e-9);
-     const interpolate=v=>[a[0]+(b[0]-a[0])*v,a[1]+(b[1]-a[1])*v];
-     for(let j=1;j<unique.length;j++){
-       const l=unique[j-1],r=unique[j],mid=interpolate((l+r)/2);
-       if(t.booleanPointInPolygon(t.point(mid),poly))
-         total+=t.distance(t.point(interpolate(l)),t.point(interpolate(r)),{units:"kilometers"})*1000;
-     }
-   }
-   return total;
- }
- function intersect(f,poly,t){
-   const geom=f.geometry;if(!geom)return null;
-   if(geom.type==="Point")return t.booleanPointInPolygon(f,poly)?{points:1,area:0,length:0}:null;
-   if(geom.type==="MultiPoint"){
-     const count=geom.coordinates.filter(c=>t.booleanPointInPolygon(t.point(c),poly)).length;
-     return count?{points:count,area:0,length:0}:null;
-   }
-   if(geom.type==="LineString"||geom.type==="MultiLineString"){
-     const length=measureLine(geom,poly,t);
-     return length>0.001?{points:0,area:0,length}:null;
-   }
-   if(geom.type==="Polygon"||geom.type==="MultiPolygon"){
-     const result=t.intersect(poly,f);
-     const area=result?t.area(result):0;
-     return area>0.001?{points:0,area,length:0}:null;
-   }
-   return null;
- }
  function identify(f,index){
    const p=f.properties||{};
    for(const k of ["c","i","ID","id","OBJECTID","FID","fid","BLOCK_ID","ident","IDENT","code"]){
@@ -349,7 +325,8 @@ function init(){
        }catch(e){warnings.push(src.name+": "+e.message);continue;}
      }else{
        let geo;
-       try{geo=await src.fetchData();}catch(e){warnings.push(src.name+": "+e.message);continue;}
+       try{geo=await src.fetchData({bbox:limits,t,progress:message=>{status.textContent=message;}});}catch(e){warnings.push(src.name+": "+e.message);continue;}
+       if(geo?.warning)warnings.push(src.name+": "+geo.warning);
        if(geo?.type!=="FeatureCollection"||!Array.isArray(geo.features)){
          warnings.push(src.name+": невалиден GeoJSON.");continue;
        }
@@ -359,8 +336,8 @@ function init(){
          if(!g||(src.filter&&!src.filter(f.properties||{})))continue;
          if(!overlaps(limits,bbox(g)))continue;
          let hit;
-         try{hit=intersect(f,polygon,t);}catch(e){failures++;continue;}
-         if(!hit)continue;
+         try{hit=core().intersect(f,polygon,t);}catch(e){failures++;continue;}
+         if(!hit||hit.touch&&src.grid)continue;
          accept(f.properties||{},hit,identify(f,i),featureName(f));
        }
      }
@@ -369,27 +346,81 @@ function init(){
      summary.push(...aggregates.values());
      if(failures)warnings.push(src.name+": "+failures+" геометрии не можаха да се обработят.");
      if(!aggregates.size)summary.push({layer:src.name,attribute,
-       category:"Няма пресичане",count:0,area_m2:0,length_m:0,points:0,method});
+       category:failures?"Няма потвърдено пресичане":"Няма пресичане",count:0,area_m2:0,length_m:0,points:0,method});
    }
    if(!completedSources)throw Error("Няма успешно обработен слой: "+warnings.join(" | "));
    return {summary,details,warnings,polygon_m2:totalArea,vertices,generated:new Date().toISOString()};
  }
- const fmt=x=>Number(x).toLocaleString("bg-BG",{maximumFractionDigits:2});
+ function category(src,p){
+   return src.attribute&&p?.[src.attribute]!=null&&String(p[src.attribute]).trim()?String(p[src.attribute]):String(src.group?.(p||{})||"Неуточнена");
+ }
+ function labelMethod(src){return src.method||(src.approximate?"Приблизително":"GeoJSON");}
+ function viewBounds(){
+   const b=mapRef()?.getBounds?.();
+   if(!b)throw Error("Няма достъпен текущ изглед на картата.");
+   const box=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
+   if(!box.every(Number.isFinite)||box[0]>=box[2]||box[1]>=box[3])throw Error("Невалиден обхват.");
+   return box;
+ }
+ async function analyzeLayers(src,selected,t,scope){
+   const C=core(),warnings=[],summary=[],details=[],areas=new Map();
+   if(!C)throw Error("Липсва библиотеката за пресичане на слоеве.");
+   if(src.requiresScope&&!scope)throw Error("За избрания референтен слой използвай текущия изглед.");
+   const get=async(c,bbox)=>{status.textContent="Зареждане: "+c.name;const geo=await c.fetchData({bbox,t,progress:msg=>status.textContent=msg});
+     if(geo.warning)warnings.push(c.name+": "+geo.warning);
+     const p=await C.prepare(geo,{filter:c.filter,scope,filterBounds:bbox,t});
+     if(p.invalid)warnings.push(c.name+": "+p.invalid+" невалидни или необработени геометрии.");
+     return p.items;
+   };
+   const A=await get(src,scope);
+   for(const a of A){const k=category(src,a.f.properties);a.area=C.area(a.f,t);a.category=k;areas.set(k,(areas.get(k)||0)+a.area);}
+   const extent=C.extent(A);let completed=0,allCandidates=0;
+   for(const target of selected){
+     const rows=new Map(),local=[];let B=[];
+     try{
+       if(extent)B=await get(target,extent);
+       const method=labelMethod(src)+" / "+labelMethod(target);
+       const diag=await C.pairs(A,B,t,{progress:(i,n,k)=>status.textContent="Пресичане: "+target.name+" · "+i+"/"+n+" · "+k,
+         consume(a,b,h){
+           if(h.touch&&(src.grid||target.grid))return;
+           const ka=a.category,kb=category(target,b.f.properties),key=JSON.stringify([ka,kb]),aa=areas.get(ka)||0;
+           if(!rows.has(key))rows.set(key,{reference:src.name,reference_attribute:src.attribute||"Категория",reference_category:ka,
+             layer:target.name,attribute:target.attribute||"Категория",category:kb,count:0,area_m2:0,length_m:0,points:0,touches:0,reference_area_m2:aa,method});
+           const row=rows.get(key);row.count++;row.area_m2+=h.area;row.length_m+=h.length;row.points+=h.points;if(h.touch)row.touches++;
+           const fa=a.area;
+           if(details.length+local.length>=200000)throw Error("Над 200 000 общо пресичания. Намали обхвата или броя на слоевете.");
+           local.push({reference:src.name,reference_attribute:row.reference_attribute,reference_category:ka,reference_id:identify(a.f,a.index),reference_name:featureName(a.f),
+             layer:target.name,attribute:row.attribute,category:kb,feature_id:identify(b.f,b.index),feature_name:featureName(b.f),
+             intersection_m2:h.area,intersection_dka:h.area/1000,intersection_ha:h.area/10000,intersection_length_m:h.length,points:h.points,touch_only:h.touch,
+             percent_of_reference_feature:fa>0?h.area/fa*100:null,method});
+         }});
+       allCandidates+=diag.candidates;if(diag.failures)warnings.push(target.name+": "+diag.failures+" двойки с необработена геометрия.");
+       if(!rows.size)rows.set("",{reference:src.name,reference_attribute:src.attribute||"Категория",reference_category:"",layer:target.name,attribute:target.attribute||"Категория",
+         category:diag.failures?"Няма потвърдено пресичане":"Няма пресичане",count:0,area_m2:0,length_m:0,points:0,touches:0,reference_area_m2:[...areas.values()].reduce((a,b)=>a+b,0),method});
+       completed++;for(const row of rows.values())summary.push(row);for(const d of local)details.push(d);
+     }catch(e){warnings.push(target.name+": "+e.message);}
+   }
+   if(!completed)throw Error("Няма успешно обработен слой: "+warnings.join(" | "));
+   return {mode:"layers",reference:src.name,referenceAttribute:src.attribute||"Категория",referenceCount:A.length,scope,summary,details,warnings,candidates:allCandidates,generated:new Date().toISOString()};
+ }
+ const fmt=x=>x==null?"-":Number(x).toLocaleString("bg-BG",{maximumFractionDigits:2});
  function present(r){
    results.replaceChildren();
    const heading=document.createElement("p");
-   heading.textContent=(r.zone?"Натура 2000 · "+r.zone.label+" · ":"Площ на полигона: ")+
-     fmt(r.polygon_m2)+" m² · "+r.summary.length+" реда обобщение · "+r.details.length+" пресечени обекта.";
+   const layerMode=r.mode==="layers";
+   heading.textContent=layerMode?r.reference+" · "+fmt(r.referenceCount)+" референтни обекта · "+r.details.length+" пресечени двойки · "+(r.scope?"Текущ изглед на картата":"Целият обхват на слой A"):
+     (r.zone?"Натура 2000 · "+r.zone.label+" · ":"Площ на полигона: ")+fmt(r.polygon_m2)+" m² · "+r.summary.length+" реда обобщение · "+r.details.length+" пресечени обекта.";
    results.append(heading);
    const table=document.createElement("table"),thead=document.createElement("thead"),tr=document.createElement("tr");
-   for(const label of ["Слой","Атрибут","Стойност","Пресичания","Площ (дка)",
+   for(const label of layerMode?["Слой A","Атрибут A","Стойност A","Слой B","Атрибут B","Стойност B","Пресечени двойки","Площ (дка)","Дял от A (%)","Дължина (м)","Точки","Само допиране","Метод"]:["Слой","Атрибут","Стойност","Пресичания","Площ (дка)",
       r.zone?"Дял от зоната (%)":"Дял (%)","Дължина (м)","Точки","Метод"]){
      const th=document.createElement("th");th.textContent=label;tr.append(th);
    }thead.append(tr);table.append(thead);
    const body=document.createElement("tbody");
    for(const row of r.summary.slice(0,200)){
      const tr=document.createElement("tr");
-     for(const value of [row.layer,row.attribute,row.category,row.count,fmt(row.area_m2/1000),fmt(row.area_m2/r.polygon_m2*100),fmt(row.length_m),row.points,row.method]){
+     for(const value of layerMode?[row.reference,row.reference_attribute,row.reference_category,row.layer,row.attribute,row.category,row.count,fmt(row.area_m2/1000),fmt(row.reference_area_m2>0?row.area_m2/row.reference_area_m2*100:null),fmt(row.length_m),row.points,row.touches,row.method]:
+       [row.layer,row.attribute,row.category,row.count,fmt(row.area_m2/1000),fmt(row.area_m2/r.polygon_m2*100),fmt(row.length_m),row.points,row.method]){
        const td=document.createElement("td");td.textContent=String(value);tr.append(td);
      }body.append(tr);
    }table.append(body);results.append(table);
@@ -398,27 +429,31 @@ function init(){
  }
  generate.onclick=async()=>{
    if(busy)return;
-   const zone=byNatura()?selectedZone():null;
-   const p=byNatura()?null:coords();
-   if(!zone&&!p){updateGenerate();return;}
+   const zone=byNatura()?selectedZone():null,layerMode=byLayer();
+   const p=boundary.value==="drawn"?coords():null;
+   const ref=layerMode?{...selectedReference(),attribute:refAttr.value}:null;
+   if(!zone&&!p&&!ref?.id){updateGenerate();return;}
    const checked=new Set([...sources.querySelectorAll('input:checked:not(:disabled)')].map(x=>x.value));
    const chosen=candidates.filter(c=>c.available&&checked.has(c.id)).map(c=>({...c}));
    if(!chosen.length){status.textContent="Избери поне един слой за анализ.";return;}
    busy=true;
-   boundary.disabled=zoneSearch.disabled=zoneSelect.disabled=true;
+   boundary.disabled=zoneSearch.disabled=zoneSelect.disabled=reference.disabled=refAttr.disabled=scopeChoice.disabled=true;
    updateGenerate();
    clearReport();
    try{
      const t=await turfLib();
-     const polygon=zone?zone.feature:t.polygon([[...p,p[0]]]);
-     report={...await analyze(chosen,polygon,t,!!zone),zone};
+     if(layerMode)report=await analyzeLayers(ref,chosen,t,scopeChoice.value==="view"?viewBounds():null);
+     else{
+       const polygon=zone?zone.feature:t.polygon([[...p,p[0]]]);
+       report={...await analyze(chosen,polygon,t,!!zone),zone};
+     }
      present(report);
      status.textContent="Готово: "+report.details.length+" пресичания. Отчетът е за състоянието при генерирането.";
      $("veStatsCSV").disabled=$("veStatsXLSX").disabled=false;
    }catch(e){status.textContent="Анализът не успя: "+e.message;console.error(e);}
    finally{
      busy=false;
-     boundary.disabled=false;
+     boundary.disabled=reference.disabled=refAttr.disabled=scopeChoice.disabled=false;
      zoneSearch.disabled=zoneSelect.disabled=!zones;
      updateGenerate();
    }
@@ -435,13 +470,19 @@ function init(){
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  }
  const uiText=v=>window.veI18n?.translate(v)??v;
- function summaryRows(r){return r.summary.map(x=>({
+ function summaryRows(r){if(r.mode==="layers")return r.summary.map(x=>({
+   reference_layer:uiText(x.reference),reference_attribute:uiText(x.reference_attribute),reference_value:x.reference_category,
+   layer:uiText(x.layer),attribute:uiText(x.attribute),attribute_value:x.category,intersected_pairs:x.count,
+   area_m2:x.area_m2,area_dka:x.area_m2/1000,area_ha:x.area_m2/10000,reference_area_m2:x.reference_area_m2,
+   percent_of_reference_area:x.reference_area_m2>0?x.area_m2/x.reference_area_m2*100:null,length_m:x.length_m,points:x.points,touch_only_pairs:x.touches,
+   method:uiText(x.method),scope_bbox:r.scope?.join(",")||"full_reference_extent",warnings:r.warnings.join(" | "),generated_utc:r.generated
+ }));return r.summary.map(x=>({
    layer:uiText(x.layer),attribute:uiText(x.attribute),attribute_value:x.category,intersections_or_fragments:x.count,
    method:uiText(x.method),
    area_m2:x.area_m2,area_dka:x.area_m2/1000,area_ha:x.area_m2/10000,
    percent_of_polygon_area:x.area_m2/r.polygon_m2*100,
    length_m:x.length_m,points_inside:x.points,
-   polygon_m2:r.polygon_m2,generated_utc:r.generated,
+   polygon_m2:r.polygon_m2,warnings:r.warnings.join(" | "),generated_utc:r.generated,
    ...(r.zone?{natura_zone_code:r.zone.code,natura_zone_name:r.zone.name}:{})
  }));}
  $("veStatsCSV").onclick=()=>{
@@ -458,7 +499,13 @@ function init(){
      const X=await excelLib(),book=X.utils.book_new();
      X.utils.book_append_sheet(book,X.utils.json_to_sheet(summaryRows(current)),uiText("Обобщение"));
      X.utils.book_append_sheet(book,X.utils.json_to_sheet(current.details.map(x=>({...x,layer:uiText(x.layer),attribute:uiText(x.attribute),method:uiText(x.method)}))),uiText("Пресичания"));
-     X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
+     if(current.mode==="layers")X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
+       ["Поле","Стойност"],["Референтен слой (A)",uiText(current.reference)],["Референтни обекти",current.referenceCount],
+       ["Обхват",current.scope?.join(",")||"Целият обхват на слой A"],["Дата UTC",current.generated],
+       ["Метод","Пресичания по двойки геометрии: площ, дължина, точки и допирания. Площите са суми на двойки, не уникална обединена площ; припокриванията могат да надвишат 100%."],
+       ["Ограничения",current.warnings.join(" | ")]
+     ].map(row=>row.map(uiText))),uiText("Методика"));
+     else X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
        ["Поле","Стойност"],["Граница за анализа",current.zone?"Натура 2000 · "+current.zone.label:"Начертан полигон"],
        [current.zone?"Площ на зоната (m²)":"Площ на полигона (m²)",current.polygon_m2],
        ["Върхове",current.vertices],["Дата UTC",current.generated],
@@ -473,4 +520,5 @@ function init(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
+
 
