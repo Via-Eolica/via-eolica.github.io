@@ -42,7 +42,7 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    await page.getByText('2 парка',{exact:true}).waitFor();
    await page.evaluate(()=>{layers=layers.filter(l=>l.id!=='ve-viewshed-raster');delete sources['ve-viewshed-source'];listeners['style.load']()});
    assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),true);
-   await page.evaluate(()=>{document.documentElement.lang='en'});await page.getByText('Visibility analysis',{exact:true}).first().waitFor();
+   await page.evaluate(()=>{document.documentElement.lang='en'});await page.locator('#veViewshedPanel').getByText('Visibility analysis',{exact:true}).waitFor();
    const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'Export CSV'}).click();const file=await downloadPromise;assert.match(file.suggestedFilename(),/Via-Eolica-visibility-tip-5km\.csv/);
    await page.getByRole('button',{name:'Clear',exact:true}).click();assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),false);
    assert.deepEqual(errors,[]);console.log('PASS: mobile panel, multi-park selection, HH/RD validation, actual worker DEM tile decoding, cumulative raster, legend modes, ordering/restoration, locale, CSV, clearing');
