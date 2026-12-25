@@ -75,7 +75,7 @@ function init(){
     run.textContent=tr('Изчисли','Calculate');cancel.textContent=tr('Спри','Cancel');clear.textContent=tr('Изчисти','Clear');
     opacityLabel.textContent=tr('Непрозрачност','Opacity');fit.textContent=tr('Покажи обхвата','Zoom to result');
     for(const [control,label] of [[park,parkLabel],[radius,rLabel],[cell,cLabel],[eye,eLabel],[target,targetLabel],[mode,modeLabel],[opacity,opacityLabel]])control.setAttribute('aria-label',label.textContent);
-    note.textContent=tr('Теоретична видимост на избраната височина на турбината при дадена височина на наблюдателя; релеф Terrarium (Mapzen/AWS), кривина на Земята, без атмосферна рефракция и сгради. Радиусът е около всяка ВГ; броят е от включените в анализа ВГ. Не е окончателна оценка по ОВОС.','Theoretical visibility to the selected turbine height at the chosen eye height; Terrarium terrain (Mapzen/AWS), Earth curvature, no atmospheric refraction or buildings. Radius applies to each turbine. Screening only, not a final EIA.');
+    note.textContent=tr('Теоретична видимост на избраната височина на турбината при дадена височина на наблюдателя; релеф Terrarium (Mapzen/AWS), кривина на Земята, без атмосферна рефракция и сгради. Радиусът е около всяка ВГ; броят е от включените в анализа ВГ.','Theoretical visibility to the selected turbine height at the chosen eye height; Terrarium terrain (Mapzen/AWS), Earth curvature, no atmospheric refraction or buildings. Radius applies to each turbine.');
     renderCatalog();updatePark();if(result)renderResult();
   }
   function renderCatalog(){

@@ -26,6 +26,8 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    const page=await context.newPage();const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Page error:',e.message);});page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log(m.type()+': '+m.text());});
    await page.goto('http://127.0.0.1:'+server.address().port);
    await page.locator('#veViewshedMenuButton').click();
+   assert.match(await page.locator('#veViewshedPanel').innerText(),/Теоретична видимост/);
+   assert.doesNotMatch(await page.locator('#veViewshedPanel').innerText(),/Не е окончателна оценка по ОВОС/);
    await page.locator('#veViewshedPark option[value="existing:kaliakra"]').waitFor({state:'attached'});
    await page.locator('#veViewshedPark').selectOption('existing:kaliakra');await page.locator('#veViewshedPark').selectOption('project:p');
    console.log('Selection UI:',await page.locator('#veViewshedPanel').innerText());
@@ -57,6 +59,8 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    await page.evaluate(()=>{layers=layers.filter(l=>l.id!=='ve-viewshed-raster');delete sources['ve-viewshed-source'];listeners['style.load']()});
    assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),true);
    await page.evaluate(()=>{document.documentElement.lang='en'});await page.locator('#veViewshedPanel').getByText('Visibility analysis',{exact:true}).waitFor();
+   assert.match(await page.locator('#veViewshedPanel').innerText(),/Theoretical visibility/);
+   assert.doesNotMatch(await page.locator('#veViewshedPanel').innerText(),/not a final EIA/);
    const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'Export CSV'}).click();const file=await downloadPromise;assert.match(file.suggestedFilename(),/Via-Eolica-visibility-tip-5km\.csv/);
    await page.getByRole('button',{name:'Clear',exact:true}).click();assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),false);
    assert.deepEqual(errors,[]);console.log('PASS: mobile panel, multi-park selection, HH/RD validation, actual worker DEM tile decoding, cumulative raster, legend modes, ordering/restoration, locale, CSV, clearing');
