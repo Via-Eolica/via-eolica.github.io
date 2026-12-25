@@ -219,15 +219,18 @@ jobs:
         run: |
           set -euo pipefail
           node --check polygon-statistics.js
+          node --check spatial-statistics-core.js
+          node --check spatial-statistics-sources.js
+          TURF_PATH=_site/vendor/turf.min.js node tests/spatial-statistics.cjs
           node --check jica-water-layers.js
           node --check physical-blocks-statistics.js
           cp physical-blocks-statistics.js _site/physical-blocks-statistics.js
-          cp polygon-statistics.js _site/polygon-statistics.js
+          cp polygon-statistics.js spatial-statistics-core.js spatial-statistics-sources.js _site/
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="physical-blocks-statistics.js?v=9" defer></script>\n<script src="polygon-statistics.js?v=12" defer></script>'
+          tag='<script src="physical-blocks-statistics.js?v=10" defer></script>\n<script src="spatial-statistics-core.js?v=1" defer></script>\n<script src="spatial-statistics-sources.js?v=1" defer></script>\n<script src="polygon-statistics.js?v=13" defer></script>'
           if tag not in s:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
@@ -239,7 +242,7 @@ jobs:
           python3 - <<'PYCODE'
           from pathlib import Path
           p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8").replace("jica-water-layers.js?v=stats2","jica-water-layers.js?v=cadastre3").replace("geological-overlay.js?v=7","geological-overlay.js?v=cadastre8")
+          s=p.read_text(encoding="utf-8").replace("jica-water-layers.js?v=stats2","jica-water-layers.js?v=allstats1").replace("geological-overlay.js?v=7","geological-overlay.js?v=cadastre8").replace("viewshed.js?v=6","viewshed.js?v=7").replace("ve-language.js?v=1","ve-language.js?v=2")
           p.write_text(s,encoding="utf-8")
           PYCODE
       - name: Apply and verify crawler opt-out; guard private build inputs
@@ -258,3 +261,4 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+

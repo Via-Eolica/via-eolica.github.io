@@ -26,12 +26,12 @@ const GROUPS = [
  ["I_Irrigation_System","Напоителни системи",288,"fill","#da993e"]]}
 ];
 const all = GROUPS.flatMap(g=>g.items);
-window.veJicaStatsSources=function(){
+window.veJicaStatsSources=function({includeHidden=false}={}){
  return all.filter(cfg=>{
    const cb=document.querySelector('input[data-jica="'+cfg[0]+'"]');
-   return cb&&cb.checked;
+   return includeHidden||cb&&cb.checked;
  }).map(cfg=>({
-   id:cfg[0],name:"JICA · "+cfg[1],type:cfg[3],
+   id:cfg[0],name:"JICA · "+cfg[1],type:cfg[3],selected:!!document.querySelector('input[data-jica="'+cfg[0]+'"]')?.checked,
    attributes:(()=>{
      const keys=new Set();
      const features=cache.get(cfg[0])?.features||[];
@@ -164,4 +164,5 @@ function init(){
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();
 })();
+
 

@@ -82,12 +82,28 @@ async function fetchFeatures(file){
     " ("+lines.length+" вместо "+file.count+" обекта).");
  return lines;
 }
-window.vePhysicalStatsSource=function({includeHidden=false}={}){
+window.vePhysicalStatsSource=function({includeHidden=false,allClasses=false}={}){
  const enabled=document.getElementById("vePhysicalEnabled");
  if(!enabled?.checked&&!includeHidden)return null;
  const inputs=[...document.querySelectorAll('#vePhysicalPanel input[data-usagebul]')];
  const selected=new Set(inputs.filter(el=>el.checked).map(el=>el.dataset.usagebul));
- const filterByUsage=inputs.length>0;
+ const filterByUsage=inputs.length>0&&!allClasses;
+ async function fetchData({bbox,t,progress}={}){
+   if(!Array.isArray(bbox)||bbox.length!==4||!bbox.every(Number.isFinite))throw Error("За физическите блокове избери ограничение до текущия изглед.");
+   const index=await manifest(),shards=index.files.filter(f=>boxesOverlap(bbox,f.bbox));
+   if(shards.reduce((sum,f)=>sum+f.count,0)>60000)throw Error("Над 60 000 кандидат-обекта. Намали текущия изглед.");
+   const features=[];
+   for(let j=0;j<shards.length;j++){
+     const shard=shards[j];progress?.("МЗХ - оригинални геометрии: "+(j+1)+"/"+shards.length);
+     const lines=await fetchFeatures(shard);
+     for(let i=0;i<lines.length;i++){
+       if(i%300===0)await new Promise(r=>setTimeout(r,0));
+       const f=JSON.parse(lines[i]);if(!f.geometry||filterByUsage&&!selected.has(String(f.properties?.USAGEBUL??"")))continue;
+       if(boxesOverlap(bbox,t.bbox(f)))features.push({...f,id:shard.name+":"+(f.id??i)});
+     }
+   }
+   return {type:"FeatureCollection",features};
+ }
  async function processPolygon(polygon,t,consume,progress,{fullZone=false}={}){
    const index=await manifest();
    const bbox=t.bbox(polygon);
@@ -135,6 +151,7 @@ window.vePhysicalStatsSource=function({includeHidden=false}={}){
    attribute:"USAGEBUL",attributes:["USAGEBUL"],
    method:"GeoJSONSeq gzip · оригинална геометрия",
    group:p=>String(p.USAGEBUL??"Неуточнено"),
-   processPolygon,approximate:false};
+   processPolygon,fetchData,requiresScope:true,approximate:false};
 };
 })();
+
