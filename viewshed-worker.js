@@ -1,6 +1,6 @@
 /* Via Eolica – load elevation tiles and calculate park visibility off the UI thread. GPL-3.0-or-later. */
 'use strict';
-importScripts('viewshed-core.js?v=2');
+importScripts('viewshed-core.js?v=3');
 const C=VeViewshedCore;
 function plan(grid,maxZoom){
   for(let z=Math.min(13,maxZoom);z>=10;z--){
@@ -56,10 +56,10 @@ async function mosaic(grid,template,maxZoom){
     const o=iy*w+ix,a=dem[o],b=dem[o+1],c=dem[o+w],d=dem[o+w+1],tx=fx-ix,ty=fy-iy;
     return (a+(b-a)*tx)*(1-ty)+(c+(d-c)*tx)*ty;
   }
-  return {sample,zoom:p.z,failed,step:p.unit/256*grid.scale};
+  return {sample,plan:p,zoom:p.z,failed,step:p.unit/256*grid.scale};
 }
 self.onmessage=async e=>{
-  const {turbines,radius,eyeHeight,cell,template,maxZoom}=e.data;
+  const {turbines,radius,eyeHeight,cell,template,maxZoom,includeCanopy}=e.data;
   try{
     if(typeof OffscreenCanvas==='undefined'||typeof createImageBitmap!=='function')throw Error('UNSUPPORTED_BROWSER');
     if(!Array.isArray(turbines)||!turbines.length||turbines.length>1000||turbines.some(t=>!Number.isFinite(t.height)||t.height<=0))throw Error('INVALID_HEIGHTS');
@@ -67,13 +67,20 @@ self.onmessage=async e=>{
     if(!/^https:\/\//.test(template)||!['{z}','{x}','{y}'].every(k=>template.includes(k)))throw Error('INVALID_DEM');
     const grid=C.createGrid(turbines,radius,cell);
     const dem=await mosaic(grid,template,maxZoom);
-    const result=C.analyze({grid,radius,eyeHeight,step:dem.step,sample:dem.sample,
+    let chm=null;
+    if(includeCanopy){
+      try{importScripts('vendor/geotiff-2.1.3.js','viewshed-chm.js?v=1');}catch(e){throw Error('CHM_UNAVAILABLE');}
+      if(!self.GeoTIFF||!self.VeViewshedCHM)throw Error('CHM_UNAVAILABLE');
+      chm=await VeViewshedCHM.load(dem.plan,GeoTIFF,(done,total,failed)=>postMessage({type:'chm',done,total,failed}));
+    }
+    const result=C.analyze({grid,radius,eyeHeight,step:dem.step,sample:dem.sample,canopySample:chm?.sample,
       progress:(done,total)=>postMessage({type:'analysis',done,total,cell:grid.cell,step:dem.step})});
     const colors=C.colorize(result,turbines.length);
     const {points,...extent}=grid;
     postMessage({type:'result',extent,rgba:colors.rgba,visible:result.visible,covered:result.covered,unknown:result.unknown,
       parkVisible:result.parkVisible,parkCovered:result.parkCovered,parkUnknown:result.parkUnknown,
-      stats:colors.stats,bins:colors.bins,zoom:dem.zoom,step:dem.step,rays:result.rays,failed:dem.failed},
+      stats:colors.stats,bins:colors.bins,zoom:dem.zoom,step:dem.step,rays:result.rays,failed:dem.failed,
+      chm:chm?{failed:chm.failed,total:chm.total,positive:chm.positive,zero:chm.zero,missing:chm.missing}:null},
       [colors.rgba.buffer,result.visible.buffer,result.covered.buffer,result.unknown.buffer,result.parkVisible.buffer,result.parkCovered.buffer,result.parkUnknown.buffer]);
   }catch(error){postMessage({type:'error',message:error.message});}
 };

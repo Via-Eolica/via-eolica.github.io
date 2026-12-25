@@ -17,7 +17,9 @@ function init(){
     #veViewshedPanel .ve-vs-head{justify-content:space-between;font-size:16px}
     #veViewshedPanel .ve-vs-field{display:flex;flex-direction:column;gap:4px;min-width:0}
     #veViewshedPanel .ve-vs-grid>.ve-vs-field{flex:1;min-width:90px}
-    #veViewshedPanel input:not([type=range]),#veViewshedPanel select{width:100%;box-sizing:border-box;min-height:34px;border:1px solid var(--border,#bfc9cf);border-radius:8px;background:transparent;color:inherit;padding:5px;font:inherit}
+    #veViewshedPanel input[type=number],#veViewshedPanel select{width:100%;box-sizing:border-box;min-height:34px;border:1px solid var(--border,#bfc9cf);border-radius:8px;background:transparent;color:inherit;padding:5px;font:inherit}
+    #veViewshedPanel input[type=checkbox]{width:auto;accent-color:#176b73;margin:0 6px 0 0;vertical-align:middle}
+    #veViewshedPanel .ve-vs-canopy{display:grid;gap:4px;padding:8px;border:1px solid var(--border,#bfc9cf);border-radius:8px}
     #veViewshedPanel select option,#veViewshedPanel select optgroup{background:var(--panel-bg,#fff);color:#142b36}
     #veViewshedPanel button{font:inherit;min-height:34px;cursor:pointer}
     #veViewshedPanel button:disabled{opacity:.55;cursor:default}
@@ -39,6 +41,8 @@ function init(){
   const radius=selectField([5,10,15,20,30,40],10),cell=selectField([50,100,200,400],100),eye=element('input',{type:'number',min:'0',max:'20',step:'0.1',value:'1.7'});
   const rLabel=element('span'),cLabel=element('span'),eLabel=element('span');
   const settings=element('div',{className:'ve-vs-grid'},[[rLabel,radius],[cLabel,cell],[eLabel,eye]].map(a=>element('label',{className:'ve-vs-field'},a)));
+  const canopy=element('input',{id:'veViewshedCanopy',type:'checkbox',checked:true}),canopyLabel=element('span'),canopyNote=element('small');
+  const canopyField=element('div',{className:'ve-vs-canopy'},[element('label',{},[canopy,canopyLabel]),canopyNote]);
   const target=element('select'),targetLabel=element('span');
   const targetField=element('label',{className:'ve-vs-field'},[targetLabel,target]);
   const run=element('button',{id:'veViewshedRun',type:'button'}),cancel=element('button',{type:'button',className:'pbtn',hidden:true}),clear=element('button',{type:'button',className:'pbtn'});
@@ -50,7 +54,7 @@ function init(){
   const opField=element('label',{className:'ve-vs-field'},[opacityLabel,opacity]);
   const fit=element('button',{type:'button',className:'pbtn'}),download=element('button',{type:'button',className:'pbtn'}),mode=element('select'),modeLabel=element('span');const modeField=element('label',{className:'ve-vs-field'},[modeLabel,mode]);
   const resultBox=element('div',{hidden:true},[modeField,stats,legend,opField,element('div',{className:'ve-vs-buttons'},[fit,download]),inspect]);resultBox.style.cssText='display:grid;gap:8px';
-  panel.append(head,parkField,targetField,parkList,settings,actions,progress,status,resultBox,note);document.body.append(panel);
+  panel.append(head,parkField,targetField,parkList,settings,canopyField,actions,progress,status,resultBox,note);document.body.append(panel);
   let catalog=[],catalogLoading=false,catalogFailures=[],worker=null,result=null,imageUrl=null;const selection=new Map();
   const fmt=(n,d=1)=>Number(n).toLocaleString(document.documentElement.lang||'bg',{maximumFractionDigits:d});
   const selected=()=>[...selection.values()].map(s=>({scenario:s,park:catalog.find(p=>p.id===s.id)})).filter(s=>s.park);
@@ -60,12 +64,15 @@ function init(){
     button.textContent=title.textContent=tr('Анализ на видимостта','Visibility analysis');
     parkLabel.textContent=tr('Добави ветропарк','Add wind farm');rLabel.textContent=tr('Радиус (км)','Radius (km)');
     cLabel.textContent=tr('Клетка (м)','Cell (m)');eLabel.textContent=tr('Наблюдател (м)','Eye height (m)');
+    canopyLabel.textContent=tr('Отчитай височината на растителността','Include vegetation height');
+    canopy.setAttribute('aria-label',canopyLabel.textContent);
+    canopyNote.textContent=tr('Meta/WRI CHMv2 · растителността се приема за непрозрачна. Нула = няма отчетена височина (може да е липса на данни).','Meta/WRI CHMv2 · canopy is treated as opaque. Zero = no recorded height (may include data gaps).');
     targetLabel.textContent=tr('Видимост до','Visibility to');options(target,[['tip',tr('Максимален връх на лопатка','Maximum blade tip')],['hub',tr('Главина / гондола','Hub / nacelle')]]);
     modeLabel.textContent=tr('Показване на','Display');options(mode,[['turbines',tr('Брой видими турбини','Number of visible turbines')],['parks',tr('Брой видими паркове','Number of visible wind farms')]]);download.textContent=tr('Експорт CSV','Export CSV');
     run.textContent=tr('Изчисли','Calculate');cancel.textContent=tr('Спри','Cancel');clear.textContent=tr('Изчисти','Clear');
     opacityLabel.textContent=tr('Непрозрачност','Opacity');fit.textContent=tr('Покажи обхвата','Zoom to result');
     for(const [control,label] of [[park,parkLabel],[radius,rLabel],[cell,cLabel],[eye,eLabel],[target,targetLabel],[mode,modeLabel],[opacity,opacityLabel]])control.setAttribute('aria-label',label.textContent);
-    note.textContent=tr('Теоретична видимост на избраната височина на турбината при дадена височина на наблюдателя; релеф Terrarium (Mapzen/AWS), кривина на Земята, без атмосферна рефракция, растителност и сгради. Радиусът е около всяка ВГ; броят е от включените в анализа ВГ. Не е окончателна оценка по ОВОС.','Theoretical visibility to the selected turbine height at the chosen eye height; Terrarium terrain (Mapzen/AWS), Earth curvature, no atmospheric refraction, vegetation or buildings. Radius applies to each turbine. Screening only, not a final EIA.');
+    note.textContent=tr('Теоретична видимост на избраната височина на турбината при дадена височина на наблюдателя; релеф Terrarium (Mapzen/AWS), кривина на Земята, без атмосферна рефракция и сгради. Радиусът е около всяка ВГ; броят е от включените в анализа ВГ. Не е окончателна оценка по ОВОС.','Theoretical visibility to the selected turbine height at the chosen eye height; Terrarium terrain (Mapzen/AWS), Earth curvature, no atmospheric refraction or buildings. Radius applies to each turbine. Screening only, not a final EIA.');
     renderCatalog();updatePark();if(result)renderResult();
   }
   function renderCatalog(){
@@ -118,15 +125,15 @@ function init(){
   function open(){panel.hidden=false;menu.hidden=true;document.getElementById('veToolsButton')?.setAttribute('aria-expanded','false');loadCatalog();}
   button.onclick=e=>{e.stopPropagation();open();};
   close.onclick=()=>{panel.hidden=true;};
-  function stop(message){if(worker){worker.terminate();worker=null;}progress.hidden=cancel.hidden=true;for(const e of [park,radius,cell,eye,target])e.disabled=false;updatePark();if(message)status.textContent=message;}
+  function stop(message){if(worker){worker.terminate();worker=null;}progress.hidden=cancel.hidden=true;for(const e of [park,radius,cell,eye,target,canopy])e.disabled=false;updatePark();if(message)status.textContent=message;}
   function removeLayer(){try{if(m.getLayer(LAYER))m.removeLayer(LAYER);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(e){console.warn('Visibility layer',e);}}
   function forget(){removeLayer();result=null;imageUrl=null;resultBox.hidden=true;inspect.textContent='';}
   clear.onclick=()=>{stop();forget();status.textContent='';};
   cancel.onclick=()=>stop(tr('Анализът е прекъснат.','Analysis cancelled.'));
   park.onchange=()=>{if(!park.value)return;selection.set(park.value,{id:park.value,hh:park.value.startsWith('project:')?String(C.PROJECT_MODEL.hub):'',rd:park.value.startsWith('project:')?String(C.PROJECT_MODEL.rotor):'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
   target.onchange=()=>{forget();updatePark();status.textContent='';};
-  for(const field of [radius,cell,eye])field.onchange=()=>{forget();status.textContent='';};
-  const errors={WORK_LIMIT:['Изчислението е твърде голямо. Увеличете клетката или намалете радиуса.','Calculation too large. Increase cell size or reduce radius.'],DEM_EXTENT_LIMIT:['Територията е твърде голяма. Намалете радиуса.','Area too large. Reduce radius.'],DEM_UNAVAILABLE:['DEM плочките не се заредиха. Опитайте отново.','DEM tiles could not be loaded. Try again.'],UNSUPPORTED_BROWSER:['Браузърът не поддържа необходимия фонов графичен режим.','This browser does not support background image decoding.'],INVALID_DEM:['DEM източникът не е съвместим.','Incompatible elevation source.']};
+  for(const field of [radius,cell,eye,canopy])field.onchange=()=>{forget();status.textContent='';};
+  const errors={WORK_LIMIT:['Изчислението е твърде голямо. Увеличете клетката или намалете радиуса.','Calculation too large. Increase cell size or reduce radius.'],DEM_EXTENT_LIMIT:['Територията е твърде голяма. Намалете радиуса.','Area too large. Reduce radius.'],CHM_UNAVAILABLE:['Слоят с височина на растителността не се зареди. Опитайте отново или изключете растителността за анализ само по релеф.','Vegetation heights could not be loaded. Retry or disable vegetation for terrain-only analysis.'],DEM_UNAVAILABLE:['DEM плочките не се заредиха. Опитайте отново.','DEM tiles could not be loaded. Try again.'],UNSUPPORTED_BROWSER:['Браузърът не поддържа необходимия фонов графичен режим.','This browser does not support background image decoding.'],INVALID_DEM:['DEM източникът не е съвместим.','Incompatible elevation source.']};
   run.onclick=()=>{
     const chosen=selected();if(!chosen.length||worker)return;
     const eyeHeight=Number(eye.value),turbines=[],assumptions=[];
@@ -145,29 +152,29 @@ function init(){
     const template=dem?.tiles?.[0];
     if(dem?.encoding!=='terrarium'||dem.tileSize!==256||!template){status.textContent=tr(...errors.INVALID_DEM);return;}
     forget();
-    try{worker=new Worker('viewshed-worker.js?v=2');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
+    try{worker=new Worker('viewshed-worker.js?v=3');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
     const thisWorker=worker;
-    const metadata={projectScenario:chosen.some(({park:p,scenario:q})=>p.kind==='project'&&!q.override),park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
-    for(const e of [park,radius,cell,eye,target])e.disabled=true;
+    const metadata={includeCanopy:canopy.checked,projectScenario:chosen.some(({park:p,scenario:q})=>p.kind==='project'&&!q.override),park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
+    for(const e of [park,radius,cell,eye,target,canopy])e.disabled=true;
     updatePark();run.disabled=true;cancel.hidden=progress.hidden=false;progress.value=0;
     status.textContent=tr('Подготовка на DEM…','Preparing DEM…');
     worker.onmessage=e=>{
       if(worker!==thisWorker)return;
       const d=e.data;
-      if(d.type==='dem'||d.type==='analysis'){
+      if(d.type==='dem'||d.type==='chm'||d.type==='analysis'){
         progress.max=d.total;progress.value=d.done;
-        status.textContent=d.type==='dem'?tr(`DEM плочки: ${d.done}/${d.total} · грешки: ${d.failed}`,`DEM tiles: ${d.done}/${d.total} · failures: ${d.failed}`):tr(`Изчисляване на ВГ: ${d.done}/${d.total}`,`Calculating turbines: ${d.done}/${d.total}`);
+        status.textContent=d.type==='dem'?tr(`DEM плочки: ${d.done}/${d.total} · грешки: ${d.failed}`,`DEM tiles: ${d.done}/${d.total} · failures: ${d.failed}`):d.type==='chm'?tr(`Растителност CHM: ${d.done}/${d.total} · грешки: ${d.failed}`,`Vegetation CHM: ${d.done}/${d.total} · failures: ${d.failed}`):tr(`Изчисляване на ВГ: ${d.done}/${d.total}`,`Calculating turbines: ${d.done}/${d.total}`);
       }else if(d.type==='error')stop(errors[d.message]?tr(...errors[d.message]):tr('Грешка при анализа: ','Analysis failed: ')+d.message);
       else if(d.type==='result'){
         stop();result={...d,metadata};
         try{
           mode.value='turbines';applyResultMode();zoomResult();
-          status.textContent=d.failed?tr(`Завършен с ${d.failed} липсващи DEM плочки; несигурните клетки са отделно оцветени.`,`Completed with ${d.failed} missing DEM tiles; uncertain cells are shown separately.`):tr('Анализът е готов.','Analysis complete.');
+          status.textContent=d.failed||d.chm?.failed||d.chm?.missing?tr(`Завършен с липсващи данни: DEM ${d.failed}, CHM ${d.chm?.failed||0} плочки; несигурните клетки са отделно оцветени.`,`Completed with missing data: DEM ${d.failed}, CHM ${d.chm?.failed||0} tiles; uncertain cells are shown separately.`):tr('Анализът е готов.','Analysis complete.');
         }catch(e){forget();status.textContent=tr('Резултатът не може да се визуализира: ','Could not display result: ')+e.message;}
       }
     };
     worker.onerror=e=>stop(tr('Грешка във фоновия анализ: ','Background analysis failed: ')+(e.message||''));
-    worker.postMessage({turbines,radius:metadata.radius*1000,eyeHeight,cell:Number(cell.value),template,maxZoom:Math.min(13,dem.maxzoom??13)});
+    worker.postMessage({turbines,radius:metadata.radius*1000,eyeHeight,cell:Number(cell.value),template,maxZoom:Math.min(13,dem.maxzoom??13),includeCanopy:metadata.includeCanopy});
   };
   function restoreLayer(){
     if(!result||!imageUrl||!m.getStyle()||m.getLayer(LAYER))return;
@@ -194,7 +201,9 @@ function init(){
     if(!result)return;const {metadata:s,displayStats:k,extent:g}=result;if(!k)return;
     resultBox.hidden=false;
     const total=k.cells*g.cell*g.cell/1e6,visible=k.visibleCells*g.cell*g.cell/1e6;
-    stats.textContent=tr(`${s.parkCount} парка · ${s.n} ВГ · ~${fmt(visible)} / ${fmt(total)} км² с видимост при пълни данни · ${fmt(k.unknownCells/k.cells*100)}% несигурни клетки. Клетка ${fmt(g.cell)} м; DEM z${result.zoom}, стъпка ${fmt(result.step)} м.`,`${s.parkCount} farms · ${s.n} turbines · ~${fmt(visible)} / ${fmt(total)} km² visible with complete data · ${fmt(k.unknownCells/k.cells*100)}% uncertain cells. Cell ${fmt(g.cell)} m; DEM z${result.zoom}, step ${fmt(result.step)} m.`);
+    stats.textContent=tr(`${s.parkCount} парка · ${s.n} ВГ · ~${fmt(visible)} / ${fmt(total)} км² с видимост при налични растери · ${fmt(k.unknownCells/k.cells*100)}% несигурни клетки. Клетка ${fmt(g.cell)} м; DEM z${result.zoom}, стъпка ${fmt(result.step)} м.`,`${s.parkCount} farms · ${s.n} turbines · ~${fmt(visible)} / ${fmt(total)} km² visible with available rasters · ${fmt(k.unknownCells/k.cells*100)}% uncertain cells. Cell ${fmt(g.cell)} m; DEM z${result.zoom}, step ${fmt(result.step)} m.`);
+    const chmLabel=element('small',{textContent:s.includeCanopy?tr(` · Релеф + растителност CHMv2; стъпка на пробите ${fmt(result.step)} м.`,` · Terrain + vegetation CHMv2; sampling step ${fmt(result.step)} m.`):tr(' · Само релеф.',' · Terrain only.')});
+    stats.append(chmLabel);
     if(s.projectScenario)stats.append(element('small',{textContent:tr(' · Проектен сценарий: ',' · Project scenario: ')+`${C.PROJECT_MODEL.name} · HH ${C.PROJECT_MODEL.hub} m · RD ${C.PROJECT_MODEL.rotor} m`}));
     if(s.assumptions.length)stats.append(element('small',{textContent:tr(' · Ръчни параметри: ',' · Manual dimensions: ')+s.assumptions.map(a=>`${a.park}: HH ${a.hh} m${a.rd===null?'':`, RD ${a.rd} m`}`).join('; ')}));
     legend.replaceChildren();const units=mode.value==='parks'?tr(' парка',' farms'):tr(' ВГ',' turbines');
@@ -211,7 +220,7 @@ function init(){
       const x=i%g.width,y=Math.floor(i/g.width),[lon,lat]=C.unproject(g.minX+(x+.5)*g.pixel,g.minY+(y+.5)*g.pixel);
       lines.push([lon.toFixed(7),lat.toFixed(7),d.visible[i],d.unknown[i],d.covered[i],d.parkVisible[i],d.parkUnknown[i],d.parkCovered[i]].join(','));
     }
-    const url=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));const a=element('a',{href:url,download:`Via-Eolica-visibility-${s.target}-${s.radius}km.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+    const url=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));const a=element('a',{href:url,download:`Via-Eolica-visibility-${s.target}-${s.radius}km${s.includeCanopy?'-chm':''}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   };
   function inspectAt(event){
     if(!result||panel.hidden||!event.lngLat)return;

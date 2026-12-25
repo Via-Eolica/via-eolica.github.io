@@ -451,11 +451,12 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",'<script src="turbine-shadows.js?v=5" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
     # Cumulative visibility (ZTV). Compute independently of the 3D camera.
-    for file in ("viewshed-core.js","viewshed-worker.js","viewshed.js"):
+    for file in ("viewshed-core.js","viewshed-chm.js","viewshed-worker.js","viewshed.js"):
         subprocess.run(["node","--check",file],check=True)
         shutil.copy2(file,dest/file)
     subprocess.run(["node","tests/viewshed.cjs"],check=True)
-    s=s.replace("</body>",'<script src="viewshed-core.js?v=2" defer></script>\n<script src="viewshed.js?v=2" defer></script>\n</body>',1)
+    subprocess.run(["node","tests/viewshed-chm.cjs"],check=True)
+    s=s.replace("</body>",'<script src="viewshed-core.js?v=3" defer></script>\n<script src="viewshed.js?v=3" defer></script>\n</body>',1)
     s=s.replace("</body>",'<script src="wind-projects.js?v=30" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)

@@ -56,14 +56,19 @@
   }
   function rayCount(radius,cell){return Math.max(360,Math.min(4096,Math.ceil(TAU*radius/cell)));}
   function curvature(d){return d*d/(2*R);}
-  // Horizon sampled independently of map zoom and camera, using bare terrain and no refraction.
-  function analyze({grid,radius,eyeHeight,step,sample,progress=()=>{}}){
+  // Elevate only intermediate obstacles by CHM; source and observer remain above bare ground.
+  function analyze({grid,radius,eyeHeight,step,sample,canopySample=null,progress=()=>{}}){
     const {points,width,height,pixel,scale,minX,minY,cell}=grid;
     if(!Number.isFinite(eyeHeight)||eyeHeight<0||!Number.isFinite(step)||step<=0)throw Error('Invalid visibility settings');
     const total=width*height,rays=rayCount(radius,cell),steps=Math.ceil(radius/step),stride=steps+1;
     if(points.length*rays*steps>250000000)throw Error('WORK_LIMIT');
     const visible=new Uint16Array(total),covered=new Uint16Array(total),unknown=new Uint16Array(total),ground=new Float32Array(total);
-    for(let y=0;y<height;y++)for(let x=0;x<width;x++)ground[y*width+x]=sample(minX+(x+.5)*pixel,minY+(y+.5)*pixel);
+    const observerCanopy=canopySample?new Float32Array(total):null;
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const gx=minX+(x+.5)*pixel,gy=minY+(y+.5)*pixel,i=y*width+x;
+      ground[i]=sample(gx,gy);
+      if(observerCanopy)observerCanopy[i]=canopySample(gx,gy);
+    }
     const horizon=new Float32Array(rays*stride);
     const parkVisible=new Uint16Array(total),parkCovered=new Uint16Array(total),parkUnknown=new Uint16Array(total),parkState=new Uint8Array(total);
     let completed=0,group=null;
@@ -81,7 +86,7 @@
           const rad=a*TAU/rays,dx=Math.cos(rad)*step/scale,dy=Math.sin(rad)*step/scale,base=a*stride;
           horizon[base]=-Infinity;
           for(let k=1;k<=steps;k++){
-            const d=k*step,z=sample(t.x+dx*k,t.y+dy*k);
+            const d=k*step,x=t.x+dx*k,y=t.y+dy*k,z=sample(x,y)+(canopySample?canopySample(x,y):0);
             if(!Number.isFinite(z))missing=true;
             if(!missing)peak=Math.max(peak,(z-source-curvature(d))/d);
             horizon[base+k]=missing?NaN:peak;
@@ -95,7 +100,9 @@
         if(d>radius)continue;
         const i=y*width+x;
         covered[i]++;parkState[i]|=4;
-        if(!Number.isFinite(source)||!Number.isFinite(ground[i])){unknown[i]++;parkState[i]|=2;continue;}
+        if(!Number.isFinite(source)||!Number.isFinite(ground[i])||(observerCanopy&&!Number.isFinite(observerCanopy[i]))){unknown[i]++;parkState[i]|=2;continue;}
+        // Opaque-canopy scenario: a ground-level observer beneath local canopy is screened.
+        if(observerCanopy&&observerCanopy[i]>eyeHeight)continue;
         if(d<1e-5){visible[i]++;parkState[i]|=1;continue;}
         const a=(Math.round(Math.atan2(dy,dx)/TAU*rays)+rays)%rays;
         const k=Math.max(0,Math.min(steps,Math.ceil(d/step)-1));
