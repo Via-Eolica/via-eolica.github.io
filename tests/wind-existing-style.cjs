@@ -67,8 +67,12 @@ const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов 
    assert.deepEqual(existingSize.slice(0,4),projectSize.slice(0,4),"same zoom interpolation");
    assert.equal(existingSize[5],projectSize[5]);
    for(const i of [4,6]){
-     assert.deepEqual(existingSize[i][2],projectSize[i][2]);
-     assert.ok(Math.abs(existingSize[i][1]/projectSize[i][1]-90/185)<1e-12,"existing RD 90 m vs unchanged project RD 185 m");
+     assert.equal(existingSize[i][0],"*");
+     assert.equal(projectSize[i][0],"*");
+     assert.equal(existingSize[i][1],projectSize[i][1],"common icon scale factor");
+     assert.deepEqual(existingSize[i][2],["match",["coalesce",["get","model_profile"],["get","farm_code"],""],"stnikola",90,"kaliakra",61.4,"suvorovo",90,"kardam",88,"nordtank130",21.5,90],"existing RD varies by known park profile, with 90 m fallback");
+     assert.equal(projectSize[i][2],185,"unchanged project model RD");
+     assert.deepEqual(existingSize[i][3],projectSize[i][3],"common per-metre scaling");
    }
    assert.equal(result.existing.source,"ve-wind-existing");
    assert.equal(result.dot.source,"ve-wind-existing");
@@ -142,6 +146,6 @@ const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов 
    assert.equal(await page.evaluate(id=>map.getLayoutProperty(id,"visibility"),ghostDetail),"visible");
    assert.deepEqual(await page.evaluate(()=>mapErrors),[]);
    assert.deepEqual(errors,[]);
-   console.log("PASS: three independent wind layers, ghost opacity, existing RD 90 m and unchanged project RD 185 m, nationwide overview, grid-independent toggles and clicks, project master toggle and style restoration.");
+   console.log("PASS: three independent wind layers, ghost opacity, existing park-specific RD and unchanged project RD 185 m, nationwide overview, grid-independent toggles and clicks, project master toggle and style restoration.");
  }finally{if(browser)await browser.close();srv.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
