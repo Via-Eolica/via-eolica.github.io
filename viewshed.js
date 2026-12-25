@@ -1,4 +1,4 @@
-/* Via Eolica – Visibility analysis panel for cumulative wind-farm viewsheds. GPL-3.0-or-later. */
+/* Via Eolica - Visibility analysis panel for cumulative wind-farm viewsheds. GPL-3.0-or-later. */
 (function(){
 'use strict';
 const C=window.VeViewshedCore,SOURCE='ve-viewshed-source',LAYER='ve-viewshed-raster';
@@ -106,8 +106,8 @@ function init(){
         const hh=element('input',{type:'number',min:'1',max:'300',step:'0.1',value:q.hh,disabled:!!worker});
         const rd=element('input',{type:'number',min:'1',max:'350',step:'0.1',value:q.rd,disabled:!!worker});
         hh.oninput=()=>{q.hh=hh.value;forget();};rd.oninput=()=>{q.rd=rd.value;forget();};
-        const fields=[element('label',{className:'ve-vs-field'},[element('span',{textContent:tr('HH – главина (м)','HH – hub (m)')}),hh])];
-        if(target.value==='tip')fields.push(element('label',{className:'ve-vs-field'},[element('span',{textContent:tr('RD – ротор (м)','RD – rotor (m)')}),rd]));
+        const fields=[element('label',{className:'ve-vs-field'},[element('span',{textContent:tr('HH - главина (м)','HH - hub (m)')}),hh])];
+        if(target.value==='tip')fields.push(element('label',{className:'ve-vs-field'},[element('span',{textContent:tr('RD - ротор (м)','RD - rotor (m)')}),rd]));
         card.append(element('div',{className:'ve-vs-grid'},fields),element('small',{textContent:q.override?tr('Сценарий: замества параметрите само за анализа.','Scenario: overrides dimensions for this calculation only.'):tr('Прилага се само за ВГ без нужната височина.','Applies only to turbines missing the required height.')}));
       }
       parkList.append(card);
@@ -155,7 +155,7 @@ function init(){
     const template=dem?.tiles?.[0];
     if(dem?.encoding!=='terrarium'||dem.tileSize!==256||!template){status.textContent=tr(...errors.INVALID_DEM);return;}
     forget();
-    try{worker=new Worker('viewshed-worker.js?v=4');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
+    try{worker=new Worker('viewshed-worker.js?v=5');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
     const thisWorker=worker;
     const metadata={includeCanopy:canopy.checked,projectScenario:chosen.some(({park:p,scenario:q})=>p.kind==='project'&&!q.override),park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
     for(const e of [park,radius,cell,eye,target,canopy])e.disabled=true;
@@ -210,12 +210,12 @@ function init(){
     if(s.projectScenario)stats.append(element('small',{textContent:tr(' · Проектен сценарий: ',' · Project scenario: ')+`${C.PROJECT_MODEL.name} · HH ${C.PROJECT_MODEL.hub} m · RD ${C.PROJECT_MODEL.rotor} m`}));
     if(s.assumptions.length)stats.append(element('small',{textContent:tr(' · Ръчни параметри: ',' · Manual dimensions: ')+s.assumptions.map(a=>`${a.park}: HH ${a.hh} m${a.rd===null?'':`, RD ${a.rd} m`}`).join('; ')}));
     legend.replaceChildren();
-    for(const b of [...result.displayBins,{color:C.UNKNOWN,min:null}]){
+    for(const b of [...result.displayBins.slice().reverse(),{color:C.UNKNOWN,min:null}]){
       const zero=b.alpha===0,uncertain=b.min===null,single=b.min===1&&b.max===1;
       const units=mode.value==='parks'?(single?tr(' парк',' farm'):tr(' парка',' farms')):tr(' ВГ',single?' turbine':' turbines');
       const sw=element('span',{className:'ve-vs-swatch'});sw.setAttribute('aria-hidden','true');
       if(!zero)sw.style.backgroundColor='rgb('+b.color.join(',')+')';
-      const label=uncertain?tr('Несигурно','Uncertain'):String(b.min)+(b.max===b.min?'':'–'+b.max)+units+(zero?tr(' — без видимост',' — not visible'):'');
+      const label=uncertain?tr('Несигурно','Uncertain'):String(b.min)+(b.max===b.min?'':'-'+b.max)+units+(zero?tr(' - без видимост',' - not visible'):'');
       const line=element('div',{className:'ve-vs-legend-row'+(zero?' ve-vs-zero':uncertain?' ve-vs-unknown':'')},[sw,document.createTextNode(label)]);
       legend.append(line);
     }

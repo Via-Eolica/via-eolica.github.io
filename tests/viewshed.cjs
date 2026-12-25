@@ -30,14 +30,15 @@ const colored=C.colorize(a,2);assert.equal(colored.rgba.length,double.width*doub
 // Ordered Spectral classes include all positive integers; known zero is truly transparent.
 const palette=C.bins(25);
 assert.deepEqual(palette.map(b=>[b.min,b.max]),[[0,0],[1,5],[6,10],[11,15],[16,20],[21,25]]);
-assert.deepEqual(palette.slice(1).map(b=>b.color),[[215,25,28],[253,174,97],[255,255,191],[171,221,164],[43,131,186]]);
+assert.deepEqual(palette.slice(1).map(b=>b.color),[[43,131,186],[171,221,164],[255,255,191],[253,174,97],[215,25,28]]);
 for(const n of [1,2,3,4,5,6,26,261]){
   const bins=C.bins(n);assert.equal(bins.length,Math.min(5,n)+1);
   assert.equal(bins[0].alpha,0);assert.equal(bins.at(-1).max,n);
+  assert.deepEqual(bins.at(-1).color,[215,25,28]);if(n>1)assert.deepEqual(bins[1].color,[43,131,186]);
   for(let i=1;i<bins.length;i++){assert.equal(bins[i].min,bins[i-1].max+1);assert.ok(bins[i].max>=bins[i].min);assert.equal(bins[i].alpha,255);}
 }
 const sampleColors=C.colorize({visible:[0,0,0,1,25],covered:[0,1,1,1,1],unknown:[0,0,1,0,0]},25);
-assert.deepEqual(Array.from(sampleColors.rgba),[0,0,0,0,0,0,0,0,...C.UNKNOWN,255,215,25,28,255,43,131,186,255]);
+assert.deepEqual(Array.from(sampleColors.rgba),[0,0,0,0,0,0,0,0,...C.UNKNOWN,255,43,131,186,255,215,25,28,255]);
 assert.deepEqual(sampleColors.stats,{cells:4,visibleCells:2,unknownCells:1,knownZero:1,maxVisible:25});
 console.log('PASS: Spectral bins in numeric order, known zero and outside transparent, uncertainty visible');
 const far=define([{...base,height:1.7}],20000,400);a=run(far,()=>0,20000,1.7,100);assert.equal(a.visible[at(far,18000,0)],0,'curvature blocks distant low target');assert.equal(a.visible[at(far,1000,0)],1);
