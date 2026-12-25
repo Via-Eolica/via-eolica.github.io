@@ -44,7 +44,7 @@ function init(){
   const run=element('button',{id:'veViewshedRun',type:'button'}),cancel=element('button',{type:'button',className:'pbtn',hidden:true}),clear=element('button',{type:'button',className:'pbtn'});
   const actions=element('div',{className:'ve-vs-buttons'},[run,cancel,clear]);
   const progress=element('progress',{hidden:true,value:0,max:1});
-  const status=element('div');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  const status=element('div',{id:'veViewshedStatus'});status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const stats=element('div'),legend=element('div',{className:'ve-vs-legend'}),inspect=element('div'),note=element('small');
   const opacity=element('input',{type:'range',min:'10',max:'100',value:'60'}),opacityLabel=element('span');
   const opField=element('label',{className:'ve-vs-field'},[opacityLabel,opacity]);
@@ -121,7 +121,7 @@ function init(){
   function forget(){removeLayer();result=null;imageUrl=null;resultBox.hidden=true;inspect.textContent='';}
   clear.onclick=()=>{stop();forget();status.textContent='';};
   cancel.onclick=()=>stop(tr('Анализът е прекъснат.','Analysis cancelled.'));
-  park.onchange=()=>{if(park.value)selection.set(park.value,{id:park.value,hh:'',rd:'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
+  park.onchange=()=>{if(!park.value)return;selection.set(park.value,{id:park.value,hh:'',rd:'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
   target.onchange=()=>{forget();updatePark();status.textContent='';};
   for(const field of [radius,cell,eye])field.onchange=()=>{forget();status.textContent='';};
   const errors={WORK_LIMIT:['Изчислението е твърде голямо. Увеличете клетката или намалете радиуса.','Calculation too large. Increase cell size or reduce radius.'],DEM_EXTENT_LIMIT:['Територията е твърде голяма. Намалете радиуса.','Area too large. Reduce radius.'],DEM_UNAVAILABLE:['DEM плочките не се заредиха. Опитайте отново.','DEM tiles could not be loaded. Try again.'],UNSUPPORTED_BROWSER:['Браузърът не поддържа необходимия фонов графичен режим.','This browser does not support background image decoding.'],INVALID_DEM:['DEM източникът не е съвместим.','Incompatible elevation source.']};

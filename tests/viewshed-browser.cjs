@@ -23,17 +23,19 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
    const context=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
    await context.route('https://dem.example.test/**',route=>route.fulfill({status:200,contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:tile}));
-   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   const page=await context.newPage();const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Page error:',e.message);});page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log(m.type()+': '+m.text());});
    await page.goto('http://127.0.0.1:'+server.address().port);
    await page.locator('#veViewshedMenuButton').click();
    await page.locator('#veViewshedPark option[value="existing:kaliakra"]').waitFor({state:'attached'});
    await page.locator('#veViewshedPark').selectOption('existing:kaliakra');await page.locator('#veViewshedPark').selectOption('project:p');
+   console.log('Selection UI:',await page.locator('#veViewshedPanel').innerText());
    await page.locator('#veViewshedRun').click();
-   await page.getByText('Въведете валидни HH/RD за: Test project',{exact:true}).waitFor();
+   console.log('Validation status:',await page.locator('#veViewshedStatus').innerText());
+   assert.match(await page.locator('#veViewshedStatus').innerText(),/HH\/RD.*Test project/);
    await page.getByLabel('HH – главина (м)',{exact:true}).fill('100');await page.getByLabel('RD – ротор (м)',{exact:true}).fill('90');
    await page.getByLabel('Радиус (км)',{exact:true}).selectOption('5');
    await page.locator('#veViewshedRun').click();
-   await page.getByText('Анализът е готов.',{exact:true}).waitFor({timeout:60000});
+   try{await page.getByText('Анализът е готов.',{exact:true}).waitFor({timeout:60000});}catch(e){console.error('Analysis status:',await page.locator('#veViewshedStatus').innerText());throw e;}
    assert.equal(await page.evaluate(()=>map.getSource('ve-viewshed-source').url.startsWith('data:image/png')),true);
    assert.equal(await page.evaluate(()=>layers.map(l=>l.id).join(',')),'ve-viewshed-raster,wxnat-line');
    await page.getByLabel('Показване на',{exact:true}).selectOption('parks');
