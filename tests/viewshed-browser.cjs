@@ -1,0 +1,54 @@
+/* Exercise the full browser panel, actual Worker + PNG decoding, and layer lifecycle with synthetic data. */
+'use strict';
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright-core');
+const root=path.resolve(__dirname,'..');
+const tile=Buffer.from(fs.readFileSync(path.join(__dirname,'viewshed-tile.png.b64'),'utf8'),'base64');
+const feature=(id,lon,properties)=>({type:'Feature',id,geometry:{type:'Point',coordinates:[lon,43.5]},properties});
+const datasets={existing:{type:'FeatureCollection',features:[feature('a',28,{farm_code:'kaliakra',farm_name:'Test existing'}),feature('b',28.005,{farm_code:'kaliakra',farm_name:'Test existing'})]},projects:{type:'FeatureCollection',projects:[{id:'p',name:'Test project'}],features:[feature('c',28.01,{project_id:'p'})]}};
+const html=`<!DOCTYPE html><html lang="bg"><head><meta charset="utf-8"></head><body><div id="veToolsMenu"><div class="prow"></div></div><button id="veToolsButton">Tools</button><script>
+var listeners={},sources={dem:{type:'raster-dem',encoding:'terrarium',tileSize:256,maxzoom:13,tiles:['https://dem.example.test/{z}/{x}/{y}.png']}},layers=[{id:'wxnat-line',type:'line'}];
+var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>layers.find(l=>l.id===id),addSource:(id,s)=>{sources[id]=s},addLayer:(l,before)=>{const i=layers.findIndex(x=>x.id===before);if(i<0)layers.push(l);else layers.splice(i,0,l)},removeLayer:id=>{layers=layers.filter(l=>l.id!==id)},removeSource:id=>{delete sources[id]},fitBounds:()=>{},setPaintProperty:(id,k,v)=>{map.getLayer(id).paint[k]=v},on:(name,fn)=>{listeners[name]=fn}};
+</script><script src="viewshed-core.js" defer></script><script src="viewshed.js" defer></script></body></html>`;
+(async()=>{
+ const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;
+   if(p==='/'){res.setHeader('content-type','text/html; charset=utf-8');res.end(html);return;}
+   if(p.startsWith('/data/wind-')){res.setHeader('content-type','application/json');res.end(JSON.stringify(p.includes('existing')?datasets.existing:datasets.projects));return;}
+   if(['/viewshed-core.js','/viewshed-worker.js','/viewshed.js'].includes(p)){res.setHeader('content-type','application/javascript; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)));return;}
+   res.writeHead(404);res.end();
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ let browser;
+ try{
+   browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+   const context=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
+   await context.route('https://dem.example.test/**',route=>route.fulfill({status:200,contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:tile}));
+   const page=await context.newPage();const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Page error:',e.message);});page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log(m.type()+': '+m.text());});
+   await page.goto('http://127.0.0.1:'+server.address().port);
+   await page.locator('#veViewshedMenuButton').click();
+   await page.locator('#veViewshedPark option[value="existing:kaliakra"]').waitFor({state:'attached'});
+   await page.locator('#veViewshedPark').selectOption('existing:kaliakra');await page.locator('#veViewshedPark').selectOption('project:p');
+   console.log('Selection UI:',await page.locator('#veViewshedPanel').innerText());
+   assert.match(await page.locator('#veViewshedPanel').innerText(),/Vestas V172-7.2 MW/);
+   const projectCard=page.locator('.ve-vs-park').filter({hasText:'Test project'});
+   await projectCard.getByRole('checkbox').check();
+   await page.getByLabel('HH – главина (м)',{exact:true}).fill('');
+   await page.locator('#veViewshedRun').click();
+   console.log('Validation status:',await page.locator('#veViewshedStatus').innerText());
+   assert.match(await page.locator('#veViewshedStatus').innerText(),/HH\/RD.*Test project/);
+   await page.getByLabel('HH – главина (м)',{exact:true}).fill('100');await page.getByLabel('RD – ротор (м)',{exact:true}).fill('90');
+   await page.getByLabel('Радиус (км)',{exact:true}).selectOption('5');
+   await page.locator('#veViewshedRun').click();
+   try{await page.getByText('Анализът е готов.',{exact:true}).waitFor({timeout:60000});}catch(e){console.error('Analysis status:',await page.locator('#veViewshedStatus').innerText());throw e;}
+   assert.equal(await page.evaluate(()=>map.getSource('ve-viewshed-source').url.startsWith('data:image/png')),true);
+   assert.equal(await page.evaluate(()=>layers.map(l=>l.id).join(',')),'ve-viewshed-raster,wxnat-line');
+   await page.getByLabel('Показване на',{exact:true}).selectOption('parks');
+   await page.getByText('2 парка',{exact:true}).waitFor();
+   await page.evaluate(()=>{layers=layers.filter(l=>l.id!=='ve-viewshed-raster');delete sources['ve-viewshed-source'];listeners['style.load']()});
+   assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),true);
+   await page.evaluate(()=>{document.documentElement.lang='en'});await page.locator('#veViewshedPanel').getByText('Visibility analysis',{exact:true}).waitFor();
+   const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'Export CSV'}).click();const file=await downloadPromise;assert.match(file.suggestedFilename(),/Via-Eolica-visibility-tip-5km\.csv/);
+   await page.getByRole('button',{name:'Clear',exact:true}).click();assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),false);
+   assert.deepEqual(errors,[]);console.log('PASS: mobile panel, multi-park selection, HH/RD validation, actual worker DEM tile decoding, cumulative raster, legend modes, ordering/restoration, locale, CSV, clearing');
+ }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(err=>{console.error(err);process.exitCode=1;});

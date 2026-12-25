@@ -29,7 +29,7 @@ window.toggleNative=on=>{
 
 };
 map.on("load",()=>toggleNative(true));
-</script><script defer src="/wind-projects.js"></script><script defer src="/thematic-layer-order.js"></script></html>`;
+</script><script defer src="/viewshed-core.js"></script><script defer src="/wind-projects.js"></script><script defer src="/thematic-layer-order.js"></script></html>`;
 const existingCatalog={type:"FeatureCollection",metadata:{source_date:"2026-12-12",status_verified:false},features:[{type:"Feature",id:"existing-a",geometry:{type:"Point",coordinates:[25,42.5]},properties:{k:"turbine",name:"Тестова съществуваща турбина",height_m:125,height_typical:true}}]};
 const inactiveCatalog={type:"FeatureCollection",features:[{type:"Feature",id:"ghost-a",geometry:{type:"Point",coordinates:[25.006,42.5]},properties:{k:"turbine",name:"Тестов фундамент",height_m:125,audit_status:"pad_components"}},{type:"Feature",id:"missing-a",geometry:{type:"Point",coordinates:[24.994,42.5]},properties:{k:"turbine",audit_status:"demolished"}}]};
 const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов проект",color:"#e31a1c",procedure:"test",registry:"https://example.com"}],features:[{type:"Feature",geometry:{type:"Point",coordinates:[25.02,42.5]},properties:{project_id:"demo"}}]};
@@ -41,7 +41,7 @@ const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов 
    if(name==="data/wind-removed-or-unbuilt.geojson"){res.setHeader("content-type","application/json");return res.end(JSON.stringify(inactiveCatalog));}
    if(name==="data/wind-projects.geojson"){res.setHeader("content-type","application/json");return res.end(JSON.stringify(catalog));}
    const file=/^maplibre-gl\.(js|css)$/.test(name)?path.join(dist,site?name.replace("maplibre-gl","maplibre-gl-4.7.1"):name):
-     /^(wind-projects|thematic-layer-order)\.js$/.test(name)?path.join(root,name):null;
+     /^(viewshed-core|wind-projects|thematic-layer-order)\.js$/.test(name)?path.join(root,name):null;
    if(!file||!fs.existsSync(file)){res.writeHead(404);res.end();return;}
    res.setHeader("content-type",name.endsWith(".js")?"text/javascript":"text/css");res.end(fs.readFileSync(file));
  });
@@ -67,8 +67,12 @@ const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов 
    assert.deepEqual(existingSize.slice(0,4),projectSize.slice(0,4),"same zoom interpolation");
    assert.equal(existingSize[5],projectSize[5]);
    for(const i of [4,6]){
-     assert.deepEqual(existingSize[i][2],projectSize[i][2]);
-     assert.ok(Math.abs(existingSize[i][1]/projectSize[i][1]-90/185)<1e-12,"existing RD 90 m vs unchanged project RD 185 m");
+     assert.equal(existingSize[i][0],"*");
+     assert.equal(projectSize[i][0],"*");
+     assert.equal(existingSize[i][1],projectSize[i][1],"common icon scale factor");
+     assert.deepEqual(existingSize[i][2],["match",["coalesce",["get","model_profile"],["get","farm_code"],""],"stnikola",90,"kaliakra",61.4,"suvorovo",90,"kardam",88,"nordtank130",21.5,90],"existing RD varies by known park profile, with 90 m fallback");
+     assert.equal(projectSize[i][2],172,"project Vestas V172 model RD");
+     assert.deepEqual(existingSize[i][3],projectSize[i][3],"common per-metre scaling");
    }
    assert.equal(result.existing.source,"ve-wind-existing");
    assert.equal(result.dot.source,"ve-wind-existing");
@@ -142,6 +146,6 @@ const catalog={type:"FeatureCollection",projects:[{id:"demo",name:"Тестов 
    assert.equal(await page.evaluate(id=>map.getLayoutProperty(id,"visibility"),ghostDetail),"visible");
    assert.deepEqual(await page.evaluate(()=>mapErrors),[]);
    assert.deepEqual(errors,[]);
-   console.log("PASS: three independent wind layers, ghost opacity, existing RD 90 m and unchanged project RD 185 m, nationwide overview, grid-independent toggles and clicks, project master toggle and style restoration.");
+   console.log("PASS: three independent wind layers, ghost opacity, existing park-specific RD and project Vestas RD 172 m, nationwide overview, grid-independent toggles and clicks, project master toggle and style restoration.");
  }finally{if(browser)await browser.close();srv.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

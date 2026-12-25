@@ -1,0 +1,49 @@
+name: Test wind farm visibility analysis
+on:
+  push:
+    paths:
+      - 'viewshed*.js'
+      - 'wind-projects.js'
+      - 'tests/wind-3d-scale.cjs'
+      - 'data/wind-projects.geojson'
+      - 'tests/viewshed*'
+      - '.github/workflows/test-viewshed.yml'
+  pull_request:
+    paths:
+      - 'viewshed*.js'
+      - 'wind-projects.js'
+      - 'tests/wind-3d-scale.cjs'
+      - 'data/wind-projects.geojson'
+      - 'tests/viewshed*'
+      - '.github/workflows/test-viewshed.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /viewshed*.js
+            /wind-projects.js
+            /tests/wind-3d-scale.cjs
+            /tests/viewshed*
+            /data/wind-projects.geojson
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check viewshed-core.js
+          node --check viewshed-worker.js
+          node --check viewshed.js
+          node tests/viewshed.cjs
+          node --check wind-projects.js
+          node tests/wind-3d-scale.cjs
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/viewshed-deps" --no-save --no-audit --no-fund playwright-core@1.62.1 maplibre-gl@4.7.1
+          NODE_PATH="$RUNNER_TEMP/viewshed-deps/node_modules" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/viewshed-browser.cjs
+      - name: Real terrain and MapLibre integration
+        run: NODE_PATH="$RUNNER_TEMP/viewshed-deps/node_modules" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/viewshed-live.cjs

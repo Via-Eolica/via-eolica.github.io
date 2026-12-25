@@ -450,7 +450,13 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("turbine-shadows.js",dest/"turbine-shadows.js")
     s=s.replace("</body>",'<script src="turbine-shadows.js?v=5" defer></script>\n</body>',1)
     shutil.copy2("wind-projects.js",dest/"wind-projects.js")
-    s=s.replace("</body>",'<script src="wind-projects.js?v=29" defer></script>\n</body>',1)
+    # Cumulative visibility (ZTV). Compute independently of the 3D camera.
+    for file in ("viewshed-core.js","viewshed-worker.js","viewshed.js"):
+        subprocess.run(["node","--check",file],check=True)
+        shutil.copy2(file,dest/file)
+    subprocess.run(["node","tests/viewshed.cjs"],check=True)
+    s=s.replace("</body>",'<script src="viewshed-core.js?v=2" defer></script>\n<script src="viewshed.js?v=2" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="wind-projects.js?v=30" defer></script>\n</body>',1)
     for name in ("flh-pgn.pmtiles","flh-constrained.pmtiles","flh-outside-restrictions.pmtiles"):
         shutil.copy2(Path("data")/name,data_dir/name)
     shutil.copy2("flh-overlays.js",dest/"flh-overlays.js")
@@ -502,10 +508,12 @@ with tempfile.TemporaryDirectory() as tmp:
             test_env = dict(os.environ, NODE_PATH=str(Path(test_deps)/"node_modules"), CHROME_PATH=chrome)
             test_env["THREE_PATH"] = str(dest/"vendor"/"three-0.160.1.min.js")
             subprocess.run(["node","tests/language.cjs","."],env=test_env,check=True)
+            subprocess.run(["node","tests/viewshed-browser.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/turbine-shadows-webgl.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):
         raise RuntimeError("Chrome required for the restored native-camera test")
+
 
 
 

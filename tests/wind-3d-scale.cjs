@@ -5,7 +5,7 @@ const path=require("node:path");
 const vm=require("node:vm");
 const zlib=require("node:zlib");
 const source=fs.readFileSync(path.resolve(__dirname,"../wind-projects.js"),"utf8");
-const ctx={document:{readyState:"loading",addEventListener(){}},Buffer};
+const ctx={document:{readyState:"loading",addEventListener(){}},Buffer,VeViewshedCore:require("../viewshed-core.js")};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,"globalThis.test={modelTipHeight,turbineModelScale,turbineModelDimensions,shadowShape,turbineProfile,turbineLayout,TURBINE_MODEL};})();"),ctx);
 const {modelTipHeight,turbineModelScale,turbineModelDimensions,shadowShape,turbineProfile,turbineLayout,TURBINE_MODEL}=ctx.test;
 const bytes=zlib.gunzipSync(Buffer.from(TURBINE_MODEL,"base64"));
@@ -39,7 +39,7 @@ for(const h of [99.7,123,125,130,150]){
  assert.ok(ratio>0);
  console.log("PASS tip-height",h,"m; scale",ratio.toFixed(5));
 }
-assert.equal(turbineModelScale({properties:{project_id:"demo"}},tip),1,"project scale unchanged");
+assert.equal(turbineModelScale({properties:{project_id:"demo"}},tip),1,"raw generic fallback; project dimensions set below");
 for(const invalid of [null,undefined,0,-1,"invalid"]){
  assert.ok(Math.abs(turbineModelScale({properties:{k:"turbine",height_m:invalid}},tip)*tip-125)<1e-10);
 }
@@ -53,7 +53,12 @@ for(const [farm_code,hubHeight,diameter] of [["stnikola",105,90],["kaliakra",69,
  console.log("PASS",farm_code,hubHeight,diameter);
 }
 const p=turbineModelDimensions({properties:{project_id:"demo"}},tip,sh,offsetZ);
-assert.equal(p.rotor,1);assert.equal(p.vertical,1);
+assert.ok(Math.abs(2*sh.radius*p.rotor-172)<1e-8);
+assert.ok(Math.abs(sh.hub.z*p.vertical+offsetZ*p.rotor-166)<1e-8);
+assert.equal(ctx.VeViewshedCore.PROJECT_MODEL.tip,252);
+assert.equal(ctx.VeViewshedCore.PROJECT_MODEL.powerMW,7.2);
+assert.equal(turbineLayout({pixels:{width:768},metres:250})['icon-size'][4][2],172);
+console.log('PASS project Vestas V172-7.2 MW: hub 166 m, rotor 172 m, nominal tip 252 m');
 
 const targets=[["osm-10_3-1359",[27.15859,42.54441]],["osm-10_3-1362",[27.15882,42.54396]]];
 for(const [id,coordinates] of targets){

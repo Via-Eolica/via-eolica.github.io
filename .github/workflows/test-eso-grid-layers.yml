@@ -5,6 +5,7 @@ on:
       - 'eso-grid-layers.*'
       - 'flh-overlays.js'
       - 'wind-projects.js'
+      - 'viewshed-core.js'
       - 'scripts/extract_existing_wind.py'
       - 'tests/check_existing_wind.py'
       - 'tests/wind-existing-style.cjs'
