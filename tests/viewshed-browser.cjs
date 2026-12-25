@@ -44,8 +44,16 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    try{await page.getByText('Анализът е готов.',{exact:true}).waitFor({timeout:60000});}catch(e){console.error('Analysis status:',await page.locator('#veViewshedStatus').innerText());throw e;}
    assert.equal(await page.evaluate(()=>map.getSource('ve-viewshed-source').url.startsWith('data:image/png')),true);
    assert.equal(await page.evaluate(()=>layers.map(l=>l.id).join(',')),'ve-viewshed-raster,wxnat-line');
+   const legend=page.locator('.ve-vs-legend');
+   assert.deepEqual(await legend.locator('.ve-vs-legend-row').allTextContents(),['0 ВГ — без видимост','1 ВГ','2 ВГ','3 ВГ','Несигурно']);
+   assert.equal(await legend.locator('.ve-vs-zero .ve-vs-swatch').evaluate(e=>getComputedStyle(e).backgroundColor),'rgba(0, 0, 0, 0)');
+   assert.equal(await legend.locator('.ve-vs-legend-row').nth(1).locator('.ve-vs-swatch').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(215, 25, 28)');
+   assert.equal(await legend.locator('.ve-vs-legend-row').nth(3).locator('.ve-vs-swatch').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(43, 131, 186)');
+   const legendRows=await legend.locator('.ve-vs-legend-row').evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().top));
+   assert.ok(legendRows.every((y,i)=>!i||y>legendRows[i-1]),'legend is in a single vertical column');
    await page.getByLabel('Показване на',{exact:true}).selectOption('parks');
    await page.getByText('2 парка',{exact:true}).waitFor();
+   assert.deepEqual(await legend.locator('.ve-vs-legend-row').allTextContents(),['0 парка — без видимост','1 парк','2 парка','Несигурно']);
    await page.evaluate(()=>{layers=layers.filter(l=>l.id!=='ve-viewshed-raster');delete sources['ve-viewshed-source'];listeners['style.load']()});
    assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),true);
    await page.evaluate(()=>{document.documentElement.lang='en'});await page.locator('#veViewshedPanel').getByText('Visibility analysis',{exact:true}).waitFor();

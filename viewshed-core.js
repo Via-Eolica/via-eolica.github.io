@@ -116,11 +116,22 @@
     if(group!==null)finishPark();
     return {visible,covered,unknown,parkVisible,parkCovered,parkUnknown,rays,step};
   }
-  const COLORS=[[91,112,135],[48,163,111],[218,195,70],[235,137,45],[207,55,66]];
+  // ColorBrewer Spectral (QGIS), low red/orange through yellow/green to high blue.
+  // Cynthia Brewer, Mark Harrower and The Pennsylvania State University: https://colorbrewer2.org/
+  const SPECTRAL={
+    1:[[43,131,186]],
+    2:[[215,25,28],[43,131,186]],
+    3:[[215,25,28],[255,255,191],[43,131,186]],
+    4:[[215,25,28],[253,174,97],[171,221,164],[43,131,186]],
+    5:[[215,25,28],[253,174,97],[255,255,191],[171,221,164],[43,131,186]]
+  };
   const UNKNOWN=[139,110,175];
   function bins(n){
-    const b=[{min:0,max:0,color:COLORS[0]}];let last=0;
-    for(let q=1;q<=4;q++){const end=Math.ceil(q*n/4);if(end>last){b.push({min:last+1,max:end,color:COLORS[q]});last=end;}}
+    const b=[{min:0,max:0,color:[0,0,0],alpha:0}],classes=Math.min(5,n);let last=0;
+    for(let q=1;q<=classes;q++){
+      const end=Math.ceil(q*n/classes);
+      b.push({min:last+1,max:end,color:SPECTRAL[classes][q-1],alpha:255});last=end;
+    }
     return b;
   }
   function colorize(result,n){
@@ -132,8 +143,11 @@
       const count=result.visible[i],partial=result.unknown[i];
       let c;
       if(partial){unknownCells++;c=UNKNOWN;}
-      else{if(count>0){visibleCells++;maxVisible=Math.max(maxVisible,count);}else knownZero++;
-        c=b.find(v=>count<=v.max).color;}
+      else{
+        if(!count){knownZero++;continue;} // Known zero is fully transparent; unknown remains distinct.
+        visibleCells++;maxVisible=Math.max(maxVisible,count);
+        c=b.find(v=>count<=v.max).color;
+      }
       const o=i*4;rgba[o]=c[0];rgba[o+1]=c[1];rgba[o+2]=c[2];rgba[o+3]=255;
     }
     return {rgba,stats:{cells,visibleCells,unknownCells,knownZero,maxVisible},bins:b};

@@ -26,8 +26,11 @@ function init(){
     #veViewshedRun{background:#176b73;color:#fff;border:1px solid #176b73;border-radius:8px;padding:7px 12px;font-weight:600;flex:1}
     #veViewshedPanel progress,#veViewshedPanel input[type=range]{width:100%;accent-color:#176b73;margin:0}
     #veViewshedPanel small{font-size:11.5px;line-height:1.35;opacity:.83;overflow-wrap:anywhere}
-    #veViewshedPanel .ve-vs-selection{display:grid;gap:6px;max-height:160px;overflow:auto}#veViewshedPanel .ve-vs-park{padding:7px;border:1px solid var(--border,#bfc9cf);border-radius:8px;display:grid;gap:5px}#veViewshedPanel .ve-vs-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}
-    #veViewshedPanel .ve-vs-swatch{display:inline-block;width:15px;height:12px;border:1px solid #0002;border-radius:3px;flex:none}
+    #veViewshedPanel .ve-vs-selection{display:grid;gap:6px;max-height:160px;overflow:auto}#veViewshedPanel .ve-vs-park{padding:7px;border:1px solid var(--border,#bfc9cf);border-radius:8px;display:grid;gap:5px}#veViewshedPanel .ve-vs-legend{display:grid;grid-template-columns:1fr;gap:4px;padding:7px 9px;border:1px solid var(--border,#bfc9cf);border-radius:8px;font-variant-numeric:tabular-nums}
+    #veViewshedPanel .ve-vs-swatch{display:inline-block;width:32px;height:13px;border:1px solid #0003;border-radius:2px;box-sizing:border-box;flex:none}
+    #veViewshedPanel .ve-vs-legend-row{display:flex;gap:8px;align-items:center;min-height:17px}
+    #veViewshedPanel .ve-vs-zero .ve-vs-swatch{background:transparent;border:1px dashed currentColor}
+    #veViewshedPanel .ve-vs-unknown{border-top:1px solid var(--border,#bfc9cf);margin-top:3px;padding-top:6px}
     @media(max-width:600px){#veViewshedPanel{left:10px;right:54px;top:auto;bottom:18px;width:auto;max-height:58dvh;padding:12px}}
   `});document.head.append(style);
   const button=element('button',{id:'veViewshedMenuButton',type:'button',className:'pbtn'});
@@ -152,7 +155,7 @@ function init(){
     const template=dem?.tiles?.[0];
     if(dem?.encoding!=='terrarium'||dem.tileSize!==256||!template){status.textContent=tr(...errors.INVALID_DEM);return;}
     forget();
-    try{worker=new Worker('viewshed-worker.js?v=3');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
+    try{worker=new Worker('viewshed-worker.js?v=4');}catch(e){status.textContent=tr('Фоновият анализ не може да стартира.','Could not start background analysis.');return;}
     const thisWorker=worker;
     const metadata={includeCanopy:canopy.checked,projectScenario:chosen.some(({park:p,scenario:q})=>p.kind==='project'&&!q.override),park:chosen.map(({park:p})=>p.name).join(' · '),n:turbines.length,parkCount:chosen.length,radius:Number(radius.value),eyeHeight,target:target.value,assumptions};
     for(const e of [park,radius,cell,eye,target,canopy])e.disabled=true;
@@ -206,11 +209,15 @@ function init(){
     stats.append(chmLabel);
     if(s.projectScenario)stats.append(element('small',{textContent:tr(' · Проектен сценарий: ',' · Project scenario: ')+`${C.PROJECT_MODEL.name} · HH ${C.PROJECT_MODEL.hub} m · RD ${C.PROJECT_MODEL.rotor} m`}));
     if(s.assumptions.length)stats.append(element('small',{textContent:tr(' · Ръчни параметри: ',' · Manual dimensions: ')+s.assumptions.map(a=>`${a.park}: HH ${a.hh} m${a.rd===null?'':`, RD ${a.rd} m`}`).join('; ')}));
-    legend.replaceChildren();const units=mode.value==='parks'?tr(' парка',' farms'):tr(' ВГ',' turbines');
+    legend.replaceChildren();
     for(const b of [...result.displayBins,{color:C.UNKNOWN,min:null}]){
-      const sw=element('span',{className:'ve-vs-swatch'});sw.style.background='rgb('+b.color.join(',')+')';
-      const label=b.min===null?tr('Несигурно','Uncertain'):String(b.min)+(b.max===b.min?'':'–'+b.max)+units;
-      const line=element('div',{},[sw,document.createTextNode(label)]);line.style.cssText='display:flex;gap:6px;align-items:center';legend.append(line);
+      const zero=b.alpha===0,uncertain=b.min===null,single=b.min===1&&b.max===1;
+      const units=mode.value==='parks'?(single?tr(' парк',' farm'):tr(' парка',' farms')):tr(' ВГ',single?' turbine':' turbines');
+      const sw=element('span',{className:'ve-vs-swatch'});sw.setAttribute('aria-hidden','true');
+      if(!zero)sw.style.backgroundColor='rgb('+b.color.join(',')+')';
+      const label=uncertain?tr('Несигурно','Uncertain'):String(b.min)+(b.max===b.min?'':'–'+b.max)+units+(zero?tr(' — без видимост',' — not visible'):'');
+      const line=element('div',{className:'ve-vs-legend-row'+(zero?' ve-vs-zero':uncertain?' ve-vs-unknown':'')},[sw,document.createTextNode(label)]);
+      legend.append(line);
     }
   }
   download.onclick=()=>{
