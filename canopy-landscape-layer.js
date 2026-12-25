@@ -6,26 +6,45 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  const T=window.THREE,C=window.VECanopyCore,ML=window.maplibregl;
  if(!T||!C)throw Error("3D CHM engine unavailable");
  let scene,camera,renderer,origin,worker,ambient,sun,texture,forestTexture,material,crownMat,trunkMat,trunkGeo,geos,viewPose=null,viewMatrix=null;
- let active=new Map(),staged=new Map(),pending=new Map(),queue=[],plan=[],signature="",serial=0,opacity=1,errors=0,working=false,scheduled=0,initial=false;
+ let active=new Map(),staged=new Map(),pending=new Map(),queue=[],plan=[],signature="",serial=0,opacity=1,errors=0,working=false,scheduled=0,retryTimer=0,retries=0,terrainEpoch=0;
+ const meshCache=new Map();let cacheBytes=0;
+ const mobile=()=>map.getCanvas().clientWidth<700||window.matchMedia?.("(pointer:coarse)").matches;
+ const limitBytes=()=> (mobile()?16:32)*1024*1024;
+ function cacheDelete(key){const old=meshCache.get(key);if(old){cacheBytes-=old.bytes;meshCache.delete(key);}}
+ function cacheMesh(key,mesh){
+   const bytes=[mesh.uv,mesh.full,mesh.detail,mesh.colors,mesh.indices].reduce((n,a)=>n+a.byteLength,0)+mesh.trees.length*160;
+   if(bytes>limitBytes())return;cacheDelete(key);
+   meshCache.set(key,{mesh,bytes,expires:Date.now()+(mesh.source==="10m"||!mesh.positive?600000:60000)});cacheBytes+=bytes;
+   while(cacheBytes>limitBytes()||meshCache.size>(mobile()?100:160))cacheDelete(meshCache.keys().next().value);
+ }
+ function cachedMesh(key){const entry=meshCache.get(key);if(!entry)return null;if(entry.expires<Date.now()){cacheDelete(key);return null;}meshCache.delete(key);meshCache.set(key,entry);return entry.mesh;}
+ function orderQueue(){const order=new Map(plan.map((job,i)=>[job.key,i]));queue.sort((a,b)=>(order.get(a.job.key)??Infinity)-(order.get(b.job.key)??Infinity));}
+ function priority(){const rank=new Map(plan.map((j,i)=>[j.key,i]));worker?.postMessage({priority:[...pending].sort((a,b)=>(rank.get(a[1].key)??Infinity)-(rank.get(b[1].key)??Infinity)).map(([id])=>id)});}
+ function scheduleDrain(delay=0){if(!scheduled&&queue.length)scheduled=setTimeout(drain,delay);}
  const projection=new T.Matrix4(),originMatrix=new T.Matrix4(),matrix=new T.Matrix4(),scaleMatrix=new T.Matrix4(),position=new T.Vector3(),scale=new T.Vector3(),tint=new T.Color();
  function release(tile){if(!tile?.group)return;scene?.remove(tile.group);tile.group.traverse(m=>{if(m.isInstancedMesh)m.dispose();else if(m.isMesh)m.geometry.dispose();});for(const mat of tile.shadowMaterials||[])mat.dispose();}
  function allTiles(){return new Set([...active.values(),...staged.values()]);}
  function notify(){const rows=[...staged.values()];onBusy({busy:working,total:plan.length,completed:rows.length+errors,errors,positive:rows.reduce((n,t)=>n+t.mesh.positive,0),crowns:rows.reduce((n,t)=>n+t.mesh.trees.length,0),classified:rows.reduce((n,t)=>n+t.mesh.classified,0),source:rows.some(t=>t.mesh.source==="10m")?"10m":rows.some(t=>t.mesh.source==="100m")?"100m":"none"});}
- function resetPending(){for(const id of pending.keys())worker?.postMessage({id,cancel:true});pending.clear();queue=[];clearTimeout(scheduled);scheduled=0;}
+ function resetPending(){for(const id of pending.keys())worker?.postMessage({id,cancel:true});pending.clear();queue=[];clearTimeout(scheduled);scheduled=0;clearTimeout(retryTimer);retryTimer=0;terrainEpoch++;}
  function finish(){
    if(pending.size||queue.length||!working)return;
-   for(const [k,t] of active)if(!staged.has(k))release(t);
-   active=new Map(staged);for(const t of active.values())if(t.group&&!t.group.parent)scene.add(t.group);
+   // Retain a parent/child from the previous complete view when a new CHM request failed.
+   // A missing network response must not erase already drawn vegetation.
+   promote();
+   for(const [k,t] of active)if(!plan.some(job=>overlaps(job,t.job))){release(t);active.delete(k);}
    working=false;notify();map.triggerRepaint();
+   if(errors&&retries<1){const sig=signature;retryTimer=setTimeout(()=>{retryTimer=0;if(!working&&signature===sig&&visible()&&!map.isMoving()){retries++;setPlan(plan,true);}},15000);}
  }
  function makeTexture(){
     
     
    const size=128,canvas=document.createElement("canvas");canvas.width=canvas.height=size;
-   const ctx=canvas.getContext("2d");ctx.fillStyle="#d8d8d8";ctx.fillRect(0,0,size,size);
+   const ctx=canvas.getContext("2d");ctx.fillStyle="#c5c5c5";ctx.fillRect(0,0,size,size);
+   // Two scales of foliage detail, baked into the same 128px texture (no extra geometry or downloads).
    for(let j=0;j<1100;j++){
-     const a=C.hash(j*11213+17),b=C.hash(j*9973+19),x=a%size,y=b%size,r=1.2+(a>>>10)%100/27,g=150+(b>>>11)%106;
-     ctx.fillStyle="rgb("+g+","+g+","+g+")";ctx.beginPath();ctx.ellipse(x,y,r,r*.65,(b%314)/100,0,Math.PI*2);ctx.fill();
+     const a=C.hash(j*11213+17),b=C.hash(j*9973+19),x=a%size,y=b%size,r=1.1+(a>>>10)%100/30,g=155+(b>>>11)%96;
+     ctx.fillStyle="rgb("+g+","+g+","+g+")";ctx.beginPath();ctx.ellipse(x,y,r,r*.60,(b%314)/100,0,Math.PI*2);ctx.fill();
+     if(j%3===0){ctx.fillStyle="rgba(248,248,248,.26)";ctx.beginPath();ctx.ellipse(x-r*.23,y-r*.19,r*.55,r*.28,(b%314)/100,0,Math.PI*2);ctx.fill();}
    }
    const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
  }
@@ -39,7 +58,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
      const a=C.hash(j*17431+993),b=C.hash(j*23609+2749),x=a%size,y=b%size,r=12+(a>>>10)%19,g=182+(b>>>11)%58;
      for(let dx=-size;dx<=size;dx+=size)for(let dy=-size;dy<=size;dy+=size){
        const X=x+dx,Y=y+dy;if(X+r<0||Y+r<0||X-r>size||Y-r>size)continue;
-       const grd=ctx.createRadialGradient(X,Y,0,X,Y,r);
+       const grd=ctx.createRadialGradient(X-r*.16,Y-r*.18,0,X,Y,r);
        grd.addColorStop(0,"rgb("+g+","+g+","+g+")");grd.addColorStop(.52,"rgb("+Math.round(g*.94)+","+Math.round(g*.94)+","+Math.round(g*.94)+")");grd.addColorStop(.87,"rgba(145,145,145,.65)");grd.addColorStop(1,"rgba(117,117,117,0)");
        ctx.fillStyle=grd;ctx.fillRect(X-r,Y-r,2*r,2*r);
      }
@@ -63,9 +82,9 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    for(let j=0;j<rows;j++)for(let i=0;i<N;i++){
      const a=i*Math.PI*2/N,noise=C.hash(i*113+j*791+type*39)/4294967296;
       
-     const lobe=.84+.10*Math.sin(3*a+j*.9)+.06*noise;
-     const r=levels[j][1]*lobe,h=levels[j][0]+(noise-.5)*.07;
-     p.push(Math.cos(a)*r,Math.sin(a)*r,h);const v=.76+noise*.24;col.push(v,v,v);
+     const lobe=conifer?.87+.08*Math.sin(5*a+j*.65)+.05*noise:.82+.11*Math.sin(3*a+j*.9)+.07*noise;
+     const r=levels[j][1]*lobe,h=Math.max(.015,Math.min(.975,levels[j][0]+(noise-.5)*.07));
+     p.push(Math.cos(a)*r,Math.sin(a)*r,h);const v=.73+.09*levels[j][0]+noise*.18;col.push(v,v,v);
      uv.push(Math.cos(a)*r+.5,Math.sin(a)*r+.5+j*.23);
    }
    p.push(0,0,1,0,0,0);col.push(1,1,1,.65,.65,.65);uv.push(.5,.5,.5,0);
@@ -133,21 +152,41 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  }
  function drain(){
    scheduled=0;if(!scene||!working)return;
-   if(map.isMoving()){scheduled=setTimeout(drain,180);return;}
-   if(queue.length){
+   if(map.isMoving()){scheduleDrain(100);return;}
+   const started=performance.now();
+   // Use short CPU batches to leave time for MapLibre's own rendering and gestures.
+   do{
+     if(!queue.length)break;
      const {job,mesh}=queue.shift();
      try{const tile=buildTile(job,mesh);staged.set(job.key,tile);promote();}catch(e){errors++;console.warn("Via Eolica CHM tile",e);}
      notify();
+   }while(queue.length&&performance.now()-started<5);
+   if(queue.length)scheduleDrain(8);else finish();
+ }
+ function setPlan(jobs,force=false){
+   if(!worker||!scene)return;const sig=jobs.map(j=>j.key).sort().join("|");if(sig===signature&&!force)return;
+   if(sig!==signature){retries=0;clearTimeout(retryTimer);retryTimer=0;}
+   signature=sig;plan=jobs;terrainEpoch++;
+   const wanted=new Set(jobs.map(j=>j.key));
+   // Reconcile instead of aborting every request when the camera moves.
+   for(const [id,job] of pending)if(!wanted.has(job.key)){worker.postMessage({id,cancel:true});pending.delete(id);}
+   queue=queue.filter(q=>wanted.has(q.job.key));
+   if(scheduled){clearTimeout(scheduled);scheduled=0;}
+   for(const [k,t] of staged)if(!wanted.has(k)&&!active.has(k))release(t);
+   staged=new Map([...staged].filter(([k])=>wanted.has(k)));
+   for(const [k,t] of active)if(!jobs.some(job=>overlaps(job,t.job))){release(t);active.delete(k);}
+   errors=0;working=true;
+   const pendingKeys=new Set([...pending.values()].map(j=>j.key)),queuedKeys=new Set(queue.map(q=>q.job.key));
+   for(const job of jobs){
+     if(active.has(job.key)){staged.set(job.key,active.get(job.key));continue;}
+     if(staged.has(job.key)||pendingKeys.has(job.key)||queuedKeys.has(job.key))continue;
+     const mesh=cachedMesh(job.key);
+     if(mesh){queue.push({job,mesh});continue;}
+     const id=++serial;pending.set(id,job);worker.postMessage({id,job});
    }
-   if(queue.length)scheduled=setTimeout(drain,20);else finish();
+   orderQueue();priority();notify();promote();scheduleDrain();finish();
  }
- function setPlan(jobs){
-   if(!worker||!scene)return;const sig=jobs.map(j=>j.key).sort().join("|");if(sig===signature)return;
-   signature=sig;resetPending();for(const [k,t] of staged)if(!active.has(k))release(t);staged=new Map();plan=jobs;errors=0;initial=active.size===0;working=true;
-   for(const job of jobs){if(active.has(job.key)){staged.set(job.key,active.get(job.key));continue;}const id=++serial;pending.set(id,job);worker.postMessage({id,job});}
-   notify();finish();
- }
- function clear(){resetPending();for(const t of allTiles())release(t);active.clear();staged.clear();plan=[];signature="";working=false;errors=0;map.triggerRepaint();}
+ function clear(){resetPending();for(const t of allTiles())release(t);active.clear();staged.clear();plan=[];signature="";working=false;errors=0;retries=0;map.triggerRepaint();}
  function setOpacity(v){opacity=v;for(const m of [material,crownMat,trunkMat,...[...allTiles()].flatMap(t=>t.shadowMaterials||[])])if(m){m.opacity=v;const transparent=v<.999;if(transparent!==m.transparent){m.transparent=transparent;m.depthWrite=!transparent;m.needsUpdate=true;}}map.triggerRepaint();}
  let lastLight="";
  const layer={id:"ve-chm-3d",type:"custom",renderingMode:"3d",
@@ -159,8 +198,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    geos=Object.fromEntries(["near","mid","far"].map(lod=>[lod,[crown(0,lod),crown(1,lod),crown(2,lod)]]));trunkGeo=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeo.rotateX(Math.PI/2);
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
    renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;setOpacity(opacity);
-   worker=new Worker("canopy-landscape-worker.js?v=3");
-   worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}queue.push({job,mesh:e.data.mesh});if(!scheduled)scheduled=setTimeout(drain,0);};
+   worker=new Worker("canopy-landscape-worker.js?v=4");
+   worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}cacheMesh(job.key,e.data.mesh);queue.push({job,mesh:e.data.mesh});orderQueue();scheduleDrain();};
    worker.onerror=e=>{console.warn("Via Eolica CHM worker",e.message);errors+=pending.size;pending.clear();finish();};
   },
   render(gl,matrixValue){
@@ -173,15 +212,16 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    if(s){const key=s.mode+"/"+s.minute+"/"+s.night;if(key!==lastLight){lastLight=key;sun.position.set(s.sun.east,s.sun.south,Math.max(.01,s.sun.up));sun.intensity=s.night?0:1.55;ambient.intensity=s.night?.34:1.35;ambient.color.set(s.night?0x7188b9:0xe4f0ff);}}
    projection.fromArray(matrixValue).multiply(originMatrix);camera.projectionMatrix.copy(projection);camera.projectionMatrixInverse.copy(projection).invert();renderer.resetState();renderer.render(scene,camera);
   },
-  onRemove(){clear();worker?.terminate();worker=null;for(const r of [texture,forestTexture,material,crownMat,trunkMat,trunkGeo,...Object.values(geos||{}).flat(),renderer])r?.dispose();scene=renderer=null;lastLight="";viewPose=viewMatrix=null;}
+  onRemove(){clear();meshCache.clear();cacheBytes=0;worker?.terminate();worker=null;for(const r of [texture,forestTexture,material,crownMat,trunkMat,trunkGeo,...Object.values(geos||{}).flat(),renderer])r?.dispose();scene=renderer=null;lastLight="";viewPose=viewMatrix=null;}
  };
  function invalidateTerrain(){
    if(map.isMoving()||working||!scene)return;
     
-   const snapshot=[...active.values()];let i=0;
-   function next(){if(!scene||map.isMoving()||working||i>=snapshot.length)return;const t=snapshot[i++];if(active.get(t.job.key)===t&&t.group){const ground=terrain(t.job);if(ground.values.some((v,j)=>Math.abs(v-t.ground.values[j])>.25)){const replacement=buildTile(t.job,t.mesh,ground);release(t);active.set(t.job.key,replacement);staged.set(t.job.key,replacement);if(replacement.group)scene.add(replacement.group);map.triggerRepaint();}}setTimeout(next,30);}
+   const snapshot=[...active.values()],epoch=++terrainEpoch;let i=0;
+   function next(){if(epoch!==terrainEpoch||!scene||map.isMoving()||working||i>=snapshot.length)return;const t=snapshot[i++];if(active.get(t.job.key)===t&&t.group){const ground=terrain(t.job);if(ground.values.some((v,j)=>Math.abs(v-t.ground.values[j])>.25)){const replacement=buildTile(t.job,t.mesh,ground);release(t);active.set(t.job.key,replacement);if(staged.has(t.job.key))staged.set(t.job.key,replacement);if(replacement.group)scene.add(replacement.group);map.triggerRepaint();}}setTimeout(next,30);}
    next();
  }
- return {layer,setPlan,setOpacity,clear,invalidateTerrain,cameraPose};
+ return {layer,setPlan,setOpacity,clear,invalidateTerrain,cameraPose,metrics:()=>({active:active.size,staged:staged.size,pending:pending.size,queued:queue.length,cacheEntries:meshCache.size,cacheBytes,working,errors})};
 };
 })();
+

@@ -1,0 +1,37 @@
+name: Test progressive canopy streaming and realism
+on:
+  push:
+    branches: [test/canopy-streaming]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            canopy-height.js
+            canopy-landscape-core.js
+            canopy-landscape-layer.js
+            canopy-landscape-worker.js
+            tests/canopy-height.cjs
+            tests/canopy-landscape.cjs
+            tests/canopy-streaming.cjs
+            tests/canopy-streaming-webgl.cjs
+            tests/fixtures/chm-kavarna-clip.tif
+          sparse-checkout-cone-mode: false
+      - run: |
+          node --check canopy-landscape-layer.js
+          node --check canopy-landscape-worker.js
+          node tests/canopy-height.cjs
+          node tests/canopy-streaming.cjs
+      - run: |
+          mkdir -p _site/vendor
+          curl --fail --location --retry 2 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js' -o _site/vendor/three-0.160.1.min.js
+          curl --fail --location --retry 2 'https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js' -o _site/vendor/geotiff-2.1.3.js
+          node tests/canopy-landscape.cjs
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+          THREE_PATH="$PWD/_site/vendor/three-0.160.1.min.js" GEOTIFF_PATH="$PWD/_site/vendor/geotiff-2.1.3.js" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/canopy-streaming-webgl.cjs

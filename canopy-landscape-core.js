@@ -70,12 +70,14 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
   
   
  const lods=tiles.map(t=>lodAt(t.z>=18?Math.min(dist(t,true),dist(t)+r.near*.26):dist(t,true),pose.focal));
- const weights=tiles.map((t,i)=>lods[i]==="near"?5.8+1.5/(1+dist(t)/r.near):lods[i]==="mid"?3.2:1.55),sum=weights.reduce((a,b)=>a+b,0);
+ const weights=tiles.map((t,i)=>lods[i]==="near"?7.0:lods[i]==="mid"?3.2:1.55),sum=weights.reduce((a,b)=>a+b,0);
  const minimum=Math.min(1000,Math.floor(budget/Math.max(1,tiles.length))),remaining=Math.max(0,budget-minimum*tiles.length);
  return tiles.map((t,i)=>{
   const center=lnglat(t.x+.5,t.y+.5,t.z),metres=WORLD/2**t.z*Math.cos(center[1]*Math.PI/180),lod=lods[i],near=lod==="near";
   const triangles=minimum+Math.floor(remaining*weights[i]/sum/300)*300;
-  const spacing=near?1:lod==="mid"?2.7:Math.max(5,Math.min(11,dist(t,true)/450));
+  // Stable distance bands avoid recreating an otherwise identical far tile on tiny camera moves.
+  const farSpacing=Math.max(5,Math.min(11,dist(t,true)/450));
+  const spacing=near?1:lod==="mid"?2.7:farSpacing>=11?11:farSpacing>=9?9:farSpacing>=7?7:5;
   const size=clamp(Math.ceil(metres/spacing),12,near?112:lod==="mid"?144:128);
   return {...t,lod,near,size,triangles,metres,distanceM:Math.round(dist(t,true)),key:[t.z,t.x,t.y,lod,size,triangles].join("/")};
  });
@@ -179,3 +181,4 @@ function build(grid,n,types,job){
 }
 return {WORLD,R,LIMIT,valid,xy,lnglat,bounds,url,plan,cameraFromMatrix,lodAt,ranges,crowns,surface,build,leafColor,hash};
 });
+
