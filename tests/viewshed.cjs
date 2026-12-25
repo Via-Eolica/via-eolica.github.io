@@ -10,6 +10,19 @@ assert.equal(groups.length,2);assert.equal(groups[0].turbines.length,2);assert.e
 for(const t of groups[1].turbines){assert.equal(t.height,252);assert.equal(t.hub,166);assert.equal(t.rotor,172);assert.equal(t.quality,'project-scenario');}
 const catalogue=require('node:fs').existsSync(require('node:path').join(__dirname,'../data/wind-projects.geojson'))?JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname,'../data/wind-projects.geojson'),'utf8')):null;
 if(catalogue){for(const f of catalogue.features){const t=C.tip(f);assert.equal(t.height,252);assert.equal(t.rotor,172);assert.equal(t.hub,166);}console.log('PASS: Vestas model for all',catalogue.features.length,'catalogued project features');}
+// Use the checked-in imagery audit, not a synthetic cluster or inferred extra turbines.
+const audited=require('../data/wind-osm-audit.json');
+const auditedFeatures=Object.entries(audited.records).map(([id,row])=>feature(id,row[0],{audit_status:row[1]}));
+const vetrokom=C.parks({features:auditedFeatures},null).find(p=>p.id==='existing:vetrokom');
+assert.equal(vetrokom.turbines.length,29);
+assert.equal(vetrokom.referenceModel.name,'Fuhrländer FL 2500-90');
+assert.equal(vetrokom.name,'Ветроком (с Контакт Консулт)');
+for(const t of vetrokom.turbines){assert.equal(t.hub,85);assert.equal(t.rotor,90);assert.equal(t.height,130);assert.equal(t.quality,'historical-park-model');}
+const auditedMember=auditedFeatures.find(f=>f.id==='osm-6_3-2508');
+assert.equal(C.parks({features:[{...auditedMember,properties:{audit_status:'demolished'}}]},null).length,0);
+assert.equal(C.parks({features:[feature(auditedMember.id,[25.41461,42.73457],{})]},null).length,0);
+assert.equal(C.parks({features:[feature('unverified-extra',[25.4146,42.73457],{})]},null).length,0);
+console.log('PASS: Vetrokom combined park: 29 imagery-audited positions, historical model and exclusion safeguards');
 assert.equal(C.terrainHeight(128,0,0),0);assert.equal(C.terrainHeight(128,100,128),100.5);
 const pos=C.project(27.5,43);assert.deepEqual(C.unproject(...pos).map(v=>Math.round(v*1000)/1000),[27.5,43]);
 const define=(points,radius=1000,cell=50)=>C.createGrid(points,radius,cell);

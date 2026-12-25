@@ -6,6 +6,8 @@ const root=path.resolve(__dirname,'..');
 const tile=Buffer.from(fs.readFileSync(path.join(__dirname,'viewshed-tile.png.b64'),'utf8'),'base64');
 const feature=(id,lon,properties)=>({type:'Feature',id,geometry:{type:'Point',coordinates:[lon,43.5]},properties});
 const datasets={existing:{type:'FeatureCollection',features:[feature('a',28,{farm_code:'kaliakra',farm_name:'Test existing'}),feature('b',28.005,{farm_code:'kaliakra',farm_name:'Test existing'})]},projects:{type:'FeatureCollection',projects:[{id:'p',name:'Test project'}],features:[feature('c',28.01,{project_id:'p'})]}};
+const audit=require('../data/wind-osm-audit.json');
+for(const [id,row] of Object.entries(audit.records))datasets.existing.features.push({type:'Feature',id,geometry:{type:'Point',coordinates:row[0]},properties:{audit_status:row[1]}});
 const html=`<!DOCTYPE html><html lang="bg"><head><meta charset="utf-8"></head><body><div id="veToolsMenu"><div class="prow"></div></div><button id="veToolsButton">Tools</button><script>
 var listeners={},sources={dem:{type:'raster-dem',encoding:'terrarium',tileSize:256,maxzoom:13,tiles:['https://dem.example.test/{z}/{x}/{y}.png']}},layers=[{id:'wxnat-line',type:'line'}];
 var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>layers.find(l=>l.id===id),addSource:(id,s)=>{sources[id]=s},addLayer:(l,before)=>{const i=layers.findIndex(x=>x.id===before);if(i<0)layers.push(l);else layers.splice(i,0,l)},removeLayer:id=>{layers=layers.filter(l=>l.id!==id)},removeSource:id=>{delete sources[id]},fitBounds:()=>{},setPaintProperty:(id,k,v)=>{map.getLayer(id).paint[k]=v},on:(name,fn)=>{listeners[name]=fn}};
@@ -29,6 +31,14 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    assert.match(await page.locator('#veViewshedPanel').innerText(),/Теоретична видимост/);
    assert.doesNotMatch(await page.locator('#veViewshedPanel').innerText(),/Не е окончателна оценка по ОВОС/);
    await page.locator('#veViewshedPark option[value="existing:kaliakra"]').waitFor({state:'attached'});
+   await page.locator('#veViewshedPark').selectOption('existing:vetrokom');
+   const vetrokom=page.locator('.ve-vs-park').filter({hasText:'Ветроком'});
+   assert.match(await vetrokom.innerText(),/29 ВГ/);
+   assert.match(await vetrokom.innerText(),/FL 2500-90.*HH ~85 м.*RD 90 м.*След подмяна - непотвърдени параметри/);
+   await vetrokom.getByRole('checkbox').check();
+   assert.equal(await vetrokom.getByLabel('HH - главина (м)',{exact:true}).inputValue(),'85');
+   assert.equal(await vetrokom.getByLabel('RD - ротор (м)',{exact:true}).inputValue(),'90');
+   await vetrokom.getByRole('button',{name:/Премахни Ветроком/}).click();
    await page.locator('#veViewshedPark').selectOption('existing:kaliakra');await page.locator('#veViewshedPark').selectOption('project:p');
    console.log('Selection UI:',await page.locator('#veViewshedPanel').innerText());
    assert.match(await page.locator('#veViewshedPanel').innerText(),/Vestas V172-7.2 MW/);
