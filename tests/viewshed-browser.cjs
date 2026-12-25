@@ -6,15 +6,15 @@ const root=path.resolve(__dirname,'..');
 const tile=Buffer.from(fs.readFileSync(path.join(__dirname,'viewshed-tile.png.b64'),'utf8'),'base64');
 const feature=(id,lon,properties)=>({type:'Feature',id,geometry:{type:'Point',coordinates:[lon,43.5]},properties});
 const datasets={existing:{type:'FeatureCollection',features:[feature('a',28,{farm_code:'kaliakra',farm_name:'Test existing'}),feature('b',28.005,{farm_code:'kaliakra',farm_name:'Test existing'})]},projects:{type:'FeatureCollection',projects:[{id:'p',name:'Test project'}],features:[feature('c',28.01,{project_id:'p'})]}};
-const html=`<!DOCTYPE html><html lang="bg"><body><div id="veToolsMenu"><div class="prow"></div></div><button id="veToolsButton">Tools</button><script>
+const html=`<!DOCTYPE html><html lang="bg"><head><meta charset="utf-8"></head><body><div id="veToolsMenu"><div class="prow"></div></div><button id="veToolsButton">Tools</button><script>
 var listeners={},sources={dem:{type:'raster-dem',encoding:'terrarium',tileSize:256,maxzoom:13,tiles:['https://dem.example.test/{z}/{x}/{y}.png']}},layers=[{id:'wxnat-line',type:'line'}];
 var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>layers.find(l=>l.id===id),addSource:(id,s)=>{sources[id]=s},addLayer:(l,before)=>{const i=layers.findIndex(x=>x.id===before);if(i<0)layers.push(l);else layers.splice(i,0,l)},removeLayer:id=>{layers=layers.filter(l=>l.id!==id)},removeSource:id=>{delete sources[id]},fitBounds:()=>{},setPaintProperty:(id,k,v)=>{map.getLayer(id).paint[k]=v},on:(name,fn)=>{listeners[name]=fn}};
 </script><script src="viewshed-core.js" defer></script><script src="viewshed.js" defer></script></body></html>`;
 (async()=>{
  const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;
-   if(p==='/'){res.setHeader('content-type','text/html');res.end(html);return;}
+   if(p==='/'){res.setHeader('content-type','text/html; charset=utf-8');res.end(html);return;}
    if(p.startsWith('/data/wind-')){res.setHeader('content-type','application/json');res.end(JSON.stringify(p.includes('existing')?datasets.existing:datasets.projects));return;}
-   if(['/viewshed-core.js','/viewshed-worker.js','/viewshed.js'].includes(p)){res.setHeader('content-type','application/javascript');res.end(fs.readFileSync(path.join(root,p)));return;}
+   if(['/viewshed-core.js','/viewshed-worker.js','/viewshed.js'].includes(p)){res.setHeader('content-type','application/javascript; charset=utf-8');res.end(fs.readFileSync(path.join(root,p)));return;}
    res.writeHead(404);res.end();
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
