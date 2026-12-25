@@ -38,6 +38,8 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    assert.match(await page.locator('#veViewshedStatus').innerText(),/HH\/RD.*Test project/);
    await page.getByLabel('HH – главина (м)',{exact:true}).fill('100');await page.getByLabel('RD – ротор (м)',{exact:true}).fill('90');
    await page.getByLabel('Радиус (км)',{exact:true}).selectOption('5');
+   assert.equal(await page.locator('#veViewshedCanopy').isChecked(),true);
+   await page.locator('#veViewshedCanopy').uncheck();
    await page.locator('#veViewshedRun').click();
    try{await page.getByText('Анализът е готов.',{exact:true}).waitFor({timeout:60000});}catch(e){console.error('Analysis status:',await page.locator('#veViewshedStatus').innerText());throw e;}
    assert.equal(await page.evaluate(()=>map.getSource('ve-viewshed-source').url.startsWith('data:image/png')),true);

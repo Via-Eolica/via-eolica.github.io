@@ -37,13 +37,15 @@ jobs:
           node-version: '22'
       - run: |
           node --check viewshed-core.js
+          node --check viewshed-chm.js
           node --check viewshed-worker.js
           node --check viewshed.js
           node tests/viewshed.cjs
+          node tests/viewshed-chm.cjs
           node --check wind-projects.js
           node tests/wind-3d-scale.cjs
       - run: |
-          npm install --prefix "$RUNNER_TEMP/viewshed-deps" --no-save --no-audit --no-fund playwright-core@1.62.1 maplibre-gl@4.7.1
+          npm install --prefix "$RUNNER_TEMP/viewshed-deps" --no-save --no-audit --no-fund playwright-core@1.62.1 maplibre-gl@4.7.1 geotiff@2.1.3
           NODE_PATH="$RUNNER_TEMP/viewshed-deps/node_modules" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/viewshed-browser.cjs
-      - name: Real terrain and MapLibre integration
+      - name: Real terrain, vegetation CHM and MapLibre integration
         run: NODE_PATH="$RUNNER_TEMP/viewshed-deps/node_modules" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/viewshed-live.cjs

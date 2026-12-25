@@ -28,4 +28,18 @@ const twoParks=define([{...base,parkIndex:0},{...base,lon:base.lon+.002,parkInde
 const cumulative=run(twoParks,()=>0);assert.equal(cumulative.parkVisible[at(twoParks,600,0)],2,'two visible wind farms');
 const colored=C.colorize(a,2);assert.equal(colored.rgba.length,double.width*double.height*4);assert.equal(colored.stats.maxVisible,2);assert.equal(colored.stats.unknownCells,0);
 const far=define([{...base,height:1.7}],20000,400);a=run(far,()=>0,20000,1.7,100);assert.equal(a.visible[at(far,18000,0)],0,'curvature blocks distant low target');assert.equal(a.visible[at(far,1000,0)],1);
+// Canopy heights obstruct the sightline without raising the turbine or observer above ground.
+const chmRun=canopySample=>C.analyze({grid,radius:1000,eyeHeight:1.7,step:10,sample:()=>0,canopySample});
+const forestBelt=(x,y)=>x>x0+650/grid.scale&&x<x0+780/grid.scale?30:0;
+const screened=chmRun(forestBelt);
+assert.equal(screened.visible[at(grid,800,0)],0,'canopy along sightline screens turbine');
+assert.equal(screened.visible[at(grid,-800,0)],1,'opposite direction remains visible');
+const localIndex=at(grid,800,0),localX=grid.minX+(localIndex%grid.width+.5)*grid.pixel,localY=grid.minY+(Math.floor(localIndex/grid.width)+.5)*grid.pixel;
+const localForest=(x,y)=>Math.hypot(x-localX,y-localY)<1?30:0;
+assert.equal(chmRun(localForest).visible[at(grid,800,0)],0,'observer remains below opaque canopy');
+const missingCanopy=(x,y)=>x>x0+650/grid.scale&&x<x0+780/grid.scale?NaN:0;
+assert.equal(chmRun(missingCanopy).unknown[at(grid,800,0)],1,'missing CHM path is unknown');
+const noForest=chmRun(()=>0);
+assert.deepEqual(noForest.visible,run(grid,()=>0).visible,'zero recorded canopy preserves bare terrain');
+console.log('PASS: canopy path screening, local observer screen, missing CHM, zero canopy');
 console.log('PASS: farm grouping, source heights, DEM decoder, projections, flat terrain, ridge shadow, missing DEM, cumulative counts, radii, curvature, raster colors');
