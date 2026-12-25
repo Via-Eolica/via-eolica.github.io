@@ -66,7 +66,7 @@ assert.equal(ghostMat.toneMapped,false);
 ghostMat.dispose();
 console.log("PASS ghost matte transparency, no reflective material");
 
-const ctx={document:{readyState:"loading",addEventListener(){}}};
+const ctx={document:{readyState:"loading",addEventListener(){}},VeViewshedCore:require("../viewshed-core.js")};
 require("vm").runInNewContext(source.replace(/\}\)\(\);\s*$/,"globalThis.test={kaliakraTower,shadowShape};})();"),ctx);
 const originalBody=body.geometry,oldHub=new T.Vector3(view.getInt16(0,true)/200,view.getInt16(2,true)/200,view.getInt16(4,true)/200);
 const shape=ctx.test.shadowShape({hub:oldHub,body:originalBody,rotor});
