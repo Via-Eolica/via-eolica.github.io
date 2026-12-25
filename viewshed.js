@@ -64,6 +64,7 @@ function init(){
     modeLabel.textContent=tr('Показване на','Display');options(mode,[['turbines',tr('Брой видими турбини','Number of visible turbines')],['parks',tr('Брой видими паркове','Number of visible wind farms')]]);download.textContent=tr('Експорт CSV','Export CSV');
     run.textContent=tr('Изчисли','Calculate');cancel.textContent=tr('Спри','Cancel');clear.textContent=tr('Изчисти','Clear');
     opacityLabel.textContent=tr('Непрозрачност','Opacity');fit.textContent=tr('Покажи обхвата','Zoom to result');
+    for(const [control,label] of [[park,parkLabel],[radius,rLabel],[cell,cLabel],[eye,eLabel],[target,targetLabel],[mode,modeLabel],[opacity,opacityLabel]])control.setAttribute('aria-label',label.textContent);
     note.textContent=tr('Теоретична видимост на избраната височина на турбината при дадена височина на наблюдателя; релеф Terrarium (Mapzen/AWS), кривина на Земята, без атмосферна рефракция, растителност и сгради. Радиусът е около всяка ВГ; броят е от включените в анализа ВГ. Не е окончателна оценка по ОВОС.','Theoretical visibility to the selected turbine height at the chosen eye height; Terrarium terrain (Mapzen/AWS), Earth curvature, no atmospheric refraction, vegetation or buildings. Radius applies to each turbine. Screening only, not a final EIA.');
     renderCatalog();updatePark();if(result)renderResult();
   }
