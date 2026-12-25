@@ -3,11 +3,17 @@ on:
   push:
     paths:
       - 'viewshed*.js'
+      - 'wind-projects.js'
+      - 'tests/wind-3d-scale.cjs'
+      - 'data/wind-projects.geojson'
       - 'tests/viewshed*'
       - '.github/workflows/test-viewshed.yml'
   pull_request:
     paths:
       - 'viewshed*.js'
+      - 'wind-projects.js'
+      - 'tests/wind-3d-scale.cjs'
+      - 'data/wind-projects.geojson'
       - 'tests/viewshed*'
       - '.github/workflows/test-viewshed.yml'
 permissions:
@@ -21,6 +27,8 @@ jobs:
         with:
           sparse-checkout: |
             /viewshed*.js
+            /wind-projects.js
+            /tests/wind-3d-scale.cjs
             /tests/viewshed*
             /data/wind-projects.geojson
           sparse-checkout-cone-mode: false
@@ -32,6 +40,8 @@ jobs:
           node --check viewshed-worker.js
           node --check viewshed.js
           node tests/viewshed.cjs
+          node --check wind-projects.js
+          node tests/wind-3d-scale.cjs
       - run: |
           npm install --prefix "$RUNNER_TEMP/viewshed-deps" --no-save --no-audit --no-fund playwright-core@1.62.1 maplibre-gl@4.7.1
           NODE_PATH="$RUNNER_TEMP/viewshed-deps/node_modules" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/viewshed-browser.cjs
