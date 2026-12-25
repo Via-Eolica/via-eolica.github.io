@@ -1,0 +1,65 @@
+name: Probe bounded MZH WFS queries
+on:
+  push:
+    branches: [test/mzh-wfs-physical-blocks]
+    paths: ['.github/workflows/test-mzh-wfs-bbox.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check official WFS viewport selection and paging
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse, xml.etree.ElementTree as ET
+          BASE='http://inspire.mzh.government.bg:8080/geoserver/ows'
+          box=[25.38,42.64,25.40,42.66]
+          common={'service':'WFS','version':'2.0.0','request':'GetFeature','typeNames':'VectorData:Physical_Blocks_2025','bbox':','.join(map(str,box))+',urn:ogc:def:crs:OGC::CRS84','srsName':'EPSG:4326'}
+          def fetch(params,limit=5_000_000):
+              req=urllib.request.Request(BASE+'?'+urllib.parse.urlencode({**common,**params}),headers={'User-Agent':'Via-Eolica-WFS-compatibility-test/1.0'})
+              with urllib.request.urlopen(req,timeout=22) as r:
+                  d=r.read(limit+1)
+                  if len(d)>limit: raise ValueError('Exceeded bounded test size')
+                  return d
+          result={'bbox_lon_lat':box}
+          try:
+              root=ET.fromstring(fetch({'resultType':'hits'},100_000))
+              result['hits_response']=root.attrib
+              matched=int(root.attrib['numberMatched'])
+              if matched<=0: raise ValueError('No matching features in test bbox')
+              if matched>1000: raise ValueError('Unexpected hit count, stopping safely')
+              seen=set()
+              matches=[]
+              for start in range(0,min(matched,40),20):
+                  data=json.loads(fetch({'outputFormat':'application/json','count':20,'startIndex':start,'sortBy':'PHBIDENT'}))
+                  fs=data['features']
+                  if len(fs)!=min(20,matched-start): raise ValueError('Unexpected page length')
+                  page_ids=[]
+                  for feature in fs:
+                      p=feature['properties']; g=feature['geometry']
+                      assert g['type'] in ['Polygon','MultiPolygon'] and p.get('USAGEBUL') and p.get('PHBIDENT')
+                      ident=p['PHBIDENT']
+                      if ident in seen: raise ValueError('Duplicate ID during pagination')
+                      seen.add(ident);page_ids.append(ident)
+                      def xy(coords):
+                          if coords and isinstance(coords[0],(int,float)): yield coords[:2]
+                          else:
+                              for c in coords: yield from xy(c)
+                      coords=list(xy(g['coordinates']))
+                      x,y=zip(*coords); b=[min(x),min(y),max(x),max(y)]
+                      if b[2]<box[0] or b[0]>box[2] or b[3]<box[1] or b[1]>box[3]:
+                          raise ValueError('Response polygon envelope does not overlap requested bbox')
+                      matches.append(p['USAGEBUL'])
+                  result.setdefault('pages',[]).append({'startIndex':start,'returned':len(fs),'first_id':page_ids[0],'last_id':page_ids[-1]})
+              result['matched']=matched
+              result['verified_features']=len(seen)
+              result['land_use_classes']=sorted(set(matches))
+              result['status']='passed'
+          except Exception as e:
+              result['status']='failed';result['error']=type(e).__name__+': '+str(e)
+          print('VE_WFS_BBOX '+json.dumps(result,ensure_ascii=False))
+          if result['status']!='passed': raise SystemExit(1)
+          PY
