@@ -4,7 +4,7 @@
  */
 (function(root){
 "use strict";
-const SOURCE="ve-ne-cadastre", OVERVIEW=SOURCE+"-overview", MIN_ZOOM=9, DETAIL_ZOOM=12, MAX_FEATURES=125000;
+const SOURCE="ve-ne-cadastre", OVERVIEW=SOURCE+"-overview", FAR=SOURCE+"-far", MIN_ZOOM=0, OVERVIEW_ZOOM=9, DETAIL_ZOOM=12, MAX_FEATURES=125000;
 const PROVINCES={"Варна":158,"Добрич":215,"Шумен":149,"Търговище":190};
 const COLORS={
  territory:{
@@ -283,33 +283,43 @@ async function initialize(){
   enabled.onchange=()=>{apply();refresh();}; scopeProvince.onchange=()=>{municipalityOpts();apply();refresh();};scopeMunicipality.onchange=()=>{landOpts();apply();refresh();};scopeLand.onchange=()=>{apply();refresh();};
   s.opacity.oninput=apply;s.opacity.onchange=refresh;
  }
- const fillId=(s,kind="detail")=>(kind==="overview"?OVERVIEW:SOURCE)+"-"+s.theme.id;
+ const sourceId=kind=>kind==="far"?FAR:kind==="overview"?OVERVIEW:SOURCE;
+ const baseMode=()=>m.getZoom()<OVERVIEW_ZOOM?"far":"overview";
+ const fillId=(s,kind="detail")=>sourceId(kind)+"-"+s.theme.id;
  const lineId=(s,kind="detail")=>fillId(s,kind)+"-line";
- const labelId=kind=>(kind==="overview"?OVERVIEW:SOURCE)+"-labels";
+ const labelId=kind=>sourceId(kind)+"-labels";
  const enabledStates=()=>states.filter(s=>s.enabled.checked&&Number(s.opacity.value)>0&&[...s.classes.values()].some(x=>x.checked));
- function layerOptions(kind){return kind==="overview"?{source:OVERVIEW,"source-layer":"parcels",minzoom:MIN_ZOOM}:{source:SOURCE,minzoom:DETAIL_ZOOM};}
+ const progress=root.veLayerLoading?.create({id:"cadastre",map:m,labels:["Кадастър","Cadastre"],
+  active:()=>enabledStates().length>0,tileSource:()=>mode==="detail"?null:sourceId(mode),retry:()=>{progress?.cancel();refresh()}});
+ function layerOptions(kind){
+  if(kind==="far")return {source:FAR,"source-layer":"parcels",minzoom:MIN_ZOOM,maxzoom:OVERVIEW_ZOOM};
+  return kind==="overview"?{source:OVERVIEW,"source-layer":"parcels",minzoom:OVERVIEW_ZOOM}:{source:SOURCE,minzoom:DETAIL_ZOOM};
+ }
  function ensure(){
   if(!m.getSource(SOURCE))m.addSource(SOURCE,{type:"geojson",data:blank(),buffer:64,maxzoom:18,tolerance:0.1,attribution:"АГКК / КАИС — Отворени данни; Via Eolica"});
-  if(overviewReady&&!m.getSource(OVERVIEW)){
-   const url=new URL("data/cadastre-ne/overview-axis.pmtiles",document.baseURI).href;
+  if(overviewReady){
    if(!protocol){
     protocol=root.veSharedPMTilesProtocol;
     if(!protocol){protocol=new root.pmtiles.Protocol();root.maplibregl.addProtocol("pmtiles",protocol.tile);root.veSharedPMTilesProtocol=protocol;}
-    protocol.add(new root.pmtiles.PMTiles(url));
    }
-   m.addSource(OVERVIEW,{type:"vector",url:"pmtiles://"+url,attribution:"АГКК / КАИС — Отворени данни; Via Eolica (обзорни векторни плочки)"});
+   for(const [id,file] of [[OVERVIEW,"overview-axis.pmtiles"],[FAR,"overview-far.pmtiles"]]){
+    if(m.getSource(id))continue;
+    const url=new URL("data/cadastre-ne/"+file,document.baseURI).href;
+    protocol.add(new root.pmtiles.PMTiles(url));
+    m.addSource(id,{type:"vector",url:"pmtiles://"+url,attribution:"АГКК / КАИС — Отворени данни; Via Eolica (обзорни векторни плочки)"});
+   }
   }
   const style=m.getStyle(), anchor=(style.layers||[]).find(l=>l.id.startsWith("wxnat-")||l.id.startsWith("ve-wind-")||l.type==="symbol")?.id;
   const font=(style.layers||[]).map(l=>l.layout?.["text-font"]).find(a=>Array.isArray(a)&&a.length&&a.every(x=>typeof x==="string"));
-  for(const kind of ["overview","detail"]){
-   if(kind==="overview"&&!m.getSource(OVERVIEW))continue;
+  for(const kind of ["far","overview","detail"]){
+   if(!m.getSource(sourceId(kind)))continue;
    const opts=layerOptions(kind);
    for(const s of states){
     const id=fillId(s,kind),line=lineId(s,kind);
     if(!m.getLayer(id))m.addLayer({id,type:"fill",...opts,layout:{visibility:"none"},paint:{"fill-color":themeColor(s.theme.field,s.colors),"fill-opacity":0}},anchor);
-    if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":"#56483f","line-width":["interpolate",["linear"],["zoom"],9,0.10,12,0.2,17,0.7],"line-opacity":0.55}},anchor);
+    if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":"#56483f","line-width":["interpolate",["linear"],["zoom"],0,0.01,5,0.04,9,0.10,12,0.2,17,0.7],"line-opacity":0.55}},anchor);
    }
-   if(!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,7.5,12,8.5,16,10,19,11,22,12],"text-rotation-alignment":"map","text-pitch-alignment":"map","text-rotate":["to-number",["get","label_angle"],0],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":24,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#202020","text-halo-width":0}},anchor);
+   if(kind!=="far"&&!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,7.5,12,8.5,16,10,19,11,22,12],"text-rotation-alignment":"map","text-pitch-alignment":"map","text-rotate":["to-number",["get","label_angle"],0],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":24,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#202020","text-halo-width":0}},anchor);
   }
   apply();
  }
@@ -319,7 +329,7 @@ async function initialize(){
    const classes=[...s.classes].filter(([,v])=>v.checked).map(([code])=>code),codes=currentCodes(s);
    const filter=layerFilter(classes,codes,s.theme.field),visible=s.enabled.checked&&Number(s.opacity.value)>0&&classes.length>0;
    if(visible)activeFilters.push(filter);
-   for(const kind of ["overview","detail"]){
+   for(const kind of ["far","overview","detail"]){
     if(!m.getLayer(fillId(s,kind)))continue;
     for(const id of [fillId(s,kind),lineId(s,kind)]){m.setFilter(id,filter);m.setLayoutProperty(id,"visibility",visible&&mode===kind?"visible":"none");}
     m.setPaintProperty(fillId(s,kind),"fill-opacity",Number(s.opacity.value)/100);
@@ -373,28 +383,47 @@ async function initialize(){
   const token=++serial;if(busy){queued=true;abort?.abort();return;}busy=true;queued=false;abort=new AbortController();
   try{
    try{ensure();}catch(e){if(!m.getSource(SOURCE)&&!m.isStyleLoaded()){status.textContent="Зареждане на картата…";return;}throw e;}
-   const active=enabledStates();mode=overviewReady?"overview":"detail";apply();
-   if(!active.length){update([]);status.textContent="";return;}
-   if(m.getZoom()<MIN_ZOOM){update([]);status.textContent="Приближете картата до мащаб около 5 km.";return;}
+   const active=enabledStates();mode=overviewReady?baseMode():"detail";apply();
+   if(!active.length){update([]);progress?.cancel();status.textContent="";return;}
    if(m.getZoom()<DETAIL_ZOOM){
-    mode="overview";apply();update([]);status.textContent=overviewReady?"Обзорен кадастър · идентификатори според мащаба и дължината на имота.":overviewError?"Обзорният кадастър не се зарежда.":"Зареждане на обзорните плочки…";return;
+    mode=baseMode();apply();update([]);
+    if(overviewError){progress?.fail("Обзорният кадастър не се зарежда.",()=>{progress?.cancel();refresh()});status.textContent="Обзорният кадастър не се зарежда.";return;}
+    progress?.beginTiles();
+    status.textContent=overviewReady?(mode==="far"?"Обобщен кадастър · при приближаване се виждат отделните имоти.":"Обзорен кадастър · идентификатори според мащаба и дължината на имота."):"Зареждане на обзорните плочки…";
+    return;
    }
    const b=bbox(),dx=(b[2]-b[0])*.08,dy=(b[3]-b[1])*.08,padded=[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy];
    const set=new Map();for(const s of active){for(const r of selected(s))if(intersect(r.bbox,padded))set.set(r.code,r);}
-   if(!set.size){update([]);status.textContent="Няма избрани кадастрални данни в текущия изглед.";return;}
+   if(!set.size){update([]);progress?.cancel();status.textContent="Няма избрани кадастрални данни в текущия изглед.";return;}
    const entries=[...set.values()].flatMap(r=>r.parts.filter(p=>intersect(p.bbox,padded)).map(p=>({part:p,code:r.code})));
-   if(set.size>45||entries.reduce((n,x)=>n+x.part.bytes,0)>38*1024*1024||entries.reduce((n,x)=>n+x.part.count,0)>160000){update([]);status.textContent=overviewReady?"Обзорна геометрия · приближете за оригиналните граници.":"Приближете картата или ограничете обхвата.";return;}
-   if(!entries.length){update([]);status.textContent="Няма имоти в текущия изглед.";return;}
+   const totalBytes=entries.reduce((n,x)=>n+x.part.bytes,0);
+   if(set.size>45||totalBytes>38*1024*1024||entries.reduce((n,x)=>n+x.part.count,0)>160000){
+    update([]);mode="overview";apply();progress?.beginTiles();
+    status.textContent=overviewReady?"Обзорна геометрия · приближете за оригиналните граници.":"Приближете картата или ограничете обхвата.";return;
+   }
+   if(!entries.length){update([]);progress?.cancel();status.textContent="Няма имоти в текущия изглед.";return;}
+   progress?.beginParts(totalBytes,token);
    status.textContent="Зареждане на "+set.size+" землища…";const features=[];
    for(let i=0;i<entries.length;i+=5){
-    const chunk=await Promise.all(entries.slice(i,i+5).map(r=>readOne(r.part,r.code,padded,token,abort.signal)));
+    const chunk=await Promise.all(entries.slice(i,i+5).map(async r=>{
+     const items=await readOne(r.part,r.code,padded,token,abort.signal);
+     if(token===serial){progress?.advanceParts(token,r.part.bytes);const p=progress?.snapshot();if(p?.state==="parts")status.textContent="Зареждане на "+set.size+" землища · "+p.percent+"%";}
+     return items;
+    }));
     if(token!==serial)return;
-    for(const f of chunk)for(const item of f){features.push(item);if(features.length>MAX_FEATURES){update([]);status.textContent="Обзорна геометрия · увеличете мащаба за оригиналните граници.";return;}}
+    for(const f of chunk)for(const item of f){features.push(item);if(features.length>MAX_FEATURES){
+     update([]);mode="overview";apply();progress?.beginTiles(true);status.textContent="Обзорна геометрия · увеличете мащаба за оригиналните граници.";return;
+    }}
    }
-   if(token===serial){update(features);mode="detail";apply();status.textContent=features.length.toLocaleString("bg-BG")+" имота в текущия изглед."; }
-  }catch(e){if(token===serial&&e.name!=="AbortError"){update([]);mode="overview";apply();status.textContent=overviewReady?"Обзорна геометрия · подробните граници временно не са достъпни. Приближете или опитайте отново.":"Грешка при зареждане: "+e.message;console.error(e);}}
+   if(token===serial){update(features);mode="detail";apply();progress?.finishParts(token,SOURCE);status.textContent=features.length.toLocaleString("bg-BG")+" имота в текущия изглед.";}
+  }catch(e){if(token===serial&&e.name!=="AbortError"){
+   update([]);mode=baseMode();apply();
+   const message=overviewReady?"Обзорна геометрия · подробните граници временно не са достъпни.":"Грешка при зареждане: "+e.message;
+   status.textContent=message;progress?.fail(message,()=>{progress?.cancel();refresh()});console.error(e);
+  }}
   finally{busy=false;if(queued||token!==serial){queued=false;refresh();}}
  }
+
  function closePopup(){if(popup){popup.remove();popup=null;}}
  function hit(e){
   if(replay||root.wxRulerOn||root.wxAreaMode||!e?.point||!e?.lngLat||m.getZoom()<MIN_ZOOM)return null;
@@ -414,7 +443,9 @@ async function initialize(){
   closePopup();const p=f.properties,r=byCode.get(p.scope_ekatte),box=node("div");
   const classLabel=(key,code)=>manifest.classification[key].filter(x=>String(x.code)===String(code??"")).sort((a,b)=>b.count-a.count)[0]?.label;
   box.style.cssText="max-height:45vh;overflow:auto;min-width:220px";
-  box.append(node("strong","Поземлен имот · АГКК / КАИС"),node("h4",p.cadnum||"Идентификаторът липсва"));
+  const generalized=Number(p.generalized)===1||mode==="far";
+  if(generalized)box.append(node("strong","Обобщен кадастър · АГКК / КАИС"),node("small","Визуализация за отдалечен мащаб. Приближете за индивидуален имот и точни граници."));
+  else box.append(node("strong","Поземлен имот · АГКК / КАИС"),node("h4",p.cadnum||"Идентификаторът липсва"));
   for(const [label,value] of [["Област",r?.province],["Община",r?.municipality],["Землище",r?.land],["ЕКАТТЕ",r?.code],["Вид територия",p.purptype||classLabel("purp",p.purpcode)],["Начин на трайно ползване",p.usetype||classLabel("use",p.usecode)],["Вид собственост",p.proptype||classLabel("prop",p.propcode)],["Площ (м²)",p.AREA],["Стар идентификатор",p.oldident],["Категория",p.cattype]]){
    if(value!==undefined&&value!==null&&String(value)!==""){const row=node("div");row.append(node("strong",label+": "),node("span",String(value)));box.append(row);}
   }
@@ -427,7 +458,8 @@ async function initialize(){
  m.on("click",e=>{if(!hit(e))closePopup();});
  root.veResetRegionalCadastre=()=>{for(const s of states)s.enabled.checked=false;apply();refresh();};
  try{ensure();status.textContent="";}catch(e){status.textContent="Зареждане на картата…";}
- loadPMTiles().then(()=>{overviewReady=true;try{ensure();refresh();}catch(e){overviewError=e;console.error(e);}}).catch(e=>{overviewError=e;if(m.getZoom()<DETAIL_ZOOM&&enabledStates().length)status.textContent=e.message;});
+ loadPMTiles().then(()=>{overviewReady=true;try{ensure();refresh();}catch(e){overviewError=e;progress?.fail(e.message,()=>{progress?.cancel();refresh()});console.error(e);}}).catch(e=>{overviewError=e;if(m.getZoom()<DETAIL_ZOOM&&enabledStates().length){status.textContent=e.message;progress?.fail(e.message,()=>{progress?.cancel();refresh()});}});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize);else initialize();
 })(typeof window!=="undefined"?window:globalThis);
+

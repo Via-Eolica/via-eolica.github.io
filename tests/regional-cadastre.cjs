@@ -11,7 +11,7 @@ assert.deepEqual(api.geometryBBox({type:"Polygon",coordinates:[[[27,43],[28,44],
 const feature=api.normalizeFeature({geometry:{type:"Polygon",coordinates:[[[27,43],[28,43],[28,44],[27,43]]]},properties:{ekatte:"00084",cadnum:"00084.1.1",purpcode:"3",usecode:"3000",propcode:"5",place:"never expose",quarter:"never expose"}}, "00084").feature;
 assert.equal(feature.properties.scope_ekatte,"00084");assert.equal(feature.properties.place,undefined);assert.equal(feature.properties.quarter,undefined);
 assert.throws(()=>api.normalizeFeature(feature,"00031"));
-assert.equal(api.MIN_ZOOM,9);
+assert.equal(api.MIN_ZOOM,0);
 // Official NTP group anchors and geometric labels.
 const officialManifest=process.argv[2]&&JSON.parse(fs.readFileSync(process.argv[2],"utf8"));
 if(officialManifest){
@@ -26,3 +26,4 @@ const rect=(x,y)=>({type:"Polygon",coordinates:[[[27,43],[27+x,43],[27+x,43+y],[
 const longEast=api.labelMetrics(rect(.01,.001),"00084.1.1"),longNorth=api.labelMetrics(rect(.001,.01),"00084.1.1"),small=api.labelMetrics(rect(.0001,.00002),"00084.1.1");
 assert.equal(longEast.label_angle,0);assert.equal(Math.abs(longNorth.label_angle),90);assert.ok(small.label_minzoom>longEast.label_minzoom);
 console.log("PASS: NTP group/color anchors, parcel axis and scale thresholds.");
+

@@ -82,26 +82,26 @@ function start(){
  else panel.append(section);
 
  let protocol=null,loading=false,errorBound=false,clickBound=false,archive=null,failed=false, generation=0;
- const notice=document.createElement("div");
- notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");
- notice.style.cssText="position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:9999;max-width:85vw;padding:9px 13px;border-radius:8px;background:#fff;color:#163d28;box-shadow:0 2px 12px #0004;font:13px system-ui;display:none";
- const message=document.createElement("span"), retry=document.createElement("button");
- retry.type="button";retry.textContent="Опитай отново";retry.style.cssText="margin-left:8px;display:none";
- notice.append(message,retry);document.body.append(notice);
+ const progress=window.veLayerLoading?.create({id:"physical",map:m,labels:["Физически блокове","Physical blocks"],
+   active:()=>checkbox.checked&&chosenValues().length>0&&m.getZoom()>=5,tileSource:()=>SID,retry:retryPhysical});
  function showStatus(text,visible=false,error=false){
-   status.textContent=text;message.textContent=text;notice.style.display=visible?"block":"none";retry.style.display=error?"inline-block":"none";
+   status.textContent=text;
+   if(error){progress?.fail(text,retryPhysical);return;}
+   if(!checkbox.checked||!chosenValues().length||m.getZoom()<5){progress?.cancel();return;}
+   if(visible){progress?.beginTiles();const p=progress?.snapshot();if(p?.state==="tiles")status.textContent=text+" · "+p.percent+"%";}
+   else progress?.check();
  }
  function refreshStatus(){
    if(!checkbox.checked){showStatus("");return;}
    if(failed)return;
    if(!chosenValues().length){showStatus("Няма избрани класове.");return;}
-   if(loading||!m.getSource(SID)){showStatus("◌ Зареждане на физическите блокове…",true);return;}
-   if(m.getZoom()<5){showStatus("Приближете картата за физическите блокове.",true);return;}
-   if(!m.isSourceLoaded(SID)){showStatus("◌ Зареждане на физическите блокове…",true);return;}
+   if(loading||!m.getSource(SID)){showStatus("Зареждане на физическите блокове…",true);return;}
+   if(m.getZoom()<5){showStatus("Приближете картата за физическите блокове.");return;}
+   if(!m.isSourceLoaded(SID)){showStatus("Зареждане на физическите блокове…",true);return;}
    showStatus("Активен · "+chosenValues().length+" класа.");
  }
  function fail(e){failed=true;showStatus("Неуспешно зареждане на физическите блокове.",true,true);console.error(e);}
- retry.addEventListener("click",()=>{if(loading)return;failed=false;archive=null;for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SID))m.removeSource(SID);toggle();});
+ function retryPhysical(){if(loading)return;failed=false;archive=null;for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SID))m.removeSource(SID);progress?.beginTiles(true);toggle();}
  m.on("sourcedata",e=>{if(e.sourceId===SID)refreshStatus();});
  m.on("idle",refreshStatus);m.on("zoomend",refreshStatus);
  function chosenValues(){return [...classInputs].filter(([,input])=>input.checked).map(([v])=>v);}
@@ -166,7 +166,7 @@ function start(){
      generation++;failed=false;showStatus("Слоят е скрит.");return;
    }
    if(loading)return;
-   loading=true;failed=false;const token=++generation;showStatus("◌ Зареждане на физическите блокове…",true);
+   loading=true;failed=false;const token=++generation;progress?.beginTiles(true);showStatus("Зареждане на физическите блокове…",true);
    try{
      if(!archive){
        archive=new window.pmtiles.PMTiles(ARCHIVE_URL);
@@ -179,7 +179,7 @@ function start(){
    finally{loading=false;if(checkbox.checked&&token!==generation)toggle();else refreshStatus();}
  }
  checkbox.addEventListener("change",toggle);
- m.on("style.load",()=>{if(checkbox.checked&&archive)try{ensure();}catch(e){fail(e);}});
+ m.on("style.load",()=>{if(checkbox.checked&&archive)try{progress?.beginTiles(true);ensure();}catch(e){fail(e);}});
  updateCount();
   
  checkbox.checked=false;
@@ -202,4 +202,5 @@ function loadLib(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",loadLib);else loadLib();
 })();
+
 

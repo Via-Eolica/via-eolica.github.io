@@ -2,7 +2,11 @@ const {chromium}=require("playwright-core");
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const root=process.cwd();
 const archive=path.resolve(process.argv[2]||"ne-cadastre-overview.pmtiles");
+const far=path.resolve(process.argv[3]||"ne-cadastre-far.pmtiles");
 const files={
+ "/data/cadastre-ne/overview-far.pmtiles":[far,"application/octet-stream"],
+ "/gis-layer-loading.js":[path.join(root,"gis-layer-loading.js"),"application/javascript"],
+ "/gis-layer-loading.css":[path.join(root,"gis-layer-loading.css"),"text/css"],
  "/regional-cadastre.js": [path.join(root,"regional-cadastre.js"),"application/javascript"],
  "/data/cadastre-ne/manifest.json": [path.join(root,"data/cadastre-ne/manifest.json"),"application/json"],
  "/data/cadastre-ne/overview-axis.pmtiles": [archive,"application/octet-stream"],
@@ -10,7 +14,7 @@ const files={
  "/vendor/pmtiles.js":[path.join(root,"node_modules/pmtiles/dist/pmtiles.js"),"application/javascript"]
 };
 const html=`<!DOCTYPE html><html lang="bg"><meta charset="utf-8"><style>body{margin:0}#map{position:absolute;inset:0 0 0 330px;}#panel{position:absolute;inset:0 auto 0 0;width:315px;overflow:auto;background:white}</style><div id="map"></div><aside id="panel"></aside>
-<script src="/maplibre.js"></script><script src="/vendor/pmtiles.js"></script>
+<link rel="stylesheet" href="/gis-layer-loading.css"><script src="/gis-layer-loading.js"></script><script src="/maplibre.js"></script><script src="/vendor/pmtiles.js"></script>
 <script>
 window.map=new maplibregl.Map({container:"map",style:{version:8,sources:{},glyphs:"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",layers:[{id:"background",type:"background",paint:{"background-color":"#e6e4df"}}]},center:[26.236037037,42.982041516],zoom:9.1,maxZoom:22,attributionControl:false,preserveDrawingBuffer:true});
 </script><script src="/regional-cadastre.js" defer></script></html>`;
@@ -39,6 +43,19 @@ const server=http.createServer((req,res)=>{
  const land=manifest.settlements.find(r=>r.code==="47130");
  await owner.locator("select").nth(0).selectOption(land.province);await owner.locator("select").nth(1).selectOption(land.municipality);await owner.locator("select").nth(2).selectOption(land.code);
  await owner.locator(":scope > label input[type=checkbox]").first().check();
+ await page.evaluate(()=>map.jumpTo({center:[26.236037037,42.982041516],zoom:5.2,pitch:0,bearing:0}));
+ await page.waitForFunction(()=>map.getLayer("ve-ne-cadastre-far-ownership")&&map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1),{},{timeout:90000});
+ const territory=page.locator(".ve-ne-theme").nth(0),purposeFar=page.locator(".ve-ne-theme").nth(1);
+ for(const theme of [territory,purposeFar]){
+   await theme.locator(":scope > summary").click();
+   await theme.locator("select").nth(0).selectOption(land.province);await theme.locator("select").nth(1).selectOption(land.municipality);await theme.locator("select").nth(2).selectOption(land.code);
+   await theme.locator(":scope > label input[type=checkbox]").first().check();
+ }
+ await page.waitForFunction(()=>["territory","purpose","ownership"].every(t=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-"+t]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1&&!f.properties.cadnum)),{},{timeout:90000});
+ console.log("PASS: actual generalized land scope 47130 visible independently in all three themes at zoom 5.2; no invented parcel identifiers.");
+ for(const theme of [territory,purposeFar])await theme.locator(":scope > label input[type=checkbox]").first().uncheck();
+ await purposeFar.locator(":scope > summary").click();
+ await page.evaluate(()=>map.jumpTo({center:[26.236037037,42.982041516],zoom:9.1,pitch:0,bearing:0}));
  await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-ownership"]}).some(f=>f.properties.cadnum==="47130.501.3"),{},{timeout:90000});
  const low=await page.evaluate(()=>({scale:map.getZoom(),parcels:map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-ownership"]}).filter(f=>f.properties.cadnum==="47130.501.3").map(f=>f.properties),labels:map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-labels"]}).map(f=>f.properties.cadnum)}));
  assert.equal(low.parcels[0].label_angle,42);assert.equal(low.parcels[0].label_minzoom,16.5);assert.ok(!low.labels.includes("47130.501.3"));
@@ -70,3 +87,4 @@ const server=http.createServer((req,res)=>{
  await page.locator("#veRegionalCadastrePanel > details > label input[type=checkbox]").first().uncheck();assert.equal(await page.evaluate(()=>map.getLayoutProperty("ve-ne-cadastre-labels","visibility")),"none");
  }finally{await browser.close();server.close();}
 })().catch(err=>{console.error(err);server.close();process.exitCode=1;});
+

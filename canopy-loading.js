@@ -15,8 +15,9 @@ function init(){
    toast.style.display=loading?"block":"none";
    if(loading){
      toast.textContent=/3D/.test(status)?"◌ Зареждане на 3D растителността…":"◌ Зареждане на растителността…";
-     const other=[...document.querySelectorAll('[role="status"]')].find(e=>e!==toast&&/Зареждане на физическите блокове|Loading physical blocks/i.test(e.textContent)&&e.getBoundingClientRect().height>0);
-     toast.style.top=other?"116px":"76px";
+     const stack=document.getElementById("veGISLoadNotices");
+     if(stack&&toast.parentElement!==stack){stack.append(toast);Object.assign(toast.style,{position:"static",top:"auto",left:"auto",transform:"none",maxWidth:"100%",width:"100%",boxSizing:"border-box"});}
+     if(!stack)toast.style.top="76px";
    }
  }
  new MutationObserver(sync).observe(panel,{childList:true,subtree:true,characterData:true});
@@ -24,3 +25,4 @@ function init(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
+
