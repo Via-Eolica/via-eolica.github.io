@@ -1,0 +1,43 @@
+name: Verify aligned right controls and immersive fullscreen
+on:
+  push:
+    branches: [feature/right-controls-fullscreen-20261226, test/right-controls-fullscreen-live-20261226]
+    paths: ['right-controls-fullscreen.js','right-controls-fullscreen.css','tests/right-controls-fullscreen.cjs','.github/workflows/verify-right-controls-fullscreen.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            right-controls-fullscreen.js
+            right-controls-fullscreen.css
+            tests/right-controls-fullscreen.cjs
+          sparse-checkout-cone-mode: false
+      - run: |
+          node --check right-controls-fullscreen.js
+          node --check tests/right-controls-fullscreen.cjs
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+      - name: Preflight the proposed controls on the real map
+        if: github.ref_name != 'test/right-controls-fullscreen-live-20261226'
+        run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/right-controls-fullscreen.cjs
+      - name: Wait for exact public assets
+        if: github.ref_name == 'test/right-controls-fullscreen-live-20261226'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 80); do
+            if curl -fsSL "https://via-eolica.github.io/right-controls-fullscreen.js?v=1&check=$i" -o /tmp/right.js && cmp right-controls-fullscreen.js /tmp/right.js &&
+               curl -fsSL "https://via-eolica.github.io/right-controls-fullscreen.css?v=1&check=$i" -o /tmp/right.css && cmp right-controls-fullscreen.css /tmp/right.css; then
+              break
+            fi
+            sleep 10
+          done
+          cmp right-controls-fullscreen.js /tmp/right.js
+          cmp right-controls-fullscreen.css /tmp/right.css
+      - name: Verify the deployed desktop and touch experience
+        if: github.ref_name == 'test/right-controls-fullscreen-live-20261226'
+        run: LIVE=1 CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/right-controls-fullscreen.cjs

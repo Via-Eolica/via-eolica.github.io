@@ -328,6 +328,22 @@ jobs:
           if js not in s:s=s.replace("</head>",js+"\n</head>",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Align right-side controls and enable idle hiding in fullscreen
+        run: |
+          set -euo pipefail
+          node --check right-controls-fullscreen.js
+          cp right-controls-fullscreen.js right-controls-fullscreen.css _site/
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          css='<link rel="stylesheet" href="right-controls-fullscreen.css?v=1">'
+          js='<script src="right-controls-fullscreen.js?v=1" defer></script>'
+          assert "</head>" in s and "</body>" in s
+          if css not in s:s=s.replace("</head>",css+"\n</head>",1)
+          if js not in s:s=s.replace("</body>",js+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py
