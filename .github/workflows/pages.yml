@@ -245,6 +245,23 @@ jobs:
           s=p.read_text(encoding="utf-8").replace("jica-water-layers.js?v=stats2","jica-water-layers.js?v=allstats1").replace("geological-overlay.js?v=7","geological-overlay.js?v=cadastre8").replace("viewshed.js?v=6","viewshed.js?v=7").replace("ve-language.js?v=1","ve-language.js?v=2")
           p.write_text(s,encoding="utf-8")
           PYCODE
+      - name: Install verified Northeast regional cadastre controls
+        run: |
+          set -euo pipefail
+          node --check regional-cadastre.js
+          node tests/regional-cadastre.cjs data/cadastre-ne/manifest.json
+          install -D -m 0644 data/cadastre-ne/manifest.json _site/data/cadastre-ne/manifest.json
+          cp regional-cadastre.js _site/regional-cadastre.js
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          tag='<script src="regional-cadastre.js?v=ne20261226-1" defer></script>'
+          if tag not in s:
+              assert "</body>" in s
+              s=s.replace("</body>",tag+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py

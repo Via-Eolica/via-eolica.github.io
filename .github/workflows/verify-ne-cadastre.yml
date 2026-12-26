@@ -1,0 +1,29 @@
+name: Verify Northeast regional cadastre
+on:
+  push:
+    branches: [feature/ne-regional-cadastre-20261226]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            regional-cadastre.js
+            data/cadastre-ne/manifest.json
+            tests/regional-cadastre.cjs
+            tests/regional-cadastre-browser.cjs
+            scripts/verify-ne-cadastre.py
+          sparse-checkout-cone-mode: false
+      - run: |
+          node --check regional-cadastre.js
+          node tests/regional-cadastre.cjs data/cadastre-ne/manifest.json
+      - run: python3 scripts/verify-ne-cadastre.py data/cadastre-ne/manifest.json
+      - name: Browser controls and direct data fetch
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/regional-cadastre-browser.cjs
