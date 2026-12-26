@@ -38,7 +38,7 @@ function alignMenu(){
  const {panel,nodes}=found;
  const header=panel.querySelector(":scope > .phead");
  if(!header)return;
- let cursor=header;
+ let cursor=panel.querySelector(':scope > #veThemeTabs')||header;
  for(const node of nodes){
    if(!node)continue;
    if(cursor.nextElementSibling!==node)panel.insertBefore(node,cursor.nextElementSibling);
