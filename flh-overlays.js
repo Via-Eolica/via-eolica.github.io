@@ -4,6 +4,7 @@
 const SCHEME="veflh";
 const STOPS=[2000,2250,2500,2750,3000,3250,3500,3750];
 const COLORS=["#d0e7f8","#afcff1","#88b9e6","#5a9ed8","#3285c5","#2069ac","#154c90","#0b2f6d"];
+window.veFLHLegendColor=p=>{const n=Number(p?.flh);if(!Number.isFinite(n))return null;let index=0;for(let i=1;i<STOPS.length;i++)if(n>=STOPS[i])index=i;return COLORS[index];};
 const LAYERS=[
  {id:"flh-pgn",name:"FLH (базов слой)"},
  {id:"flh-constrained",name:"FLH (constrained)"},

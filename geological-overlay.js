@@ -20,6 +20,7 @@ async function loadStats(c){
 }
 window.veGeologicalStatsSources=()=>manifest?manifest.layers.map(c=>({
  id:prefix+c.id,name:"МРРБ · "+c.name,available:true,selected:!!controls.get(c.id)?.cb.checked,
+ colorFor:p=>c.legend.find(x=>Math.round(Number(x.value)*1000)===Math.round(Number(p[c.hazardField])*1000))?.color||"#888888",
  attribute:c.hazardField,attributes:c.fields,group:p=>String(p[c.hazardField]??"Неуточнено"),
  method:"GeoJSON · пълни геометрии"+(c.repairs.length?" (коригирани дефекти)":""),
  fetchData:()=>loadStats(c)

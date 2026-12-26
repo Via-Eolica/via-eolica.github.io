@@ -166,7 +166,8 @@ function init(){
    const unsupported=(name,reason)=>out.push({id:"unsupported-"+out.length,name,available:false,reason});
    const birds=$("veNatBirdsToggle")?.checked??false,habitats=$("veNatHabitatsToggle")?.checked??false;
    const nature={name:"Натура 2000",fetchData:fetchNatura,approximate:true,method:"GeoJSON · опростени граници",
-     group:p=>({A:"Птици (SPA)",B:"Местообитания (SCI/SAC)",C:"Птици и местообитания"}[p.t]||"Други"),attribute:"t",attributes:["t","c","b","n"]};
+     colorFor:p=>["A","C"].includes(p.t)?"#1976d2":p.t==="B"?window.wxNatColor?.()||"#2e7d32":null,
+      group:p=>({A:"Птици (SPA)",B:"Местообитания (SCI/SAC)",C:"Птици и местообитания"}[p.t]||"Други"),attribute:"t",attributes:["t","c","b","n"]};
    add({...nature,id:"natura",selected:birds||habitats});
    add({...nature,id:"natura-birds",name:"Натура 2000 - птици (SPA)",selected:false,filter:p=>p.t==="A"||p.t==="C"});
    add({...nature,id:"natura-habitats",name:"Натура 2000 - местообитания (SCI/SAC)",selected:false,filter:p=>p.t==="B"||p.t==="C"});
@@ -179,24 +180,27 @@ function init(){
    add({
      id:"protected",name:"Защитени територии",fetchData:fromJson(window.wxZztUrl||"protected.json"),
      selected:Boolean(window.wxZztOn),approximate:true,method:"GeoJSON · опростени граници",
+     colorFor:p=>window.wxZztColor?.(p)||null,
      group:p=>String(p.t||p.cat||p.type||"Защитена територия"),
      attribute:"t",attributes:["t","cat","type","n","i"]
    });
    add({
      id:"soil",name:"Почвена карта",fetchData:fromJson("soil.geojson"),
      selected:Boolean($("soilPanel")?.querySelector('input[type="checkbox"]')?.checked),
+     colorFor:p=>window.veSoilLegendColor?.(p)||null,
      group:p=>String(p.FAOSMU||p.soilGroup||p.BG_LEGENDE||"Без код"),
      attribute:"FAOSMU",attributes:["FAOSMU","soilGroup","BG_LEGENDE","TEXTURE"]
    });
    for(const cfg of (window.veGeologicalStatsSources?.()||[]))add(cfg);
    for(const cfg of (window.veJicaStatsSources?.({includeHidden:true})||[])){
-     add({id:"ve-jica-"+cfg.id,name:cfg.name,fetchData:cfg.fetchData,selected:!!cfg.selected,
+     add({id:"ve-jica-"+cfg.id,name:cfg.name,fetchData:cfg.fetchData,selected:!!cfg.selected,colorFor:cfg.colorFor,
        group:p=>String(p.type||p.KIND||p.CLASS||cfg.name),attributes:cfg.attributes?.length?cfg.attributes:["type","KIND","CLASS","NAME","CODE"]});
    }
    const physical=window.vePhysicalStatsSource?.({includeHidden:true,allClasses:true});
-   if(physical)out.push(physical);
+   if(physical)out.push({...physical,colorFor:p=>window.vePhysicalLegendColor?.(p)||null});
    else unsupported("МЗХ · Физически блокове","Оригиналните геометрии все още не са достъпни за статистика.");
-   for(const cfg of (window.VeStatisticsSources?.sources()||[]))add(cfg);
+   for(const cfg of (window.VeStatisticsSources?.sources()||[]))add(cfg.id.startsWith("flh-")?{...cfg,colorFor:p=>window.veFLHLegendColor?.(p)||null}:cfg);
+   for(const cfg of (window.veRegionalCadastreStatsSources?.()||[]))add(cfg);
    const viewshed=window.veViewshedStatsSource?.();if(viewshed)add(viewshed);
    else unsupported("Анализ на видимостта - резултат","Първо изчисли видимостта на картата.");
    unsupported("Кадастър - INSPIRE WMS","Няма проверен пълен векторен източник за пространствено пресичане; WMS показва изображения.");
@@ -277,7 +281,7 @@ function init(){
  const overlaps=(a,b)=>a&&b&&a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
  function identify(f,index){
    const p=f.properties||{};
-   for(const k of ["c","i","ID","id","OBJECTID","FID","fid","BLOCK_ID","ident","IDENT","code"]){
+   for(const k of ["cadnum","c","i","ID","id","OBJECTID","FID","fid","BLOCK_ID","ident","IDENT","code"]){
      if(p[k]!=null&&String(p[k]).trim())return String(p[k]);
    }
    return f.id!=null?String(f.id):String(index+1);
@@ -300,6 +304,7 @@ function init(){
      const src=selected[pos];status.textContent="Зареждане и пресичане: "+src.name+" ("+(pos+1)+"/"+selected.length+")…";
      const aggregates=new Map(),localDetails=[];let failures=0;
      const attribute=src.attribute||"Категория";
+     const colors=window.VeStatisticsCharts?.makeColorResolver(src,mapRef());
      const method=src.method||(src.approximate?"Приблизително":"GeoJSON");
      const accept=(p,hit,featureId,featureLabel)=>{
        const category=src.attribute&&p[src.attribute]!=null&&String(p[src.attribute]).trim()?
@@ -309,6 +314,7 @@ function init(){
            category,count:0,area_m2:0,length_m:0,points:0,method});
        const row=aggregates.get(category);
        row.count++;row.area_m2+=hit.area;row.length_m+=hit.length;row.points+=hit.points;
+       window.VeStatisticsCharts?.mergeColor(row,colors?.(p));
        localDetails.push({layer:src.name,attribute,category,
          feature_id:featureId,feature_name:featureLabel||"",
          intersection_m2:hit.area,intersection_dka:hit.area/1000,intersection_ha:hit.area/10000,
@@ -377,6 +383,7 @@ function init(){
    const extent=C.extent(A);let completed=0,allCandidates=0;
    for(const target of selected){
      const rows=new Map(),local=[];let B=[];
+     const colors=window.VeStatisticsCharts?.makeColorResolver(target,mapRef());
      try{
        if(extent)B=await get(target,extent);
        const method=labelMethod(src)+" / "+labelMethod(target);
@@ -387,6 +394,7 @@ function init(){
            if(!rows.has(key))rows.set(key,{reference:src.name,reference_attribute:src.attribute||"Категория",reference_category:ka,
              layer:target.name,attribute:target.attribute||"Категория",category:kb,count:0,area_m2:0,length_m:0,points:0,touches:0,reference_area_m2:aa,method});
            const row=rows.get(key);row.count++;row.area_m2+=h.area;row.length_m+=h.length;row.points+=h.points;if(h.touch)row.touches++;
+           window.VeStatisticsCharts?.mergeColor(row,colors?.(b.f.properties||{}));
            const fa=a.area;
            if(details.length+local.length>=200000)throw Error("Над 200 000 общо пресичания. Намали обхвата или броя на слоевете.");
            local.push({reference:src.name,reference_attribute:row.reference_attribute,reference_category:ka,reference_id:identify(a.f,a.index),reference_name:featureName(a.f),
@@ -411,6 +419,7 @@ function init(){
    heading.textContent=layerMode?r.reference+" · "+fmt(r.referenceCount)+" референтни обекта · "+r.details.length+" пресечени двойки · "+(r.scope?"Текущ изглед на картата":"Целият обхват на слой A"):
      (r.zone?"Натура 2000 · "+r.zone.label+" · ":"Площ на полигона: ")+fmt(r.polygon_m2)+" m² · "+r.summary.length+" реда обобщение · "+r.details.length+" пресечени обекта.";
    results.append(heading);
+   try{window.VeStatisticsCharts?.render(results,r);}catch(e){console.warn("Statistics charts:",e);}
    const table=document.createElement("table"),thead=document.createElement("thead"),tr=document.createElement("tr");
    for(const label of layerMode?["Слой A","Атрибут A","Стойност A","Слой B","Атрибут B","Стойност B","Пресечени двойки","Площ (дка)","Дял от A (%)","Дължина (м)","Точки","Само допиране","Метод"]:["Слой","Атрибут","Стойност","Пресичания","Площ (дка)",
       r.zone?"Дял от зоната (%)":"Дял (%)","Дължина (м)","Точки","Метод"]){

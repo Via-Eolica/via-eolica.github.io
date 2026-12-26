@@ -205,7 +205,7 @@ async function initialize(){
  const currentCodes=s=>selected(s).map(x=>x.code);
  function setOptions(el,opts,first,keep=true){
   const old=el.value;el.replaceChildren();let def=node("option",first);def.value="";el.append(def);
-  for(const [value,name] of opts){const option=node("option",name);option.value=value;el.append(option);}
+  for(const [value,name] of opts){const option=node("option",name);option.value=value;option.dataset.vePlace="";el.append(option);}
   if(keep&&opts.some(([v])=>v===old))el.value=old;
  }
  function labelled(container,label,element){
@@ -272,9 +272,10 @@ async function initialize(){
   search.oninput=()=>{
    const q=search.value.toLocaleLowerCase("bg").trim();
    if(q&&!searchOpen)searchOpen=new Map(groupNodes.map(x=>[x.el,x.el.open]));
-   for(const {row} of rowItems)row.style.display=row.dataset.search.includes(q)?"flex":"none";
+   const matches=x=>(x.label+" "+(root.veI18n?.english(x.label)||"")+" "+x.code).toLocaleLowerCase("bg").includes(q);
+   for(const {row,x} of rowItems)row.style.display=matches(x)?"flex":"none";
    for(const {el,items} of groupNodes){
-    const ok=!q||items.some(x=>(x.label+" "+x.code).toLocaleLowerCase("bg").includes(q));el.style.display=ok?"":"none";
+    const ok=!q||items.some(matches);el.style.display=ok?"":"none";
     if(q&&ok)el.open=true;else if(!q&&searchOpen)el.open=searchOpen.get(el);
    }
    if(!q)searchOpen=null;
@@ -383,6 +384,36 @@ async function initialize(){
   }
   return items.filter(x=>intersect(x.bbox,b)).map(x=>x.feature);
  }
+ // Statistics use only complete, checksum-verified original shards, never the generalized map tiles.
+ let statsCache=null;
+ async function cadastreStatsData({bbox:bounds,progress}){
+  if(!Array.isArray(bounds)||bounds.length!==4||!bounds.every(Number.isFinite)||bounds[0]>bounds[2]||bounds[1]>bounds[3])throw Error("За кадастрална статистика начертай полигон или ограничи текущия изглед.");
+  const key=bounds.join(","),entries=rows.filter(r=>intersect(r.bbox,bounds)).flatMap(r=>r.parts.filter(p=>intersect(p.bbox,bounds)).map(part=>({part,code:r.code})));
+  if(entries.reduce((n,x)=>n+x.part.count,0)>60000||entries.reduce((n,x)=>n+x.part.bytes,0)>24*1024*1024)throw Error("Кадастралната справка обхваща твърде много имоти. Намали полигона или текущия изглед.");
+  if(statsCache?.key===key)return statsCache.promise;
+  const signal=new AbortController().signal;
+  const promise=(async()=>{
+   const out=[];
+   for(let i=0;i<entries.length;i+=3){
+    const chunk=await Promise.all(entries.slice(i,i+3).map(async ({part,code})=>{
+     const items=partCache.get(part.path)?.items||await decodePart(await fetchPart(part,signal),part,code);
+     return items.filter(x=>intersect(x.bbox,bounds)).map(x=>x.feature);
+    }));
+    for(const items of chunk)for(const f of items)out.push(f);
+    progress?.("Кадастър: "+Math.min(i+3,entries.length)+"/"+entries.length);
+   }
+   return {type:"FeatureCollection",features:out};
+  })();
+  statsCache={key,promise};
+  try{return await promise;}catch(e){if(statsCache?.promise===promise)statsCache=null;throw e;}
+ }
+ root.veRegionalCadastreStatsSources=()=>states.map(s=>{
+  const byClass=new Map(s.colors.map(x=>[x.code,x]));
+  return {id:"cadastre-"+s.theme.id,name:"Кадастър · "+s.theme.title,selected:false,requiresScope:true,
+   fetchData:cadastreStatsData,method:"GeoJSONL gzip · оригинални кадастрални граници",
+   group:p=>{const code=String(p[s.theme.field]??"");const item=byClass.get(code);return item?item.label+(code?" ("+code+")":""):"Неуточнена"+(code?" ("+code+")":"");},
+   colorFor:p=>byClass.get(String(p[s.theme.field]??""))?.color||"#999999"};
+ });
  async function refresh(){
   const token=++serial;if(busy){queued=true;abort?.abort();return;}busy=true;queued=false;abort=new AbortController();
   try{
@@ -446,12 +477,12 @@ async function initialize(){
   const f=hit(e);if(!f)return oldHandle?.(e,list)||false;
   closePopup();const p=f.properties,r=byCode.get(p.scope_ekatte),box=node("div");
   const classLabel=(key,code)=>manifest.classification[key].filter(x=>String(x.code)===String(code??"")).sort((a,b)=>b.count-a.count)[0]?.label;
-  box.style.cssText="max-height:45vh;overflow:auto;min-width:220px";
+  box.className="ve-cadastre-popup";box.style.cssText="max-height:45vh;overflow:auto;min-width:220px";
   const generalized=Number(p.generalized)===1||mode==="far";
   if(generalized)box.append(node("strong","Обобщен кадастър · АГКК / КАИС"),node("small",Number(p.representative)===1?"Представителна точка в реален имот. Контурът не се различава в този мащаб. Приближете за точни граници.":"Визуализация за отдалечен мащаб. Приближете за индивидуален имот и точни граници."));
   else box.append(node("strong","Поземлен имот · АГКК / КАИС"),node("h4",p.cadnum||"Идентификаторът липсва"));
   for(const [label,value] of [["Област",r?.province],["Община",r?.municipality],["Землище",r?.land],["ЕКАТТЕ",r?.code],["Вид територия",p.purptype||classLabel("purp",p.purpcode)],["Начин на трайно ползване",p.usetype||classLabel("use",p.usecode)],["Вид собственост",p.proptype||classLabel("prop",p.propcode)],["Площ (м²)",p.AREA],["Стар идентификатор",p.oldident],["Категория",p.cattype]]){
-   if(value!==undefined&&value!==null&&String(value)!==""){const row=node("div");row.append(node("strong",label+": "),node("span",String(value)));box.append(row);}
+   if(value!==undefined&&value!==null&&String(value)!==""){const row=node("div");const span=node("span",String(value));if(["Област","Община","Землище"].includes(label))span.dataset.vePlace="";row.append(node("strong",label+": "),span);box.append(row);}
   }
   const b=node("button","Информация от другите слоеве");b.type="button";b.onclick=()=>{closePopup();replay=true;try{m.fire("click",{lngLat:e.lngLat,point:m.project(e.lngLat),originalEvent:e.originalEvent});}finally{replay=false;}};box.append(b);
   popup=new root.maplibregl.Popup({maxWidth:"350px",closeOnClick:false}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);return true;

@@ -10,6 +10,7 @@ const USAGE_PALETTE=[["Земеделски земи",[["Обработваем�
 const CATEGORIES=USAGE_PALETTE.flatMap(group=>group[1]);
 const COLOR_EXPR=["match",["get","USAGEBUL"],...CATEGORIES.flat(),"#8F9397"];
 const ALL_VALUES=new Set(CATEGORIES.map(item=>item[0]));
+const legendColors=new Map(CATEGORIES);window.vePhysicalLegendColor=p=>legendColors.get(String(p?.USAGEBUL??""))||"#8F9397";
 function getMap(){
  try{if(typeof map!=="undefined"&&map&&map.addSource)return map;}catch(_){}
  return window.map&&window.map.addSource?window.map:null;

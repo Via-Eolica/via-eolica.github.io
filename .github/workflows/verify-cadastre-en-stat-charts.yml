@@ -1,0 +1,55 @@
+name: Verify bilingual cadastre and spatial statistics charts
+on:
+  push:
+    branches: [feature/cadastre-en-stat-charts-20261226, test/cadastre-en-stat-charts-live-20261226]
+    paths: ['regional-cadastre.js','ve-language.js','polygon-statistics.js','statistics-charts.*','tests/statistics-charts.cjs','tests/cadastre-en-stat-charts.cjs','.github/workflows/verify-cadastre-en-stat-charts.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            regional-cadastre.js
+            ve-language.js
+            polygon-statistics.js
+            statistics-charts.js
+            statistics-charts.css
+            physical-blocks-overlay.js
+            flh-overlays.js
+            geological-overlay.js
+            jica-water-layers.js
+            data/cadastre-ne/manifest.json
+            tests/statistics-charts.cjs
+            tests/cadastre-en-stat-charts.cjs
+            tests/regional-cadastre.cjs
+          sparse-checkout-cone-mode: false
+      - run: |
+          set -euo pipefail
+          for p in *.js; do node --check "$p"; done
+          node tests/statistics-charts.cjs
+          node tests/regional-cadastre.cjs data/cadastre-ne/manifest.json
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+      - name: Preflight actual map and polygon report
+        if: github.ref_name != 'test/cadastre-en-stat-charts-live-20261226'
+        run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/cadastre-en-stat-charts.cjs
+      - name: Wait for publicly deployed assets
+        if: github.ref_name == 'test/cadastre-en-stat-charts-live-20261226'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 80); do
+            ok=1
+            for p in regional-cadastre.js ve-language.js polygon-statistics.js statistics-charts.js statistics-charts.css; do
+              curl -fsSL "https://via-eolica.github.io/$p?check=$i" -o "/tmp/$p" && cmp "$p" "/tmp/$p" || ok=0
+            done
+            if [ "$ok" = 1 ]; then break; fi
+            sleep 10
+          done
+          for p in regional-cadastre.js ve-language.js polygon-statistics.js statistics-charts.js statistics-charts.css; do cmp "$p" "/tmp/$p"; done
+      - name: Verify the deployed public map
+        if: github.ref_name == 'test/cadastre-en-stat-charts-live-20261226'
+        run: LIVE=1 CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/cadastre-en-stat-charts.cjs

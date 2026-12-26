@@ -31,7 +31,7 @@ window.veJicaStatsSources=function({includeHidden=false}={}){
    const cb=document.querySelector('input[data-jica="'+cfg[0]+'"]');
    return includeHidden||cb&&cb.checked;
  }).map(cfg=>({
-   id:cfg[0],name:"JICA · "+cfg[1],type:cfg[3],selected:!!document.querySelector('input[data-jica="'+cfg[0]+'"]')?.checked,
+   id:cfg[0],name:"JICA · "+cfg[1],type:cfg[3],colorFor:()=>cfg[4],selected:!!document.querySelector('input[data-jica="'+cfg[0]+'"]')?.checked,
    attributes:(()=>{
      const keys=new Set();
      const features=cache.get(cfg[0])?.features||[];

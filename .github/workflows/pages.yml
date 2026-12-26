@@ -344,6 +344,23 @@ jobs:
           if js not in s:s=s.replace("</body>",js+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Integrate bilingual cadastral controls and report charts
+        run: |
+          set -euo pipefail
+          node --check statistics-charts.js
+          node --check regional-cadastre.js
+          node --check polygon-statistics.js
+          node --check ve-language.js
+          node tests/statistics-charts.cjs
+          cp statistics-charts.js statistics-charts.css _site/
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8").replace("regional-cadastre.js?v=ne20261226-4","regional-cadastre.js?v=ne20261226-5").replace("ve-language.js?v=2","ve-language.js?v=3").replace("polygon-statistics.js?v=13","polygon-statistics.js?v=14").replace("physical-blocks-overlay.js?v=cadastre-ne-4","physical-blocks-overlay.js?v=cadastre-ne-5").replace("flh-overlays.js?v=5","flh-overlays.js?v=6").replace("jica-water-layers.js?v=allstats1","jica-water-layers.js?v=allstats2").replace("geological-overlay.js?v=cadastre8","geological-overlay.js?v=cadastre9")
+          assert "</head>" in s
+          s=s.replace("</head>",'<link rel="stylesheet" href="statistics-charts.css?v=1">\n<script src="statistics-charts.js?v=1" defer></script>\n</head>',1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py

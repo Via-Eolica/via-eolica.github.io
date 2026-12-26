@@ -1,0 +1,13 @@
+const assert=require("node:assert/strict");const C=require("../statistics-charts.js");
+const style={getStyle:()=>({layers:[{id:"sample-fill",type:"fill",paint:{"fill-color":["match",["get","kind"],"a","#ff0000","b","#0000ff","#999999"]}}]})};
+const resolve=C.makeColorResolver({id:"sample"},style);
+assert.equal(resolve({kind:"a"}),"#ff0000");assert.equal(resolve({kind:"b"}),"#0000ff");
+assert.equal(C.evaluate(["step",["get","flh"],"#aa0000",2500,"#00bb00"],{flh:2700}),"#00bb00");
+assert.equal(C.evaluate(["case",["in",["get","t"],["literal",["A","C"]]],"#1976d2","#2e7d32"],{t:"C"}),"#1976d2");
+const row={layer:"test",attribute:"kind",category:"A",area_m2:7500,count:1};C.mergeColor(row,resolve({kind:"a"}));C.mergeColor(row,resolve({kind:"a"}));assert.equal(row.chartColor,"#ff0000");
+const b={layer:"test",attribute:"kind",category:"B",area_m2:2500,count:1};C.mergeColor(b,resolve({kind:"b"}));
+const d=C.valuesFor([row,b],C.metricDefinitions[0]);assert.equal(d.total,10);assert.equal(d.data[0].share,.75);assert.equal(d.data[1].share,.25);
+C.mergeColor(row,resolve({kind:"b"}));assert.equal(row.chartColor,null);
+assert.equal(C.chartGroups({summary:[row,b,{...b,layer:"other"}]}).length,2);
+assert.equal(C.valuesFor([{area_m2:0}],C.metricDefinitions[0]).data.length,0);
+console.log("PASS: verified legend colours, mixed-colour fallback, chart units, shares and per-layer grouping");
