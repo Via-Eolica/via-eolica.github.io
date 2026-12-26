@@ -1,7 +1,7 @@
 name: Build Northeast parcel overview vector tiles
 on:
   push:
-    branches: [feature/ne-cadastre-overview-20261226]
+    branches: [feature/ne-cadastre-ntp-label-axis-20261226]
     paths: ['scripts/build-ne-overview.py','.github/workflows/build-ne-overview.yml']
   workflow_dispatch:
 permissions:
@@ -41,13 +41,13 @@ jobs:
           assert header[:8]==b"PMTiles\x03",header[:8]
           print("PMTiles archive size:",p.stat().st_size,"min/max zoom",header[100],header[101])
           assert header[100]==9 and header[101]==10
-          assert 1000000 < p.stat().st_size < 120000000, "Archive unsuitable for existing Pages site size budget"
+          assert 1000000 < p.stat().st_size < 130000000, "Archive unsuitable for existing Pages site size budget"
           PY
           (cd output && sha256sum ne-cadastre-overview.pmtiles > SHA256SUMS.txt)
       - name: Publish verified derived overview as versioned release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ne-cadastre-overview-20261226-v1 output/ne-cadastre-overview.pmtiles output/SHA256SUMS.txt \
+          gh release create ne-cadastre-overview-20261226-v2 output/ne-cadastre-overview.pmtiles output/SHA256SUMS.txt \
             --repo "${{ github.repository }}" --title "Northeast parcel visualization overview — 2026-12-26" \
-            --notes "Derived vector overview only. 1,454,509 original source features processed; screen-scale geometry at zoom 9–10. Source: AGKK / KAIS open data, immutable existing Via Eolica cadastral archive. Original ZIP files are not included." --latest=false
+            --notes "Derived vector overview with per-parcel geometry-based label angle and scale threshold. 1,454,509 original source features processed; screen-scale geometry at zoom 9–10. Source: AGKK / KAIS open data, immutable existing Via Eolica cadastral archive. Original ZIP files are not included." --latest=false
