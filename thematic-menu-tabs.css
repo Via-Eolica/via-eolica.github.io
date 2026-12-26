@@ -1,35 +1,25 @@
-/* Compact thematic navigation; same glass drawer, independent from map layers. */
-#panel:has(> #veThemeTabs){box-sizing:border-box;width:min(326px,calc(100vw - 20px))}
-#panel > #veThemeTabs{
-  position:sticky;top:-10px;z-index:5;
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
-  padding:7px 0 8px;margin:0 0 4px;
-  background:var(--glass-strong,#fff);
-  border-bottom:1px solid var(--border,#bbb);
-  color:var(--fg,#24313a);
-  font:12px/1.3 system-ui,'Segoe UI',Roboto,sans-serif;
+/* Full-width thematic accordion, retaining Via Eolica's own colors and glass drawer. */
+#panel[data-ve-menu-accordion="1"]{box-sizing:border-box;width:min(326px,calc(100vw - 20px))}
+#panel > .ve-theme-toggle{
+  box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;
+  gap:10px;width:calc(100% + 24px);min-height:38px;margin:0 -12px;padding:8px 12px;
+  border:0;border-bottom:1px solid var(--border,#bbb);border-radius:0;
+  background:var(--glass-bg,#f5f6f7);color:var(--fg,#24313a);
+  font:650 12px/1.35 system-ui,'Segoe UI',Roboto,sans-serif;
+  text-align:left;cursor:pointer;
 }
-#panel > #veThemeTabs > button{
-  display:block;min-width:0;min-height:34px;
-  padding:5px 5px 6px;border:1px solid var(--border,#bbb);
-  border-bottom-width:2px;border-radius:6px;
-  background:transparent;color:inherit;
-  font:600 11.5px/1.25 system-ui,'Segoe UI',Roboto,sans-serif;
-  text-align:center;cursor:pointer;overflow-wrap:normal;
+#panel > .ve-theme-toggle:first-of-type{border-top:1px solid var(--border,#bbb)}
+#panel > .ve-theme-toggle::after{
+  content:"+";display:grid;place-items:center;flex:0 0 18px;width:18px;height:18px;
+  border:1px solid var(--border,#aaa);border-radius:4px;
+  font:500 15px/1 system-ui,sans-serif;color:var(--muted,#555);
 }
-#panel > #veThemeTabs > button[hidden]{display:none!important}
-#panel > #veThemeTabs > button:hover{background:var(--hover,rgba(100,120,140,.12))}
-#panel > #veThemeTabs > button[aria-pressed="true"]{
-  border-color:var(--accent,#2563eb);
+#panel > .ve-theme-toggle[aria-expanded="true"]{
   background:var(--hover,rgba(37,99,235,.10));color:var(--accent,#2563eb);
-  font-weight:700;
 }
-#panel > #veThemeTabs > button:focus-visible{
-  outline:2px solid var(--accent,#2563eb);outline-offset:1px;
-}
-/* Existing layer styles include ID selectors with display:block!important.
-   The more specific mask must win without changing any inline styles. */
+#panel > .ve-theme-toggle[aria-expanded="true"]::after{content:"−";color:var(--accent,#2563eb);border-color:var(--accent,#2563eb)}
+#panel > .ve-theme-toggle:hover{background:var(--hover,rgba(100,120,140,.12))}
+#panel > .ve-theme-toggle:focus-visible{outline:2px solid var(--accent,#2563eb);outline-offset:-2px}
 #panel#panel > [data-ve-tab-hidden="true"]{display:none!important}
-@media (max-width:480px){
-  #panel > #veThemeTabs > button{min-height:38px}
-}
+#panel > [data-ve-tab-group]:not([data-ve-tab-hidden]){box-sizing:border-box;max-width:100%}
+@media (max-width:480px){#panel > .ve-theme-toggle{min-height:42px;padding-block:10px}}

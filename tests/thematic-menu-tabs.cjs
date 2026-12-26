@@ -26,18 +26,29 @@ const server=http.createServer((req,res)=>{
  try {
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  await page.goto("http://127.0.0.1:"+server.address().port);
- await page.waitForSelector("#veThemeTabs");
+ await page.waitForSelector("#veThemeAccordion-energy");
  const panel=page.locator("#panel");
- const tab=id=>panel.locator('[data-ve-theme-tab="'+id+'"]');
- assert.equal(await tab("energy").getAttribute("aria-pressed"),"true");
- assert.equal(await panel.locator('[data-ve-tab-group="energy"]:visible').count(),6);
- assert.equal(await panel.locator("#vePhysicalPanel").isVisible(),false,"high-specificity legacy CSS must not show inactive layer");
- assert.equal(await panel.locator("#veJicaPanel").isVisible(),false);
+ const tab=id=>panel.locator('#veThemeAccordion-'+id);
+ assert.equal(await panel.locator('[data-ve-tab-group]:visible').count(),0,"start collapsed");
+ assert.equal(await panel.locator('.ve-theme-toggle:visible').count(),8);
+ assert.equal(await panel.locator("#vePhysicalPanel").isVisible(),false,"high-specificity legacy CSS must not show collapsed layers");
  await page.evaluate(html=>{document.getElementById("panel").insertAdjacentHTML("beforeend",html);},section("veRegionalCadastrePanel"));
  await page.waitForSelector('#veRegionalCadastrePanel[data-ve-tab-group="cadastre"]',{state:"attached"});
+ const verifyOrder=async()=>{
+  const actual=await panel.evaluate(p=>Array.from(p.children).filter(e=>e.matches(".ve-theme-toggle,[data-ve-tab-group]")).map(e=>e.id));
+  const order=["veThemeAccordion-all",...Object.entries(expected).flatMap(([k,ids])=>["veThemeAccordion-"+k,...ids])];
+  assert.deepEqual(actual,order);
+ };
+ await verifyOrder();
  for(const [key,ids] of Object.entries(expected)){
    await tab(key).click();
-   assert.deepEqual((await panel.locator("[data-ve-tab-group]:visible").evaluateAll(els=>els.map(el=>el.id))).sort(),ids.slice().sort(),key);
+   assert.equal(await tab(key).getAttribute("aria-expanded"),"true");
+   assert.deepEqual((await panel.locator('[data-ve-tab-group]:visible').evaluateAll(els=>els.map(el=>el.id))),ids,key);
+   // Every layer is physically below the corresponding full-width header.
+   const last=panel.locator("#"+ids[ids.length-1]);
+   assert.ok((await last.boundingBox()).y>(await tab(key).boundingBox()).y);
+   await tab(key).click();assert.equal(await tab(key).getAttribute("aria-expanded"),"false");
+   assert.equal(await panel.locator('[data-ve-tab-group]:visible').count(),0);
  }
  await tab("cadastre").click();
  const cadastral=panel.locator("#veRegionalCadastrePanel");
@@ -46,26 +57,33 @@ const server=http.createServer((req,res)=>{
  await cadastral.locator("select").selectOption("Варна");
  await cadastral.locator("details > summary").click();
  await page.evaluate(()=>window.savedControl=document.querySelector("#veRegionalCadastrePanel input[type=checkbox]"));
- await tab("nature").click();await tab("land").click();await tab("cadastre").click();
+ await tab("nature").click();assert.equal(await tab("cadastre").getAttribute("aria-expanded"),"true","themes independently expandable");
+ await tab("cadastre").click();assert.equal(await cadastral.isVisible(),false);
+ await tab("cadastre").click();
  assert.equal(await cadastral.locator("input[type=checkbox]").isChecked(),true);
  assert.equal(await cadastral.locator("input[type=range]").inputValue(),"37");assert.equal(await cadastral.locator("select").inputValue(),"Варна");
  assert.equal(await cadastral.locator("details").evaluate(d=>d.open),false);
  assert.equal(await page.evaluate(()=>window.savedControl===document.querySelector("#veRegionalCadastrePanel input[type=checkbox]")),true);
- await tab("all").click();
+ await tab("all").click();assert.equal(await tab("all").getAttribute("aria-expanded"),"true");
  assert.equal(await panel.locator("[data-ve-tab-group]:visible").count(),Object.values(expected).flat().length);
  assert.equal(await panel.locator(".ve-native-source").isVisible(),false);
- assert.equal(await panel.locator(":scope > .phead + #veThemeTabs").count(),1);
+ await tab("all").click();assert.equal(await panel.locator("[data-ve-tab-group]:visible").count(),0);
  await tab("water").click();await page.reload();
- await page.waitForSelector("#veThemeTabs");
- assert.equal(await tab("water").getAttribute("aria-pressed"),"true");
- await page.evaluate(()=>document.documentElement.lang="en");await page.waitForFunction(()=>document.querySelector('#veThemeTabs > button[data-ve-theme-tab="water"]').textContent==="Water");
- await page.evaluate(()=>document.documentElement.lang="bg");await page.waitForFunction(()=>document.querySelector('#veThemeTabs > button[data-ve-theme-tab="water"]').textContent==="Води");
+ await page.waitForSelector("#veThemeAccordion-water");
+ assert.equal(await tab("water").getAttribute("aria-expanded"),"true");
+ await page.evaluate(()=>document.documentElement.lang="en");await page.waitForFunction(()=>document.querySelector('#veThemeAccordion-water span').textContent==="Water");
+ await page.evaluate(()=>document.documentElement.lang="bg");await page.waitForFunction(()=>document.querySelector('#veThemeAccordion-water span').textContent==="Води");
  await page.evaluate(()=>document.getElementById("panel").insertAdjacentHTML("beforeend",'<section id="future" class="psec">Бъдещ слой</section>'));
  await tab("other").waitFor();await tab("other").click();assert.equal(await panel.locator("#future").isVisible(),true);
- await tab("all").click();await tab("all").press("Home");assert.equal(await tab("energy").getAttribute("aria-pressed"),"true");
- await page.setViewportSize({width:320,height:844});await tab("cadastre").click();
- let dims=await panel.evaluate(p=>({scrollWidth:p.scrollWidth,clientWidth:p.clientWidth,width:p.getBoundingClientRect().width,viewport:innerWidth,nav:p.querySelector("#veThemeTabs").getBoundingClientRect().width}));
- assert.ok(dims.scrollWidth<=dims.clientWidth+1&&dims.width<=dims.viewport&&dims.nav<=dims.clientWidth,JSON.stringify(dims));
- console.log("PASS: all seven themes and All; direct original controls and layer states preserved; sticky ordering, specificity, dynamic arrivals, fallback, Bulgarian/English, saved tab, keyboard and mobile width.");
+ await tab("all").click();await tab("all").click();
+ await tab("all").focus();await tab("all").press("ArrowDown");assert.equal(await tab("energy").evaluate(e=>e===document.activeElement),true);
+ await tab("energy").press("Space");assert.equal(await tab("energy").getAttribute("aria-expanded"),"true");
+ await tab("energy").click();
+ await page.setViewportSize({width:320,height:844});
+ const dims=await panel.evaluate(p=>({scrollWidth:p.scrollWidth,clientWidth:p.clientWidth,width:p.getBoundingClientRect().width,viewport:innerWidth,edge:p.getBoundingClientRect().left+p.clientLeft,buttons:[...p.querySelectorAll(":scope > .ve-theme-toggle")].map(b=>({left:b.getBoundingClientRect().left,width:b.getBoundingClientRect().width}))}));
+ assert.ok(dims.scrollWidth<=dims.clientWidth+1&&dims.width<=dims.viewport,JSON.stringify(dims));
+ assert.ok(dims.buttons.every(b=>Math.abs(b.left-dims.edge)<2&&Math.abs(b.width-dims.clientWidth)<2),JSON.stringify(dims));
+ await tab("land").click();assert.equal(await panel.locator("#vePhysicalPanel").isVisible(),true);
+ console.log("PASS: full-width expandable theme headers, direct controls directly beneath them, collapsed start, independent expansion and collapse, All, retained control state, dynamically added layers, keyboard, Bulgarian/English, 320px mobile edge-to-edge.");
  }finally{await browser.close();server.close();}
 })().catch(err=>{console.error(err);server.close();process.exitCode=1;});

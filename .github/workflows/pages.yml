@@ -270,7 +270,7 @@ jobs:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
-      - name: Integrate independent thematic tabs into the left layer menu
+      - name: Integrate full-width thematic accordion into the left layer menu
         run: |
           set -euo pipefail
           node --check thematic-menu-tabs.js
@@ -278,9 +278,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8").replace("thematic-layer-order.js?v=10","thematic-layer-order.js?v=11")
-          css='<link rel="stylesheet" href="thematic-menu-tabs.css?v=1">'
-          js='<script src="thematic-menu-tabs.js?v=1" defer></script>'
+          s=p.read_text(encoding="utf-8").replace("thematic-layer-order.js?v=10","thematic-layer-order.js?v=12")
+          css='<link rel="stylesheet" href="thematic-menu-tabs.css?v=2">'
+          js='<script src="thematic-menu-tabs.js?v=2" defer></script>'
           assert "</head>" in s and "</body>" in s
           if css not in s:s=s.replace("</head>",css+"\n</head>",1)
           if js not in s:s=s.replace("</body>",js+"\n</body>",1)

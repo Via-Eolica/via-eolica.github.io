@@ -36,9 +36,10 @@ function panelSections(){
 function alignMenu(){
  const found=panelSections();if(!found)return;
  const {panel,nodes}=found;
+ if(panel.dataset.veMenuAccordion==="1")return; // themed menu owns only the control order, not map layers
  const header=panel.querySelector(":scope > .phead");
  if(!header)return;
- let cursor=panel.querySelector(':scope > #veThemeTabs')||header;
+ let cursor=header;
  for(const node of nodes){
    if(!node)continue;
    if(cursor.nextElementSibling!==node)panel.insertBefore(node,cursor.nextElementSibling);

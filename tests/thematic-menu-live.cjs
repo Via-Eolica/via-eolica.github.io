@@ -12,36 +12,37 @@ const expected={
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  page.on("pageerror",e=>console.log("Page error:",e.message));
  if(process.env.LIVE!=="1"){
-   // Run the changed menu and ordering module against the currently published
-   // application and its actual DOM before changing any production files.
-   await page.route(/\/thematic-layer-order\.js(?:\?|$)/,r=>r.fulfill({contentType:"application/javascript",body:fs.readFileSync("thematic-layer-order.js","utf8")}));
+   // Substitute the proposed assets in the real published application.
+   for(const [name,type] of [["thematic-layer-order.js","application/javascript"],["thematic-menu-tabs.js","application/javascript"],["thematic-menu-tabs.css","text/css"]]){
+     await page.route(new RegExp("/"+name.replaceAll(".","\\.")+"(?:\\?|$)"),r=>r.fulfill({contentType:type,body:fs.readFileSync(name,"utf8")}));
+   }
  }
- await page.goto("https://via-eolica.github.io/?theme-menu-tabs-test=20261226",{waitUntil:"domcontentloaded",timeout:120000});
+ await page.goto("https://via-eolica.github.io/?theme-menu-accordion-test=20261226",{waitUntil:"domcontentloaded",timeout:120000});
  await page.waitForFunction(()=>typeof map!=="undefined"&&map&&map.getStyle?.()&&document.querySelectorAll("#veRegionalCadastrePanel .ve-ne-theme").length===3,{},{timeout:120000});
- if(process.env.LIVE!=="1"){
-  await page.addStyleTag({path:"thematic-menu-tabs.css"});
-  await page.addScriptTag({path:"thematic-menu-tabs.js"});
- }
  const panel=page.locator("#panel");if(!await panel.isVisible())await page.locator("#menubtn").click();
- const tab=id=>panel.locator('[data-ve-theme-tab="'+id+'"]');
+ const tab=id=>panel.locator('#veThemeAccordion-'+id);
  await tab("energy").waitFor({timeout:60000});
  const missing=async()=>await page.evaluate(ids=>ids.filter(id=>!document.getElementById(id)),Object.values(expected).flat());
  try{await page.waitForFunction(ids=>ids.every(id=>document.getElementById(id)),Object.values(expected).flat(),{timeout:120000});}
  catch(e){throw Error("Existing layer controls not loaded: "+JSON.stringify(await missing()));}
- const inventory=await panel.evaluate(p=>Array.from(p.children).map(e=>({id:e.id,group:e.dataset.veTabGroup||null,caption:(e.querySelector("summary,.psh,.ve-flat-title")?.textContent||"").trim(),className:e.className})));
- console.log("Actual left-menu inventory:",JSON.stringify(inventory));
+ const inventory=await panel.evaluate(p=>Array.from(p.children).filter(e=>e.matches(".ve-theme-toggle,[data-ve-tab-group]")).map(e=>e.id));
+ const required=["veThemeAccordion-all",...Object.entries(expected).flatMap(([k,ids])=>["veThemeAccordion-"+k,...ids])];
+ console.log("Actual accordion ordering:",JSON.stringify(inventory));
+ assert.deepEqual(inventory,required);
+ assert.equal(await panel.locator("[data-ve-tab-group]:visible").count(),0);
  for(const [key,ids] of Object.entries(expected)){
    await tab(key).click();
-   await page.waitForFunction(key=>document.getElementById("panel").dataset.veThemeTab===key,key);
    const visible=await panel.locator("[data-ve-tab-group]:visible").evaluateAll(els=>els.map(e=>e.id));
-   for(const id of ids)assert.ok(visible.includes(id),"Expected visible in "+key+": "+id+" visible="+visible.join(","));
-   assert.ok(visible.every(id=>ids.includes(id)),"Unexpected layer in "+key+": "+visible.join(","));
-   assert.equal(await panel.locator(":scope > .phead + #veThemeTabs").count(),1);
+   assert.deepEqual(visible,ids,key);
+   assert.equal(await tab(key).getAttribute("aria-expanded"),"true");
+   const head=await tab(key).boundingBox(),first=await panel.locator("#"+ids[0]).boundingBox();
+   assert.ok(first.y>=head.y+head.height-1,"Controls directly below theme button");
+   await tab(key).click();assert.equal(await panel.locator("[data-ve-tab-group]:visible").count(),0);
  }
- await tab("all").click();
- for(const id of Object.values(expected).flat())assert.equal(await panel.locator("#"+id).isVisible(),true,id);
- // Keep the new cadastral controls live and prove that changing menu tabs
- // does not change the actual map's enabled layer, selection, or checkbox.
+ await tab("all").click();for(const id of Object.values(expected).flat())assert.equal(await panel.locator("#"+id).isVisible(),true,id);
+ await tab("all").click();assert.equal(await panel.locator("[data-ve-tab-group]:visible").count(),0);
+ // Keep the new cadastral controls live. Collapsing the theme or opening
+ // another one must not change actual MapLibre visibility, filter or scope.
  await tab("cadastre").click();
  const cad=panel.locator("#veRegionalCadastrePanel");
  if(!await cad.locator(":scope > details").evaluate(d=>d.open))await cad.locator(":scope > details > summary").click();
@@ -54,18 +55,18 @@ const expected={
  await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-ownership"]}).some(f=>f.properties.cadnum==="47130.501.3"),{},{timeout:90000});
  const scale=await page.locator("#wxscale .lbl").textContent();assert.equal(scale.trim(),"5 km");
  const state=await page.evaluate(()=>({visibility:map.getLayoutProperty("ve-ne-cadastre-overview-ownership","visibility"),filter:map.getFilter("ve-ne-cadastre-overview-ownership")}));
- await page.evaluate(()=>window.tabTestControl=document.querySelector("#veRegionalCadastrePanel .ve-ne-theme:nth-of-type(3) input[type=checkbox]"));
- await tab("nature").click();await tab("energy").click();
+ await tab("nature").click();assert.equal(await tab("cadastre").getAttribute("aria-expanded"),"true");
+ await tab("cadastre").click();assert.equal(await cad.isVisible(),false);
  const hiddenState=await page.evaluate(()=>({visibility:map.getLayoutProperty("ve-ne-cadastre-overview-ownership","visibility"),filter:map.getFilter("ve-ne-cadastre-overview-ownership")}));
  assert.deepEqual(hiddenState,state);
  await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-ownership"]}).some(f=>f.properties.cadnum==="47130.501.3"),{},{timeout:15000});
  await tab("cadastre").click();assert.equal(await cb.isChecked(),true);assert.equal(await owner.locator("select").nth(2).inputValue(),"47130");assert.equal(await owner.evaluate(d=>d.open),true);
- assert.equal(await panel.locator(":scope > #veRegionalCadastrePanel").count(),1);
- await page.setViewportSize({width:390,height:844});await tab("nature").click();
- const bounds=await panel.locator("#veThemeTabs").evaluate(n=>({nav:n.getBoundingClientRect().toJSON(),buttons:[...n.querySelectorAll("button:not([hidden])")].map(b=>b.getBoundingClientRect().toJSON()),viewport:innerWidth}));
- assert.ok(bounds.nav.left>=0&&bounds.nav.right<=bounds.viewport+1,JSON.stringify(bounds));
- assert.ok(bounds.buttons.every(b=>b.left>=bounds.nav.left-1&&b.right<=bounds.nav.right+1),JSON.stringify(bounds));
- assert.equal(await panel.locator("#veNaturaPanel").isVisible(),true);
- console.log("PASS: actual Via Eolica layer groups, All, existing 5 km cadastral geometry stays rendered while switching themes, selections persist, and mobile tab widths fit.");
+ await tab("cadastre").click();await tab("nature").click();
+ await page.setViewportSize({width:320,height:844});
+ const bounds=await panel.evaluate(p=>({width:p.getBoundingClientRect().width,viewport:innerWidth,clientWidth:p.clientWidth,edge:p.getBoundingClientRect().left+p.clientLeft,buttons:[...p.querySelectorAll(":scope > .ve-theme-toggle")].map(b=>({left:b.getBoundingClientRect().left,width:b.getBoundingClientRect().width}))}));
+ assert.ok(bounds.width<=bounds.viewport,JSON.stringify(bounds));
+ assert.ok(bounds.buttons.every(b=>Math.abs(b.left-bounds.edge)<2&&Math.abs(b.width-bounds.clientWidth)<2),JSON.stringify(bounds));
+ await tab("nature").click();assert.equal(await panel.locator("#veNaturaPanel").isVisible(),true);
+ console.log("PASS: actual full-width accordion at 320px, interleaved original sections, expand/collapse, independent expansion, 5 km cadastral layer and selections remain active when its theme is collapsed.");
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1);});

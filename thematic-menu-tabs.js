@@ -1,6 +1,6 @@
-/* Via Eolica: thematic views over the existing left-hand layer controls.
- * Keep every original section as a direct child; never recreate a control or
- * change any MapLibre source, layer, filter, opacity, or enabled state. */
+/* Via Eolica: full-width thematic accordion over the existing layer controls.
+ * All controls stay direct children of #panel and retain their original
+ * nodes, listeners, enabled layers, filters, and opacity. */
 (function(){
 "use strict";
 const GROUPS=[
@@ -11,7 +11,6 @@ const GROUPS=[
  ["nature","Природа","Nature"],
  ["water","Води","Water"],
  ["geology","Почви и геология","Soils & geology"],
- ["all","Всички","All layers"],
  ["other","Други","Other"]
 ];
 const SECTIONS=Object.freeze({
@@ -21,86 +20,97 @@ const SECTIONS=Object.freeze({
  cadPanel:"cadastre",veRegionalCadastrePanel:"cadastre",
  vePhysicalPanel:"land",
  veNaturaPanel:"nature",veProtectedPanel:"nature",veChmPanel:"nature",
- veJicaPanel:"water",
- soilPanel:"geology",veGeologicalPanel:"geology"
+ veJicaPanel:"water",soilPanel:"geology",veGeologicalPanel:"geology"
 });
-const KEY="ve.thematicMenuTab.v1";
+const KEY="ve.thematicMenuAccordion.v2";
+const sectionRank=new Map(Object.keys(SECTIONS).map((id,i)=>[id,i]));
 function groupFor(section){
  if(Object.prototype.hasOwnProperty.call(SECTIONS,section.id))return SECTIONS[section.id];
- if(section.matches(".phead,.pfoot,.ve-native-source,#veThemeTabs,#flsec,#veThemePanel,#veToolsMenu"))return null;
+ if(section.matches(".phead,.pfoot,.ve-native-source,.ve-theme-toggle,#flsec,#veThemePanel,#veToolsMenu"))return null;
  if(section.querySelector('[data-i18n="secZones"],[data-i18n="secObs"],[data-i18n="secAir"],[data-i18n="secNotam"],[data-i18n="secNat"],[data-i18n="secFL"],[data-i18n="secTheme"],[data-i18n="secTools"],[data-i18n="hint"]'))return null;
  return section.matches(".psec,section")?"other":null;
 }
 function start(){
  const panel=document.getElementById("panel"),head=panel?.querySelector(":scope > .phead");
  if(!panel||!head){setTimeout(start,250);return;}
- if(document.getElementById("veThemeTabs"))return;
- const nav=document.createElement("nav");
- nav.id="veThemeTabs";nav.setAttribute("role","group");
- const buttons=new Map();
- let active="energy";
- try{const saved=localStorage.getItem(KEY);if(GROUPS.some(([id])=>id===saved))active=saved;}catch(_){}
- for(const [id,bg,en] of GROUPS){
-   const b=document.createElement("button");b.type="button";b.dataset.veThemeTab=id;
-   b.setAttribute("aria-pressed","false");
-   b.addEventListener("click",()=>select(id));
-   nav.append(b);buttons.set(id,b);
+ if(panel.dataset.veMenuAccordion==="1")return;
+ // Tell the older layer-ordering module to continue map ordering but no
+ // longer reorder the menu itself. Keep every layer control as a sibling.
+ panel.dataset.veMenuAccordion="1";
+ const buttons=new Map(),expanded=new Set();
+ let currentGroups=[];
+ try{const saved=JSON.parse(localStorage.getItem(KEY)||"[]");if(Array.isArray(saved))for(const id of saved)if(GROUPS.some(g=>g[0]===id))expanded.add(id);}catch(_){}
+ const all=["all","Всички","All layers"];
+ for(const [id,bg,en] of [all,...GROUPS]){
+   const b=document.createElement("button"),label=document.createElement("span");
+   b.type="button";b.id="veThemeAccordion-"+id;b.className="ve-theme-toggle";b.dataset.veThemeTab=id;
+   b.setAttribute("aria-expanded","false");b.append(label);
+   b.addEventListener("click",()=>{
+     if(id==="all"){
+       const collapse=currentGroups.length>0&&currentGroups.every(g=>expanded.has(g));
+       if(collapse)expanded.clear();else for(const g of currentGroups)expanded.add(g);
+     }else if(expanded.has(id))expanded.delete(id);else expanded.add(id);
+     sync();
+     try{localStorage.setItem(KEY,JSON.stringify([...expanded]));}catch(_){}
+   });
+   buttons.set(id,b);
  }
- head.after(nav);
  function localize(){
    const english=(document.documentElement.lang||"").toLowerCase().startsWith("en");
-   nav.setAttribute("aria-label",english?"Layer themes":"Тематични слоеве");
-   for(const [id,bg,en] of GROUPS)buttons.get(id).textContent=english?en:bg;
- }
- function select(id,remember=true){
-   if(!buttons.has(id)||buttons.get(id).hidden)return;
-   active=id;panel.dataset.veThemeTab=active;
-   for(const [key,b] of buttons)b.setAttribute("aria-pressed",String(key===active));
-   sync();
-   if(remember){
-     try{localStorage.setItem(KEY,active);}catch(_){}
-     panel.scrollTop=0;
+   for(const [id,bg,en] of [all,...GROUPS]){
+     const label=buttons.get(id).firstElementChild,caption=english?en:bg;
+     if(label.textContent!==caption)label.textContent=caption;
    }
  }
- // Thematic groups are visibility masks on the controls only. CSS is used
- // rather than the hidden attribute so pre-existing visibility logic survives.
+ function updateButton(b,open,ids){
+   const state=String(open);if(b.getAttribute("aria-expanded")!==state)b.setAttribute("aria-expanded",state);
+   const controls=ids.filter(Boolean).join(" ");
+   if(controls){if(b.getAttribute("aria-controls")!==controls)b.setAttribute("aria-controls",controls);}
+   else b.removeAttribute("aria-controls");
+ }
  function sync(){
-   if(head.nextElementSibling!==nav)head.after(nav);
-   let other=false;
-   for(const section of panel.children){
+   const groups=new Map(GROUPS.map(([id])=>[id,[]]));
+   for(const section of [...panel.children]){
      const key=groupFor(section);
      if(!key){
-       if(section.hasAttribute("data-ve-tab-group"))section.removeAttribute("data-ve-tab-group");
-       if(section.hasAttribute("data-ve-tab-hidden"))section.removeAttribute("data-ve-tab-hidden");
-       continue;
+       section.removeAttribute("data-ve-tab-group");section.removeAttribute("data-ve-tab-hidden");continue;
      }
      if(section.dataset.veTabGroup!==key)section.dataset.veTabGroup=key;
-     if(key==="other")other=true;
-     const hide=active!=="all"&&key!==active;
-     if(hide){if(section.dataset.veTabHidden!=="true")section.dataset.veTabHidden="true";}
-     else if(section.hasAttribute("data-ve-tab-hidden"))section.removeAttribute("data-ve-tab-hidden");
+     groups.get(key).push(section);
    }
-   buttons.get("other").hidden=!other;
-   if(active==="other"&&!other){
-     active="energy";panel.dataset.veThemeTab=active;
-     for(const [key,b] of buttons)b.setAttribute("aria-pressed",String(key===active));
-     sync();
+   for(const members of groups.values())members.sort((a,b)=>(sectionRank.get(a.id)??1000)-(sectionRank.get(b.id)??1000));
+   // Render headers and their actual sections in the same DOM order as the
+   // visual menu. No clones, hidden duplicates, or CSS-only visual reordering.
+   // Late-loaded overlays are attached to their own theme on the next microtask.
+   currentGroups=GROUPS.map(g=>g[0]).filter(id=>id!=="other"||groups.get(id).length>0);
+   const allButton=buttons.get("all"),allOpen=currentGroups.length>0&&currentGroups.every(g=>expanded.has(g));
+   updateButton(allButton,allOpen,currentGroups.flatMap(id=>groups.get(id).map(s=>s.id)));
+   let cursor=head;
+   function place(el){if(cursor.nextElementSibling!==el)panel.insertBefore(el,cursor.nextElementSibling);cursor=el;}
+   place(allButton);
+   for(const [id] of GROUPS){
+     const b=buttons.get(id),members=groups.get(id);
+     if(id==="other"&&!members.length){if(b.parentNode===panel)b.remove();continue;}
+     const open=expanded.has(id);updateButton(b,open,members.map(s=>s.id));
+     place(b);
+     for(const section of members){
+       if(open)section.removeAttribute("data-ve-tab-hidden");
+       else if(section.dataset.veTabHidden!=="true")section.dataset.veTabHidden="true";
+       place(section);
+     }
    }
  }
- // Standard native button navigation remains available. Arrow keys move
- // between the visible buttons and activate the next theme.
- nav.addEventListener("keydown",event=>{
-   if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(event.key))return;
-   const visible=[...buttons.values()].filter(b=>!b.hidden);
-   const i=visible.indexOf(document.activeElement);if(i<0)return;
-   const delta=event.key==="ArrowLeft"?-1:event.key==="ArrowRight"?1:event.key==="ArrowUp"?-2:2;
-   const j=event.key==="Home"?0:event.key==="End"?visible.length-1:(i+delta+visible.length)%visible.length;
-   event.preventDefault();visible[j].focus();select(visible[j].dataset.veThemeTab);
+ // Buttons retain native Tab and Space/Enter behavior. Arrows focus adjacent
+ // thematic headers without opening or closing another theme.
+ panel.addEventListener("keydown",event=>{
+   if(!["ArrowUp","ArrowDown","Home","End"].includes(event.key))return;
+   const focused=document.activeElement;if(!focused?.matches(".ve-theme-toggle"))return;
+   const visible=[...buttons.values()].filter(b=>b.parentNode===panel),i=visible.indexOf(focused);
+   if(i<0)return;
+   const j=event.key==="Home"?0:event.key==="End"?visible.length-1:(i+(event.key==="ArrowUp"?-1:1)+visible.length)%visible.length;
+   event.preventDefault();visible[j].focus();
  });
- localize();select(active,false);
- // Overlay panels can be created long after page load. Use only a direct
- // child observer so changes inside legends, sliders or map popups cannot
- // repeatedly rebuild the menu.
+ localize();sync();
  let pending=false;
  new MutationObserver(()=>{
    if(pending)return;pending=true;
