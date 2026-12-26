@@ -1,0 +1,36 @@
+name: Verify Northeast cadastre on published Via Eolica map
+on:
+  push:
+    branches: [test/ne-cadastre-live-20261226]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            regional-cadastre.js
+            data/cadastre-ne/manifest.json
+            tests/ne-cadastre-live.cjs
+          sparse-checkout-cone-mode: false
+      - name: Wait for the exact published source and manifest
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 50); do
+            if curl -fsSL "https://via-eolica.github.io/regional-cadastre.js?v=ne20261226-1" -o /tmp/ne-remote.js &&
+               curl -fsSL "https://via-eolica.github.io/data/cadastre-ne/manifest.json?v=ne20261226-1" -o /tmp/ne-remote.json &&
+               cmp regional-cadastre.js /tmp/ne-remote.js &&
+               cmp data/cadastre-ne/manifest.json /tmp/ne-remote.json; then
+              echo "PASS: exact integrated source and verified manifest are publicly served."
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Exercise actual deployed MapLibre layers with software WebGL
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/ne-cadastre-live.cjs
