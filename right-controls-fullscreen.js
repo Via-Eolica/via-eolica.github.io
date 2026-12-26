@@ -17,8 +17,7 @@ function init(){
  const menus=["veToolsMenu","bmpanel","veMeasureMenu"];
  function clear(){if(timer!==null){clearTimeout(timer);timer=null;}}
  function menuOpen(){
-   return menus.some(id=>{const el=document.getElementById(id);return el&&!el.hidden&&el.getBoundingClientRect().height>0;})||
-     !!document.querySelector("#map .maplibregl-ctrl-attrib.maplibregl-compact-show");
+   return menus.some(id=>{const el=document.getElementById(id);return el&&!el.hidden&&el.getBoundingClientRect().height>0;});
  }
  function interacting(){
    return pointers.size>0||menuOpen()||!!right.querySelector(":focus-visible")||

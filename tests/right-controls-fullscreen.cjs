@@ -52,8 +52,8 @@ async function menuEdge(page,button,menu){
  await page.locator("#fsbtn").click();await hidden(page);
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.veFullscreen),"native");
  assert.ok(await page.evaluate(()=>!!document.fullscreenElement));
- assert.ok(await page.locator("#map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group").evaluate(e=>getComputedStyle(e).visibility==="hidden"));
- assert.ok(await page.locator("#map .maplibregl-ctrl-attrib-inner").evaluate(e=>getComputedStyle(e).display!=="none"));
+ assert.ok(await page.locator("#map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group").evaluateAll(els=>els.length>0&&els.every(e=>getComputedStyle(e).visibility==="hidden")));
+ assert.ok(await page.locator("#map .maplibregl-ctrl-attrib-inner").evaluateAll(els=>els.some(e=>getComputedStyle(e).display!=="none")));
  await page.mouse.move(350,350);await shown(page);await edges(page,false);
  await hidden(page);await page.mouse.click(350,350);await shown(page);
  assert.ok(await page.evaluate(()=>veTestTouches>0),"map click must still reach map");
