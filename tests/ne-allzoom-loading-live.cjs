@@ -5,6 +5,7 @@ const assert=require("node:assert/strict"),fs=require("node:fs");
  try {
  const page=await browser.newPage({viewport:{width:1250,height:850}});
  page.on("pageerror",e=>console.log("Page error:",e.message));page.on("console",m=>{if(m.type()==="error"&&/ve-ne-cadastre|physical-blocks|regional-cadastre|PMTiles/.test(m.text()))console.log(m.text().slice(0,350));});
+ page.on("response",r=>{if(/(overview-far|physical_blocks_2025)\.pmtiles/.test(r.url()))console.log("PMTiles",r.status(),r.headers()["content-range"],r.url());});
  const live=process.env.LIVE==="1";
  if(!live){
    await page.addInitScript({path:"gis-layer-loading.js"});
@@ -44,7 +45,13 @@ const assert=require("node:assert/strict"),fs=require("node:fs");
  await page.waitForFunction(()=>["cadastre","physical"].every(id=>{const r=document.getElementById("veGISLoad-"+id);return r&&!r.hidden&&["tiles","complete"].includes(r.dataset.state)&&/^\d+%$/.test(r.querySelector(".ve-gis-load-percent").textContent);}),{},{timeout:20000});
  const animation=await page.evaluate(()=>["cadastre","physical"].map(x=>{const r=document.getElementById("veGISLoad-"+x);return {id:x,pct:r.querySelector(".ve-gis-load-percent").textContent,state:r.dataset.state,animation:getComputedStyle(r.querySelector(".ve-gis-rotor")).animationName,blades:r.querySelectorAll(".ve-gis-blade").length};}));
  assert.ok(animation.every(x=>x.blades===3));assert.ok(animation.some(x=>x.animation==="ve-gis-spin"));console.log("PASS: independent real loading labels and rotating rotors displayed concurrently",animation);
- await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1)&&map.getLayer("ve-physical-2025-fill")&&map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length>0&&map.isSourceLoaded("ve-ne-cadastre-far")&&map.isSourceLoaded("ve-physical-2025"),{},{timeout:120000});
+ const diagnose=()=>page.evaluate(()=>{
+ const ids=["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point","ve-physical-2025-fill"];
+ const layers=ids.map(id=>({id,exists:!!map.getLayer(id),visibility:map.getLayer(id)?map.getLayoutProperty(id,"visibility"):null,rendered:map.getLayer(id)?map.queryRenderedFeatures({layers:[id]}).length:0,props:map.getLayer(id)?map.queryRenderedFeatures({layers:[id]}).slice(0,3).map(f=>f.properties):[]}));
+ return {zoom:map.getZoom(),minZoom:map.getMinZoom(),center:map.getCenter(),bounds:map.getBounds().toArray(),events:[...new Set(veLoadTestEvents)],layers,sources:["ve-ne-cadastre-far","ve-physical-2025"].map(id=>({id,present:!!map.getSource(id),loaded:map.getSource(id)?map.isSourceLoaded(id):false})),notices:[...document.querySelectorAll(".ve-gis-load-row")].map(e=>({id:e.id,state:e.dataset.state,text:e.textContent})),physicalChecked:document.querySelector("#vePhysicalEnabled")?.checked};
+ });
+ await page.waitForTimeout(5000);console.log("DIAGNOSTIC",JSON.stringify(await diagnose()));
+ await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1)&&map.getLayer("ve-physical-2025-fill")&&map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length>0&&map.isSourceLoaded("ve-ne-cadastre-far")&&map.isSourceLoaded("ve-physical-2025"),{},{timeout:20000}).catch(async e=>{console.log("FAILED DIAGNOSTIC",JSON.stringify(await diagnose()));throw e;});
  const info=await page.evaluate(()=>({zoom:map.getZoom(),minZoom:map.getMinZoom(),events:[...new Set(veLoadTestEvents)],cadastre:map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point"]}).length,physical:map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length}));
  assert.ok(info.zoom<9);assert.ok(info.events.includes("ve-ne-cadastre-far")&&info.events.includes("ve-physical-2025"));console.log("PASS: actual map displays both source layers at low zoom",info);
  await page.evaluate(()=>map.jumpTo({center:[26.236037037,42.982041516],zoom:9.1,pitch:0,bearing:0}));
