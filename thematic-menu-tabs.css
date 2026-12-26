@@ -1,4 +1,5 @@
 /* Compact thematic navigation; same glass drawer, independent from map layers. */
+#panel:has(> #veThemeTabs){box-sizing:border-box;width:min(326px,calc(100vw - 20px))}
 #panel > #veThemeTabs{
   position:sticky;top:-10px;z-index:5;
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;

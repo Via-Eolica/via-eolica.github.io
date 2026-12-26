@@ -58,12 +58,12 @@ const server=http.createServer((req,res)=>{
  await tab("water").click();await page.reload();
  await page.waitForSelector("#veThemeTabs");
  assert.equal(await tab("water").getAttribute("aria-pressed"),"true");
- await page.evaluate(()=>document.documentElement.lang="en");await page.waitForFunction(()=>document.querySelector('[data-ve-theme-tab="water"]').textContent==="Water");
- await page.evaluate(()=>document.documentElement.lang="bg");await page.waitForFunction(()=>document.querySelector('[data-ve-theme-tab="water"]').textContent==="Води");
+ await page.evaluate(()=>document.documentElement.lang="en");await page.waitForFunction(()=>document.querySelector('#veThemeTabs > button[data-ve-theme-tab="water"]').textContent==="Water");
+ await page.evaluate(()=>document.documentElement.lang="bg");await page.waitForFunction(()=>document.querySelector('#veThemeTabs > button[data-ve-theme-tab="water"]').textContent==="Води");
  await page.evaluate(()=>document.getElementById("panel").insertAdjacentHTML("beforeend",'<section id="future" class="psec">Бъдещ слой</section>'));
  await tab("other").waitFor();await tab("other").click();assert.equal(await panel.locator("#future").isVisible(),true);
  await tab("all").click();await tab("all").press("Home");assert.equal(await tab("energy").getAttribute("aria-pressed"),"true");
- await page.setViewportSize({width:390,height:844});await tab("cadastre").click();
+ await page.setViewportSize({width:320,height:844});await tab("cadastre").click();
  let dims=await panel.evaluate(p=>({scrollWidth:p.scrollWidth,clientWidth:p.clientWidth,width:p.getBoundingClientRect().width,viewport:innerWidth,nav:p.querySelector("#veThemeTabs").getBoundingClientRect().width}));
  assert.ok(dims.scrollWidth<=dims.clientWidth+1&&dims.width<=dims.viewport&&dims.nav<=dims.clientWidth,JSON.stringify(dims));
  console.log("PASS: all seven themes and All; direct original controls and layer states preserved; sticky ordering, specificity, dynamic arrivals, fallback, Bulgarian/English, saved tab, keyboard and mobile width.");
