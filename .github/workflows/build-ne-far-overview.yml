@@ -1,8 +1,8 @@
 name: Build Northeast cadastre overview for all zoom levels
 on:
   push:
-    branches: [feature/ne-cadastre-allzoom-loading-20261226]
-    paths: ['scripts/build-ne-far-overview.py','.github/workflows/build-ne-far-overview.yml']
+    branches: [feature/ne-cadastre-allzoom-loading-fallback-20261226]
+    paths: ['scripts/build-ne-far-overview.py','scripts/prepare-ne-far-points.py','.github/workflows/build-ne-far-overview.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -16,6 +16,7 @@ jobs:
           sparse-checkout: |
             data/cadastre-ne/manifest.json
             scripts/build-ne-far-overview.py
+            scripts/prepare-ne-far-points.py
           sparse-checkout-cone-mode: false
       - name: Install Tippecanoe and geometry validation libraries
         run: |
@@ -52,10 +53,13 @@ jobs:
       - name: Build bounded-size low-scale vector tiles at zoom 0 to 8
         run: |
           mkdir -p output
-          tippecanoe -P --force -Z 0 -z 8 -d 13 -D 13 -m 13 \
-            --coalesce --reorder --drop-smallest-as-needed --maximum-tile-bytes=1500000 \
+          tippecanoe -P --force -Z 0 -z 8 -d 11 -D 11 -m 11 \
+            --coalesce --reorder --drop-smallest-as-needed --maximum-tile-bytes=650000 \
             --no-tiny-polygon-reduction -l parcels -o /tmp/far.mbtiles /tmp/far-input/*.jsonl
-          tile-join --force --no-tile-size-limit -o output/ne-cadastre-far.pmtiles /tmp/far.mbtiles
+          python3 scripts/prepare-ne-far-points.py /tmp/far.mbtiles /tmp/far-representatives /tmp/far-points.jsonl
+          tippecanoe -P --force -Z 0 -z 8 -r1 --no-feature-limit --no-tile-size-limit -l scope_points -o /tmp/far-points.mbtiles /tmp/far-points.jsonl
+          tile-join --force --no-tile-size-limit -o /tmp/far-combined.mbtiles /tmp/far.mbtiles /tmp/far-points.mbtiles
+          tile-join --force --no-tile-size-limit -o output/ne-cadastre-far.pmtiles /tmp/far-combined.mbtiles
           python3 - <<'PY'
           from pathlib import Path
           import gzip,sqlite3,json,mapbox_vector_tile
@@ -67,14 +71,15 @@ jobs:
           print("PMTiles archive size:",f.stat().st_size,"min/max zoom",header[100],header[101])
           assert header[:8]==b"PMTiles\x03" and header[100]==0 and header[101]==8
           assert 1000<f.stat().st_size<25000000, "Low-scale archive exceeds size budget"
-          db=sqlite3.connect("/tmp/far.mbtiles")
+          db=sqlite3.connect("/tmp/far-combined.mbtiles")
           byzoom={z:set() for z in range(9)};tiles={z:0 for z in range(9)}
           n=0
           for z,x,y,data in db.execute("SELECT zoom_level,tile_column,tile_row,tile_data FROM tiles"):
               tiles[z]+=1
               assert len(data)<=1500000,(z,x,y,len(data))
               data=gzip.decompress(data) if data[:2]==b"\x1f\x8b" else data
-              features=mapbox_vector_tile.decode(data)["parcels"]["features"]
+              decoded=mapbox_vector_tile.decode(data)
+              features=[f for layer in decoded.values() for f in layer["features"]]
               for feat in features:
                   p=feat["properties"]
                   assert p["scope_ekatte"] in valid and p["generalized"]==1
@@ -87,7 +92,7 @@ jobs:
           # At the two nearest low-scale levels each verified settlement must
           # retain at least one footprint. Tiny areas may be omitted at distant,
           # subpixel scales; no class/ownership is invented.
-          for z in range(5,9):
+          for z in range(9):
               assert byzoom[z]==valid,(z,sorted(valid-byzoom[z]))
           print("PASS: all decoded generalized features contain only real scope and thematic codes; total vector features:",n)
           PY
@@ -96,6 +101,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ne-cadastre-far-20261226-v1 output/ne-cadastre-far.pmtiles output/SHA256SUMS.txt \
+          gh release create ne-cadastre-far-20261226-v2 output/ne-cadastre-far.pmtiles output/SHA256SUMS.txt \
             --repo "${{ github.repository }}" --title "Northeast cadastre low-scale visualization — 2026-12-26" \
-            --notes "Generalized, identical-code thematic polygon overview at zoom 0–8, derived from 1,454,509 verified original AGKK parcels. The original source, exact parcel identifiers and detailed overview remain unchanged." --latest=false
+            --notes "Generalized, identical-code thematic polygon overview at zoom 0–8, derived from 1,454,509 verified original AGKK parcels. Verified point representatives are shown only for scopes with no visible generalized polygon at a zoom level. The original source, exact parcel identifiers and detailed overview remain unchanged." --latest=false

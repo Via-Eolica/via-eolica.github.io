@@ -11,6 +11,7 @@ from shapely.ops import unary_union
 m=json.loads(Path(sys.argv[1]).read_text())
 out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
 source=Path(sys.argv[3]).resolve()
+representatives=out.parent/"far-representatives";representatives.mkdir(exist_ok=True)
 assert m["part_count"]==972 and m["parcel_count"]==1454509
 parts=[(r["code"],p) for r in m["settlements"] for p in r["parts"]]
 assert len(parts)==972
@@ -38,7 +39,7 @@ def read_part(job):
         groups[key].extend(polys);count+=1
     assert count==p["count"],(p["path"],count,p["count"])
     dest=out/(Path(p["path"]).stem+".jsonl")
-    with dest.open("w",encoding="utf-8") as f:
+    with dest.open("w",encoding="utf-8") as f, (representatives/dest.name).open("w",encoding="utf-8") as points:
         for key,geoms in groups.items():
             merged=shapely.union_all(geoms)
             if not merged.is_valid:merged=shapely.make_valid(merged)
@@ -47,6 +48,9 @@ def read_part(job):
             # Merged polygons are separate features with identical properties,
             # so Tippecanoe can coalesce and simplify them by zoom.
             prop={"scope_ekatte":code,"purpcode":key[0],"usecode":key[1],"propcode":key[2],"generalized":1}
+            largest=max(geoms,key=lambda geom:geom.area)
+            rp=largest.representative_point()
+            points.write(json.dumps({"properties":{**prop,"representative":1},"geometry":mapping(rp),"area":largest.area},separators=(",",":"))+"\n")
             for geom in polys:
                 f.write(json.dumps({"type":"Feature","properties":prop,"geometry":mapping(geom)},ensure_ascii=False,separators=(",",":"))+"\n")
     return count,len(groups),fixed
