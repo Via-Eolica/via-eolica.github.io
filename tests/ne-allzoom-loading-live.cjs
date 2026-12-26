@@ -1,8 +1,10 @@
 const {chromium}=require("playwright-core");
 const assert=require("node:assert/strict"),fs=require("node:fs");
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+ const launch=()=>chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+ let browser=await launch();
  try {
+ async function openPage(){
  const page=await browser.newPage({viewport:{width:1250,height:850}});
  page.on("pageerror",e=>console.log("Page error:",e.message));page.on("console",m=>{if(m.type()==="error"&&/ve-ne-cadastre|physical-blocks|regional-cadastre|PMTiles/.test(m.text()))console.log(m.text().slice(0,350));});
  page.on("response",r=>{if(/(overview-far|physical_blocks_2025)\.pmtiles/.test(r.url()))console.log("PMTiles",r.status(),r.headers()["content-range"],r.url());});
@@ -24,6 +26,9 @@ const assert=require("node:assert/strict"),fs=require("node:fs");
  await page.goto("https://via-eolica.github.io/?ne-allzoom-loading-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:120000});
  if(!live)await page.addStyleTag({path:"gis-layer-loading.css"});
  await page.waitForFunction(()=>typeof map!=="undefined"&&map.getLayer("ve-ne-cadastre-far-ownership")&&document.querySelector("#vePhysicalPanel")&&window.veLayerLoading,{}, {timeout:120000});
+ return page;
+ }
+ async function chooseScope(page){
  await page.evaluate(()=>{map.jumpTo({center:[26.236037037,42.982041516],zoom:5.25,pitch:0,bearing:0});window.veLoadTestEvents=[]; map.on("sourcedataloading",e=>{if(["ve-ne-cadastre-far","ve-physical-2025"].includes(e.sourceId))veLoadTestEvents.push(e.sourceId);});});
  await page.waitForTimeout(500);
  const panel=page.locator("#veRegionalCadastrePanel");
@@ -35,6 +40,8 @@ const assert=require("node:assert/strict"),fs=require("node:fs");
  if(!await owner.evaluate(d=>d.open))await owner.locator(":scope > summary").click();
  const data=await page.evaluate(async()=>{const m=await (await fetch("data/cadastre-ne/manifest.json")).json();return m.settlements.find(r=>r.code==="47130");});
  await owner.locator("select").nth(0).selectOption(data.province);await owner.locator("select").nth(1).selectOption(data.municipality);await owner.locator("select").nth(2).selectOption(data.code);
+ }
+ let page=await openPage();await chooseScope(page);
  // Two simultaneous independent actual layer toggles (including the original checkbox behind the flattened UI).
  await page.evaluate(()=>{
  const p=document.querySelector("#vePhysicalEnabled")||document.querySelector("#vePhysicalPanel input[type=checkbox]:not(.ve-flat-main-check)");
@@ -54,7 +61,10 @@ const assert=require("node:assert/strict"),fs=require("node:fs");
  await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1)&&map.getLayer("ve-physical-2025-fill")&&(()=>{const p=map.project([26.236037037,42.982041516]);return map.queryRenderedFeatures([[p.x-3,p.y-3],[p.x+3,p.y+3]],{layers:["ve-physical-2025-fill"]});})().length>0&&map.isSourceLoaded("ve-ne-cadastre-far")&&map.isSourceLoaded("ve-physical-2025"),{},{timeout:90000}).catch(async e=>{console.log("FAILED DIAGNOSTIC",JSON.stringify(await diagnose()));throw e;});
  const info=await page.evaluate(()=>({zoom:map.getZoom(),minZoom:map.getMinZoom(),events:[...new Set(veLoadTestEvents)],cadastre:map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point"]}).length,physical:(()=>{const p=map.project([26.236037037,42.982041516]);return map.queryRenderedFeatures([[p.x-3,p.y-3],[p.x+3,p.y+3]],{layers:["ve-physical-2025-fill"]});})().length}));
  assert.ok(info.zoom<9);assert.ok(info.events.includes("ve-ne-cadastre-far")&&info.events.includes("ve-physical-2025"));console.log("PASS: actual map displays both source layers at low zoom",info);
- await page.evaluate(()=>{const physical=document.querySelector("#vePhysicalEnabled");if(physical.checked)physical.click();});
+ // Release the low-zoom physical tile cache (over 500k visible features on this runner) before the separate cadastral zoom transition verification.
+ await browser.close();browser=await launch();page=await openPage();await chooseScope(page);
+ await page.evaluate(()=>{const c=document.querySelectorAll("#veRegionalCadastrePanel .ve-ne-theme")[2].querySelector(":scope > label input[type=checkbox]");if(!c.checked)c.click();});
+ await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1),{},{timeout:90000});
  await page.evaluate(()=>map.jumpTo({center:[26.236037037,42.982041516],zoom:9.1,pitch:0,bearing:0}));
  await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-ownership"]}).some(f=>f.properties.cadnum==="47130.501.3"),{},{timeout:90000});console.log("PASS: transition from generalized visualization to actual parcel.");
  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(400);
