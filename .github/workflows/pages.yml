@@ -286,6 +286,25 @@ jobs:
           if js not in s:s=s.replace("</body>",js+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Replace legacy sidebar hint with 3D-only gesture guidance
+        run: |
+          set -euo pipefail
+          node --check 3d-gesture-help.js
+          cp 3d-gesture-help.js 3d-gesture-help.css _site/
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          s,n=re.subn(r'<div class="psec">\s*<div class="pln-hint" data-i18n="hint">[^<]*</div>\s*</div>',"",s,count=1)
+          assert 'class="pln-hint" data-i18n="hint"' not in s,"legacy sidebar hint still present"
+          css='<link rel="stylesheet" href="3d-gesture-help.css?v=1">'
+          js='<script src="3d-gesture-help.js?v=1" defer></script>'
+          assert "</head>" in s and "</body>" in s
+          if css not in s:s=s.replace("</head>",css+"\n</head>",1)
+          if js not in s:s=s.replace("</body>",js+"\n</body>",1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py

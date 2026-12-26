@@ -1,0 +1,43 @@
+name: Verify 3D instructional overlay on desktop and smartphone
+on:
+  push:
+    branches: [feature/3d-gesture-help-20261226, test/3d-gesture-help-live-20261226]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            3d-gesture-help.js
+            3d-gesture-help.css
+            tests/3d-gesture-help.cjs
+            tests/3d-gesture-live.cjs
+          sparse-checkout-cone-mode: false
+      - name: Install browser test runner and validate JavaScript
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+          node --check 3d-gesture-help.js
+      - name: Verify help timing, localization, animation and mobile layout
+        run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/3d-gesture-help.cjs
+      - name: Wait for publicly deployed new version
+        if: github.ref_name == 'test/3d-gesture-help-live-20261226'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 50); do
+            if curl -fsSL "https://via-eolica.github.io/3d-gesture-help.js?v=1" -o /tmp/help3d-live.js &&
+               curl -fsSL "https://via-eolica.github.io/3d-gesture-help.css?v=1" -o /tmp/help3d-live.css &&
+               cmp 3d-gesture-help.js /tmp/help3d-live.js && cmp 3d-gesture-help.css /tmp/help3d-live.css; then
+              echo "PASS: exact revised 3D gesture help assets are publicly served"
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Verify the actual MapLibre 3D mode and both device variants
+        env:
+          LIVE: ${{ github.ref_name == 'test/3d-gesture-help-live-20261226' && '1' || '0' }}
+        run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/3d-gesture-live.cjs

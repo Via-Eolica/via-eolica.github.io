@@ -1,0 +1,61 @@
+/* Lightweight original animated touch diagrams, no external GIF dependency. */
+#ve3dHelpButton{
+  display:inline-grid;place-items:center;min-width:32px;padding:0 10px;
+  border:0;border-left:1px solid var(--border,#bbb);background:transparent;
+  color:var(--fg,#24313a);font:700 15px/1 system-ui,sans-serif;cursor:pointer
+}
+#ve3dHelpButton[hidden],#ve3dGestureHelp[hidden]{display:none!important}
+#ve3dHelpButton:hover,#ve3dHelpButton[aria-expanded="true"]{background:var(--hover,#e4e9f2)}
+#ve3dHelpButton:focus-visible,#ve3dHelpClose:focus-visible{outline:2px solid var(--accent,#2563eb);outline-offset:-2px}
+#ve3dGestureHelp{
+  position:fixed;left:50%;bottom:max(66px,calc(env(safe-area-inset-bottom,0px) + 52px));transform:translateX(-50%);
+  width:min(340px,calc(100vw - 24px));box-sizing:border-box;z-index:1110;
+  background:var(--glass-strong,#fff);color:var(--fg,#24313a);
+  border:1px solid var(--border,#bbb);border-radius:12px;box-shadow:0 4px 22px #0003;
+  padding:12px 14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  font:13px/1.45 system-ui,'Segoe UI',Roboto,sans-serif
+}
+#ve3dGestureHelp header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 5px}
+#ve3dHelpTitle{font-size:13px}
+#ve3dHelpClose{
+  border:0;background:transparent;color:var(--muted,#555);font:600 19px/1 system-ui,sans-serif;
+  min-height:28px;min-width:28px;margin:-5px -5px -5px 0;padding:4px;cursor:pointer
+}
+#ve3dGestureHelp p{margin:0}
+#ve3dGestureHelp[data-input="mouse"] #ve3dHelpTouch,
+#ve3dGestureHelp[data-input="touch"] #ve3dHelpDesktop{display:none!important}
+#ve3dGestureHelp .ve-3d-demos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+#ve3dGestureHelp .ve-3d-demo-item{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;min-width:0}
+#ve3dGestureHelp .ve-3d-demo{
+  position:relative;isolation:isolate;width:100%;height:64px;overflow:hidden;
+  border:1px solid var(--border,#aaa);border-radius:8px;
+  background:repeating-linear-gradient(0deg,transparent 0 12px,var(--border,#aab6bd) 12px 13px),
+             repeating-linear-gradient(90deg,transparent 0 12px,var(--border,#aab6bd) 12px 13px),
+             var(--glass-bg,#f0f3f5)
+}
+#ve3dGestureHelp .ve-3d-motion-arrow{
+  position:absolute;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--accent,#2563eb);
+  font:700 25px/1 system-ui,sans-serif
+}
+#ve3dGestureHelp .ve-3d-touch-pair{position:absolute;inset:0;transform-origin:center}
+#ve3dGestureHelp .ve-3d-finger{
+  width:16px;height:16px;box-sizing:border-box;position:absolute;top:calc(50% - 8px);
+  border:2px solid var(--accent,#2563eb);border-radius:50%;
+  background:var(--glass-strong,#fff);box-shadow:0 0 0 4px rgba(70,125,200,.22)
+}
+#ve3dGestureHelp .ve-3d-finger:first-child{left:calc(26% - 8px)}
+#ve3dGestureHelp .ve-3d-finger:last-child{left:calc(74% - 8px)}
+#ve3dGestureHelp .ve-3d-rotate .ve-3d-touch-pair{animation:ve3d-rotate 2.8s ease-in-out infinite}
+#ve3dGestureHelp .ve-3d-tilt .ve-3d-touch-pair{animation:ve3d-tilt 2.8s ease-in-out infinite}
+@keyframes ve3d-rotate{0%,100%{transform:rotate(0)}25%{transform:rotate(-30deg)}75%{transform:rotate(30deg)}}
+@keyframes ve3d-tilt{0%,100%{transform:translateY(0)}25%{transform:translateY(-16px)}75%{transform:translateY(16px)}}
+#ve3dGestureHelp .ve-3d-demo-label{font-size:12px}
+#ve3dGestureHelp .ve-3d-demo-caption{font-size:11px;color:var(--muted,#555);line-height:1.28}
+@media (max-width:640px){
+  body:has(#leftui.panelopen) #ve3dGestureHelp{display:none!important}
+}
+@media (prefers-reduced-motion:reduce){
+  #ve3dGestureHelp .ve-3d-touch-pair{animation:none!important}
+}
+/* Do not keep decorative animations running in the desktop-only view. */
+#ve3dGestureHelp[data-input="mouse"] .ve-3d-touch-pair{animation:none!important}
