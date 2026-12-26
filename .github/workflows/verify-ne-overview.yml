@@ -1,0 +1,45 @@
+name: Verify 5 km cadastral overview and parcel identifiers
+on:
+  push:
+    branches: [feature/ne-cadastre-overview-20261226]
+    paths: ['regional-cadastre.js','tests/ne-cadastre-overview.cjs','.github/workflows/verify-ne-overview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            regional-cadastre.js
+            data/cadastre-ne/manifest.json
+            tests/regional-cadastre.cjs
+            tests/regional-cadastre-browser.cjs
+            tests/ne-cadastre-overview.cjs
+          sparse-checkout-cone-mode: false
+      - run: |
+          node --check regional-cadastre.js
+          node tests/regional-cadastre.cjs data/cadastre-ne/manifest.json
+      - name: Fetch generated overview and validate exact SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir overview
+          for i in $(seq 1 50); do
+            if gh release download ne-cadastre-overview-20261226-v1 --pattern ne-cadastre-overview.pmtiles --pattern SHA256SUMS.txt --dir overview --clobber; then
+              (cd overview && sha256sum --check SHA256SUMS.txt)
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Render live PMTiles ranges and parcel ID at the 5 km scale
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2 maplibre-gl@4.7.1 pmtiles@4.3.0
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/ne-cadastre-overview.cjs overview/ne-cadastre-overview.pmtiles
+      - name: Independent scope and original detailed data
+        run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/regional-cadastre-browser.cjs

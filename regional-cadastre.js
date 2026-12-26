@@ -4,7 +4,7 @@
  */
 (function(root){
 "use strict";
-const SOURCE="ve-ne-cadastre", MIN_ZOOM=11, MAX_FEATURES=125000;
+const SOURCE="ve-ne-cadastre", OVERVIEW=SOURCE+"-overview", MIN_ZOOM=9, DETAIL_ZOOM=12, MAX_FEATURES=125000;
 const PROVINCES={"Варна":158,"Добрич":215,"Шумен":149,"Търговище":190};
 const COLORS={
  territory:{
@@ -102,6 +102,14 @@ function layerFilter(codes,scopeCodes,field){
 function themeColor(field,values){return ["match",["to-string",["coalesce",["get",field],""]],...values.flatMap(x=>[x.code,x.color]),"#999999"];}
 if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox};return;}
 const blank=()=>({type:"FeatureCollection",features:[]});
+function loadPMTiles(){
+ if(root.pmtiles?.Protocol)return Promise.resolve(root.pmtiles);
+ return new Promise((resolve,reject)=>{
+  const script=node("script");script.src=new URL("vendor/pmtiles.js",document.baseURI).href;
+  script.onload=()=>root.pmtiles?.Protocol?resolve(root.pmtiles):reject(Error("Липсва PMTiles библиотеката."));
+  script.onerror=()=>reject(Error("PMTiles библиотеката не се зарежда."));document.head.append(script);
+ });
+}
 function node(tag,text){const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;}
 function mapInstance(){try{return typeof map!=="undefined"&&map?.getStyle?map:root.map;}catch{return root.map;}}
 async function initialize(){
@@ -113,7 +121,7 @@ async function initialize(){
  const base=new URL(String(root.VIA_EOLICA_NE_CADASTRE_BASE||"data/cadastre-ne/").replace(/\/?$/,"/"),document.baseURI);
  let manifest;try{const r=await fetch(new URL("manifest.json",base));if(!r.ok)throw Error("HTTP "+r.status);manifest=validateManifest(await r.json());}catch(e){status.textContent="Регионалният кадастър не е наличен: "+e.message;return;}
  const rows=manifest.settlements,byCode=new Map(rows.map(r=>[r.code,r]));
- const states=[];let serial=0,popup=null,busy=false,replay=false,queued=false,abort=null;
+ const states=[];let serial=0,popup=null,busy=false,replay=false,queued=false,abort=null,mode="overview",protocol=null,overviewReady=false,overviewError=null;
  const bbox=()=>{const b=m.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];};
  const selected=s=>selection(rows,{province:s.province.value,municipality:s.municipality.value,land:s.land.value});
  const currentCodes=s=>selected(s).map(x=>x.code);
@@ -128,6 +136,9 @@ async function initialize(){
  const headerText=node("div",manifest.parcel_count.toLocaleString("bg-BG")+" имота · 712 архива · Варна, Добрич, Шумен, Търговище");
  const credit=node("a","Източник: АГКК / КАИС — Отворени данни");credit.href="https://kais.cadastre.bg/bg/OpenData";credit.target="_blank";credit.rel="noopener noreferrer";credit.style.cssText="font-size:11px;display:block";details.insertBefore(credit,status);
  headerText.style.cssText="font-size:11px;margin:5px 0";details.insertBefore(headerText,status);
+ const labelToggle=node("input");labelToggle.type="checkbox";labelToggle.checked=true;
+ const labelControl=node("label");labelControl.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";labelControl.append(labelToggle,node("span","Идентификатори на имотите"));details.insertBefore(labelControl,status);
+ labelToggle.onchange=()=>apply();
  for(const theme of THEMES){
   const t=node("details");t.className="ve-ne-theme";t.style.cssText="border-top:1px solid #8885;margin:6px 0;padding-top:5px";t.append(node("summary",theme.title));
   const l=node("label"),enabled=node("input");enabled.type="checkbox";l.append(enabled,node("span"," Покажи "+theme.title.toLowerCase()));t.append(l);
@@ -150,39 +161,79 @@ async function initialize(){
   enabled.onchange=()=>{apply();refresh();}; scopeProvince.onchange=()=>{municipalityOpts();apply();refresh();};scopeMunicipality.onchange=()=>{landOpts();apply();refresh();};scopeLand.onchange=()=>{apply();refresh();};
   s.opacity.oninput=apply;s.opacity.onchange=refresh;
  }
- const fillId=s=>SOURCE+"-"+s.theme.id;
- const lineId=s=>fillId(s)+"-line";
+ const fillId=(s,kind="detail")=>(kind==="overview"?OVERVIEW:SOURCE)+"-"+s.theme.id;
+ const lineId=(s,kind="detail")=>fillId(s,kind)+"-line";
+ const labelId=kind=>(kind==="overview"?OVERVIEW:SOURCE)+"-labels";
  const enabledStates=()=>states.filter(s=>s.enabled.checked&&Number(s.opacity.value)>0&&[...s.classes.values()].some(x=>x.checked));
+ function layerOptions(kind){return kind==="overview"?{source:OVERVIEW,"source-layer":"parcels",minzoom:MIN_ZOOM}:{source:SOURCE,minzoom:DETAIL_ZOOM};}
  function ensure(){
   if(!m.getSource(SOURCE))m.addSource(SOURCE,{type:"geojson",data:blank(),buffer:64,maxzoom:18,tolerance:0.1,attribution:"АГКК / КАИС — Отворени данни; Via Eolica"});
-  const anchor=(m.getStyle().layers||[]).find(l=>l.id.startsWith("wxnat-")||l.id.startsWith("ve-wind-")||l.type==="symbol")?.id;
-  for(const s of states){
-   const id=fillId(s),line=lineId(s);
-   if(!m.getLayer(id))m.addLayer({id,type:"fill",source:SOURCE,minzoom:MIN_ZOOM,layout:{visibility:"none"},paint:{"fill-color":themeColor(s.theme.field,s.colors),"fill-opacity":0}},anchor);
-   if(!m.getLayer(line))m.addLayer({id:line,type:"line",source:SOURCE,minzoom:MIN_ZOOM,layout:{visibility:"none"},paint:{"line-color":"#56483f","line-width":["interpolate",["linear"],["zoom"],11,0.12,17,0.7],"line-opacity":0.55}},anchor);
+  if(overviewReady&&!m.getSource(OVERVIEW)){
+   const url=new URL("data/cadastre-ne/overview.pmtiles",document.baseURI).href;
+   if(!protocol){
+    protocol=new root.pmtiles.Protocol();
+    protocol.add(new root.pmtiles.PMTiles(url));
+    root.maplibregl.addProtocol("nepmtiles",(request,abortController)=>protocol.tile({...request,url:request.url.replace(/^nepmtiles:/,"pmtiles:")},abortController));
+   }
+   m.addSource(OVERVIEW,{type:"vector",url:"nepmtiles://"+url,attribution:"АГКК / КАИС — Отворени данни; Via Eolica (обзорни векторни плочки)"});
+  }
+  const style=m.getStyle(), anchor=(style.layers||[]).find(l=>l.id.startsWith("wxnat-")||l.id.startsWith("ve-wind-")||l.type==="symbol")?.id;
+  const font=(style.layers||[]).map(l=>l.layout?.["text-font"]).find(a=>Array.isArray(a)&&a.length&&a.every(x=>typeof x==="string"));
+  for(const kind of ["overview","detail"]){
+   if(kind==="overview"&&!m.getSource(OVERVIEW))continue;
+   const opts=layerOptions(kind);
+   for(const s of states){
+    const id=fillId(s,kind),line=lineId(s,kind);
+    if(!m.getLayer(id))m.addLayer({id,type:"fill",...opts,layout:{visibility:"none"},paint:{"fill-color":themeColor(s.theme.field,s.colors),"fill-opacity":0}},anchor);
+    if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":"#56483f","line-width":["interpolate",["linear"],["zoom"],9,0.10,12,0.2,17,0.7],"line-opacity":0.55}},anchor);
+   }
+   if(!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,9,12,10,16,12,19,14],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":16,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#242424","text-halo-color":"#ffffff","text-halo-width":1.1}},anchor);
   }
   apply();
  }
  function apply(){
+  const activeFilters=[];
   for(const s of states){
-   if(!m.getLayer(fillId(s)))continue;
    const classes=[...s.classes].filter(([,v])=>v.checked).map(([code])=>code),codes=currentCodes(s);
    const filter=layerFilter(classes,codes,s.theme.field),visible=s.enabled.checked&&Number(s.opacity.value)>0&&classes.length>0;
-   for(const id of [fillId(s),lineId(s)]){m.setFilter(id,filter);m.setLayoutProperty(id,"visibility",visible?"visible":"none");}
-   m.setPaintProperty(fillId(s),"fill-opacity",Number(s.opacity.value)/100);
-   m.setPaintProperty(lineId(s),"line-opacity",Math.min(.6,Number(s.opacity.value)/100));
+   if(visible)activeFilters.push(filter);
+   for(const kind of ["overview","detail"]){
+    if(!m.getLayer(fillId(s,kind)))continue;
+    for(const id of [fillId(s,kind),lineId(s,kind)]){m.setFilter(id,filter);m.setLayoutProperty(id,"visibility",visible&&mode===kind?"visible":"none");}
+    m.setPaintProperty(fillId(s,kind),"fill-opacity",Number(s.opacity.value)/100);
+    m.setPaintProperty(lineId(s,kind),"line-opacity",Math.min(.6,Number(s.opacity.value)/100));
+   }
    s.note.textContent=visible?selected(s).reduce((a,b)=>a+b.count,0).toLocaleString("bg-BG")+" имота в обхвата":"";
+  }
+  for(const kind of ["overview","detail"]){
+   const id=labelId(kind);if(!m.getLayer(id))continue;
+   m.setFilter(id,activeFilters.length?["any",...activeFilters]:["==",["get","scope_ekatte"],"__none__"]);
+   m.setLayoutProperty(id,"visibility",mode===kind&&labelToggle.checked&&activeFilters.length?"visible":"none");
   }
  }
  function update(data){if(m.getSource(SOURCE))m.getSource(SOURCE).setData({type:"FeatureCollection",features:data});}
  const partCache=new Map();let cachedBytes=0;
+ async function fetchPart(part,signal){
+  let last;
+  for(let attempt=0;attempt<4;attempt++){
+   if(signal.aborted)throw new DOMException("Aborted","AbortError");
+   try{
+    const url=new URL(part.path,manifest.data_base);
+    if(attempt)url.searchParams.set("ve_retry",part.sha256.slice(0,12));
+    const response=await fetch(url,{signal,cache:attempt?"no-store":"default"});
+    if(response.ok)return await response.arrayBuffer();
+    if(response.status!==429&&response.status<500)throw Object.assign(Error("HTTP "+response.status+": "+part.path),{permanent:true});
+    last=Error("HTTP "+response.status+": "+part.path);
+   }catch(e){if(signal.aborted||e.name==="AbortError"||e.permanent)throw e;last=e;}
+   if(attempt<3)await new Promise((resolve,reject)=>{const stopped=()=>{clearTimeout(timer);reject(new DOMException("Aborted","AbortError"));};const timer=setTimeout(()=>{signal.removeEventListener("abort",stopped);resolve();},750*2**attempt);signal.addEventListener("abort",stopped,{once:true});});
+  }
+  throw last||Error("Неуспешно зареждане на "+part.path);
+ }
  async function readOne(part,code,b,token,signal){
   let items=partCache.get(part.path)?.items;
   if(items){const entry=partCache.get(part.path);partCache.delete(part.path);partCache.set(part.path,entry);}
   else{
-   const response=await fetch(new URL(part.path,manifest.data_base),{signal});
-   if(!response.ok)throw Error("HTTP "+response.status+": "+part.path);
-   items=await decodePart(await response.arrayBuffer(),part,code);
+   items=await decodePart(await fetchPart(part,signal),part,code);
    if(token!==serial)return [];
    partCache.set(part.path,{items,bytes:part.bytes});cachedBytes+=part.bytes;
    while(cachedBytes>16*1024*1024&&partCache.size>1){const oldest=partCache.keys().next().value;cachedBytes-=partCache.get(oldest).bytes;partCache.delete(oldest);}
@@ -192,23 +243,27 @@ async function initialize(){
  async function refresh(){
   const token=++serial;if(busy){queued=true;abort?.abort();return;}busy=true;queued=false;abort=new AbortController();
   try{
-   if(!m.isStyleLoaded()&&!m.getSource(SOURCE)){status.textContent="Зареждане на картата…";return;}ensure();const active=enabledStates();
+   try{ensure();}catch(e){if(!m.getSource(SOURCE)&&!m.isStyleLoaded()){status.textContent="Зареждане на картата…";return;}throw e;}
+   const active=enabledStates();mode=overviewReady?"overview":"detail";apply();
    if(!active.length){update([]);status.textContent="";return;}
-   if(m.getZoom()<MIN_ZOOM){update([]);status.textContent="Приближете картата (zoom "+MIN_ZOOM+"+).";return;}
+   if(m.getZoom()<MIN_ZOOM){update([]);status.textContent="Приближете картата до мащаб около 5 km.";return;}
+   if(m.getZoom()<DETAIL_ZOOM){
+    mode="overview";apply();update([]);status.textContent=overviewReady?"Обзорен кадастър · идентификатори според свободното място.":overviewError?"Обзорният кадастър не се зарежда.":"Зареждане на обзорните плочки…";return;
+   }
    const b=bbox(),dx=(b[2]-b[0])*.08,dy=(b[3]-b[1])*.08,padded=[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy];
    const set=new Map();for(const s of active){for(const r of selected(s))if(intersect(r.bbox,padded))set.set(r.code,r);}
    if(!set.size){update([]);status.textContent="Няма избрани кадастрални данни в текущия изглед.";return;}
    const entries=[...set.values()].flatMap(r=>r.parts.filter(p=>intersect(p.bbox,padded)).map(p=>({part:p,code:r.code})));
-   if(set.size>45||entries.reduce((n,x)=>n+x.part.bytes,0)>38*1024*1024||entries.reduce((n,x)=>n+x.part.count,0)>160000){update([]);status.textContent="Приближете картата или ограничете обхвата.";return;}
+   if(set.size>45||entries.reduce((n,x)=>n+x.part.bytes,0)>38*1024*1024||entries.reduce((n,x)=>n+x.part.count,0)>160000){update([]);status.textContent=overviewReady?"Обзорна геометрия · приближете за оригиналните граници.":"Приближете картата или ограничете обхвата.";return;}
    if(!entries.length){update([]);status.textContent="Няма имоти в текущия изглед.";return;}
    status.textContent="Зареждане на "+set.size+" землища…";const features=[];
    for(let i=0;i<entries.length;i+=5){
     const chunk=await Promise.all(entries.slice(i,i+5).map(r=>readOne(r.part,r.code,padded,token,abort.signal)));
     if(token!==serial)return;
-    for(const f of chunk)for(const item of f){features.push(item);if(features.length>MAX_FEATURES){update([]);status.textContent="Твърде много имоти в изгледа — увеличете мащаба.";return;}}
+    for(const f of chunk)for(const item of f){features.push(item);if(features.length>MAX_FEATURES){update([]);status.textContent="Обзорна геометрия · увеличете мащаба за оригиналните граници.";return;}}
    }
-   if(token===serial){update(features);status.textContent=features.length.toLocaleString("bg-BG")+" имота в текущия изглед.";}
-  }catch(e){if(token===serial&&e.name!=="AbortError"){update([]);status.textContent="Грешка при зареждане: "+e.message;console.error(e);}}
+   if(token===serial){update(features);mode="detail";apply();status.textContent=features.length.toLocaleString("bg-BG")+" имота в текущия изглед."; }
+  }catch(e){if(token===serial&&e.name!=="AbortError"){update([]);mode="overview";apply();status.textContent=overviewReady?"Обзорна геометрия · подробните граници временно не са достъпни. Приближете или опитайте отново.":"Грешка при зареждане: "+e.message;console.error(e);}}
   finally{busy=false;if(queued||token!==serial){queued=false;refresh();}}
  }
  function closePopup(){if(popup){popup.remove();popup=null;}}
@@ -219,7 +274,7 @@ async function initialize(){
   const wind=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
   if(wind.length&&m.queryRenderedFeatures(e.point,{layers:wind}).length)return null;
   const grid=root.veGridFeatureAt?.(e.point);if(grid&&grid.source!=="native")return null;
-  const layers=enabledStates().map(fillId).filter(id=>m.getLayer(id));
+  const layers=enabledStates().map(s=>fillId(s,mode)).filter(id=>m.getLayer(id));
   return layers.length?m.queryRenderedFeatures(e.point,{layers})[0]||null:null;
  }
  const oldOwns=root.veCadastreOwnsClick,oldHandle=root.veCadastreHandleClick;
@@ -228,9 +283,10 @@ async function initialize(){
   if(replay)return false;
   const f=hit(e);if(!f)return oldHandle?.(e,list)||false;
   closePopup();const p=f.properties,r=byCode.get(p.scope_ekatte),box=node("div");
+  const classLabel=(key,code)=>manifest.classification[key].filter(x=>String(x.code)===String(code??"")).sort((a,b)=>b.count-a.count)[0]?.label;
   box.style.cssText="max-height:45vh;overflow:auto;min-width:220px";
   box.append(node("strong","Поземлен имот · АГКК / КАИС"),node("h4",p.cadnum||"Идентификаторът липсва"));
-  for(const [label,value] of [["Област",r?.province],["Община",r?.municipality],["Землище",r?.land],["ЕКАТТЕ",r?.code],["Вид територия",p.purptype],["Начин на трайно ползване",p.usetype],["Вид собственост",p.proptype],["Площ (м²)",p.AREA],["Стар идентификатор",p.oldident],["Категория",p.cattype]]){
+  for(const [label,value] of [["Област",r?.province],["Община",r?.municipality],["Землище",r?.land],["ЕКАТТЕ",r?.code],["Вид територия",p.purptype||classLabel("purp",p.purpcode)],["Начин на трайно ползване",p.usetype||classLabel("use",p.usecode)],["Вид собственост",p.proptype||classLabel("prop",p.propcode)],["Площ (м²)",p.AREA],["Стар идентификатор",p.oldident],["Категория",p.cattype]]){
    if(value!==undefined&&value!==null&&String(value)!==""){const row=node("div");row.append(node("strong",label+": "),node("span",String(value)));box.append(row);}
   }
   const b=node("button","Информация от другите слоеве");b.type="button";b.onclick=()=>{closePopup();replay=true;try{m.fire("click",{lngLat:e.lngLat,point:m.project(e.lngLat),originalEvent:e.originalEvent});}finally{replay=false;}};box.append(b);
@@ -238,9 +294,11 @@ async function initialize(){
  };
  m.on("moveend",()=>{closePopup();refresh();});
  m.on("style.load",()=>{try{ensure();refresh();}catch(e){status.textContent=e.message;}});
+ m.on("idle",()=>{if(!m.getSource(SOURCE)){try{ensure();refresh();}catch(e){status.textContent=e.message;}}});
  m.on("click",e=>{if(!hit(e))closePopup();});
  root.veResetRegionalCadastre=()=>{for(const s of states)s.enabled.checked=false;apply();refresh();};
- if(m.isStyleLoaded()){ensure();status.textContent="";}else status.textContent="Зареждане на картата…";
+ try{ensure();status.textContent="";}catch(e){status.textContent="Зареждане на картата…";}
+ loadPMTiles().then(()=>{overviewReady=true;try{ensure();refresh();}catch(e){overviewError=e;console.error(e);}}).catch(e=>{overviewError=e;if(m.getZoom()<DETAIL_ZOOM&&enabledStates().length)status.textContent=e.message;});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize);else initialize();
 })(typeof window!=="undefined"?window:globalThis);
