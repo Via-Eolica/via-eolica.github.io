@@ -23,9 +23,57 @@ const COLORS={
   "стопанисвано от общината":"#ffbebf","стопанисвани от общината":"#ffbebf"
  }
 };
+/* App. 3 to Art. 14(4), Ordinance RD-02-20-5 (AGKK official classifier).
+ * Families/anchor colors are a deliberate visualization crosswalk to the physical blocks USAGEBUL legend.
+ * Each NTP code retains its actual cadastral value/label. */
+const NTP_FAMILIES=[
+ ["agriculture","Земеделски земи"],["nature","Гори и природни територии"],["water","Води и водни съоръжения"],["settlements","Селища и инфраструктура"],["other","Други и нарушени терени"]
+];
+const NTP_GROUPS=[
+ [1,"Жилищни нужди",1000,1050,"settlements","#CA7772"],
+ [2,"Обществени сгради и комплекси",1100,1210,"settlements","#B77888"],
+ [3,"Озеленени площи",1300,1370,"settlements","#86B986"],
+ [4,"Спортни обекти",1400,1500,"settlements","#7EBB83"],
+ [5,"Курортно-рекреационни обекти",1600,1690,"settlements","#D9AC8D"],
+ [6,"Производствени и складови обекти",1700,1930,"settlements","#B68D84"],
+ [7,"Културно-историческо наследство",2000,2040,"settlements","#95735A"],
+ [8,"Движение и транспортни обекти",2100,2310,"settlements","#7D8695"],
+ [9,"Съоръжения на проводи",2400,2472,"settlements","#9F7FA9"],
+ [10,"Ниви",2500,2580,"agriculture","#E5C65B"],
+ [11,"Трайни насаждения",2600,2660,"agriculture","#D4B77F"],
+ [12,"Ливади",2700,2730,"agriculture","#B6D87D"],
+ [13,"Пасища и мери",2800,2840,"agriculture","#9CC56F"],
+ [14,"Дървопроизводителни гори",2900,2950,"nature","#32784D"],
+ [15,"Недървопроизводителни горски площи",3000,3060,"nature","#8BB56D"],
+ [16,"Водни течения, площи и съоръжения",3100,3304,"water","#429DCB"],
+ [17,"Защитена природна среда",3400,3460,"nature","#42865E"],
+ [18,"Добив на полезни изкопаеми",3500,3560,"other","#BF6958"],
+ [19,"Индустриални и битови отпадъци",3600,3680,"other","#A65E55"],
+ [20,"Деградирали земи",3700,3730,"other","#BC9A7E"],
+ [21,"Специално предназначение и ползване",3800,3810,"other","#8F899E"],
+ [22,"Без определено стопанско предназначение",3900,4100,"other","#B7B0A5"]
+].map(([id,title,from,to,family,base])=>({id,title,from,to,family,base}));
+// Exact USAGEBUL hues for analogous classes; closely related shades for semantic subtypes.
+const NTP_ANCHORS={
+ "1000":"#CA7772","1040":"#DFB3A3","1300":"#7EBB83","1350":"#8F899E","1400":"#7EBB83","1600":"#D9AC8D","1685":"#CA7772","1690":"#CA7772",
+ "1700":"#9F7FA9","1710":"#9273A0","1860":"#D4B77F","1880":"#D9AC8D","1890":"#C3937C","1900":"#D1A38B","2000":"#95735A",
+ "2100":"#7D8695","2110":"#9DA4B0","2200":"#606B7B","2210":"#7D8695","2220":"#A2ABB5","2230":"#C2AE93","2400":"#4EB7C9","2410":"#69C2D0","2420":"#9F7FA9","2460":"#A68BB4",
+ "2500":"#E5C65B","2510":"#C8CF6C","2520":"#78C2C5","2530":"#B3CB69","2540":"#D6BC58","2550":"#DCCD94","2560":"#CCB989","2570":"#F0D88B","2580":"#CDBF87",
+ "2600":"#E5A964","2610":"#9A80BC","2620":"#D4B77F","2630":"#C9AD72","2640":"#A5BE72","2650":"#CDBF87","2660":"#D4B77F",
+ "2700":"#B6D87D","2800":"#9CC56F","2810":"#A7CD79","2830":"#CDBF87","2840":"#8BB56D",
+ "2900":"#32784D","2910":"#4A8956","2920":"#3D8051","2930":"#62975E","2940":"#276641","2950":"#32784D",
+ "3000":"#D5C6A0","3010":"#B6D87D","3020":"#C2AE93","3030":"#8BB56D","3060":"#A5BE72",
+ "3100":"#1F78B4","3110":"#429DCB","3120":"#78C2C5","3130":"#83C7CC","3140":"#429DCB","3150":"#66B1D0","3160":"#72BCD2","3190":"#4EB7C9","3200":"#61B8C6","3240":"#4EB7C9","3260":"#1F78B4","3300":"#429DCB",
+ "3400":"#276641","3420":"#32784D","3440":"#D5C6A0","3441":"#E5D6A9","3442":"#D5C6A0","3500":"#BF6958","3530":"#BC9A7E","3540":"#A98168","3650":"#BF6958","3700":"#BC9A7E","3900":"#BC9A7E","3910":"#D5C6A0","3920":"#BC9A7E","3930":"#A38E7C","3940":"#A38E7C","4000":"#CDBF87","4100":"#B7B0A5"
+};
+function purposeGroup(code){
+ if(!/^\d{4}$/.test(String(code)))return null;const n=Number(code);
+ return NTP_GROUPS.find(g=>n>=g.from&&n<=g.to)||null;
+}
+
 const THEMES=[
  {id:"territory",title:"Вид територия",key:"purp",field:"purpcode",description:"Цветовете са извлечени от предоставената легенда КВС. Защитената територия без аналог е сива; нарушената е съпоставена с тъмносивия клас. Защитените подвидове запазват цвета на основния вид."},
- {id:"purpose",title:"Предназначение (НТП)",key:"use",field:"usecode",description:"Производни нюанси от цветовете на вида територия, според най-често срещания в данните вид за всеки НТП код. Не е отделна оригинална легенда МРРБ."},
+ {id:"purpose",title:"Предназначение (НТП)",key:"use",field:"usecode",description:"22 кодови групи по класификатора на НТП; цветови семейства по легендата на физическите блокове и нюанси за отделни НТП кодове."},
  {id:"ownership",title:"Вид собственост",key:"prop",field:"propcode",description:"Цветовете са извлечени от предоставената легенда КВС. Категории без еднозначен аналог са сиви."}
 ];
 const collator=new Intl.Collator("bg");
@@ -58,12 +106,43 @@ function geometryBBox(geometry){
  function visit(c){if(!Array.isArray(c)||!c.length)return;if(typeof c[0]==="number"){const x=c[0],y=c[1];b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y);}else for(const item of c)visit(item);}
  visit(geometry?.coordinates);return b;
 }
+// Principal axis of the largest actual exterior component, in metric coordinates.
+// Computed from area moments, not from projection of a bounding box or vertex counts.
+function labelMetrics(g,ident){
+ const rings=g.type==="Polygon"?[g.coordinates[0]]:g.coordinates.filter(p=>p.length).map(p=>p[0]);
+ let best=null;
+ for(const ring of rings){
+  if(ring.length<4)continue;
+  const [lon,lat]=ring[0],cosine=Math.cos(lat*Math.PI/180),metres=111319.49079327358;
+  const pts=ring.map(p=>[(p[0]-lon)*metres*cosine,(p[1]-lat)*metres]);
+  let a=0,cx=0,cy=0,xx=0,yy=0,xy=0;
+  for(let i=0;i<pts.length;i++){
+   const [x,y]=pts[i],[u,v]=pts[(i+1)%pts.length],cross=x*v-u*y;
+   a+=cross;cx+=(x+u)*cross;cy+=(y+v)*cross;
+   xx+=(x*x+x*u+u*u)*cross;yy+=(y*y+y*v+v*v)*cross;
+   xy+=(2*x*y+x*v+u*y+2*u*v)*cross;
+  }
+  if(Math.abs(a)<1e-8||best&&Math.abs(a)<=best.area)continue;
+  const mx=cx/(3*a),my=cy/(3*a),vx=Math.max(0,xx/(6*a)-mx*mx),vy=Math.max(0,yy/(6*a)-my*my),cov=xy/(12*a)-mx*my;
+  const delta=Math.hypot(vx-vy,2*cov),major=Math.max(0,(vx+vy+delta)/2),minor=Math.max(0,(vx+vy-delta)/2);
+  const theta=major<=1.15*1.15*Math.max(minor,1e-8)?0:Math.atan2(2*cov,vx-vy)/2;
+  const co=Math.cos(theta),si=Math.sin(theta);
+  let minA=Infinity,maxA=-Infinity,minB=Infinity,maxB=-Infinity;
+  for(const [x,y] of pts){const q=x*co+y*si,r=-x*si+y*co;minA=Math.min(minA,q);maxA=Math.max(maxA,q);minB=Math.min(minB,r);maxB=Math.max(maxB,r);}
+  const length=maxA-minA,width=maxB-minB,angle=(((-theta*180/Math.PI+90)%180+180)%180)-90;
+  const metresPx=40075016.68557849*cosine/512,req=Math.max((8+String(ident).length*6)/Math.max(length,.01),5/Math.max(width,.01));
+  const zoom=Math.max(9,Math.min(24,Math.ceil(4*Math.log2(Math.max(1,metresPx*req)))/4));
+  best={area:Math.abs(a),label_angle:Math.floor(angle+.5),label_minzoom:zoom};
+ }
+ return best?{label_angle:best.label_angle,label_minzoom:best.label_minzoom}:{label_angle:0,label_minzoom:24};
+}
 const permitted=["cadnum","oldident","ekatte","AREA","PERIM","purpcode","purptype","usecode","usetype","propcode","proptype","cattype"];
 function normalizeFeature(f,code){
  if(!f.geometry||!["Polygon","MultiPolygon"].includes(f.geometry.type)||String(f.properties?.ekatte??"").padStart(5,"0")!==code||!f.properties?.cadnum)throw Error("Невалиден имот в землище "+code);
  const geomBox=geometryBBox(f.geometry);
  if(!geomBox.every(Number.isFinite)||geomBox[0]<19||geomBox[1]<40||geomBox[2]>30||geomBox[3]>45)throw Error("Невалидна геометрия: "+code);
  const properties={scope_ekatte:code};for(const k of permitted)if(f.properties[k]!==null&&f.properties[k]!==undefined)properties[k]=f.properties[k];
+ Object.assign(properties,labelMetrics(f.geometry,properties.cadnum));
  return {feature:{type:"Feature",geometry:f.geometry,properties},bbox:geomBox};
 }
 async function decodePart(bytes,part,code){
@@ -75,14 +154,12 @@ async function decodePart(bytes,part,code){
  if(features.length!==part.count)throw Error("Несъответствие на брой имоти: "+part.path);
  return features;
 }
-function purposeColor(code,group){
- if(!code)return "#8b8b8b";
- // Same base hue as the dominant source territory category, with derived shades.
- // The shade is a visualization convention, not a purported KVS classification.
- let hash=0;for(const c of code)hash=(Math.imul(31,hash)+c.charCodeAt(0))>>>0;
- const base=COLORS.territory[group]||"#888888";
- const shade=((hash%17)-8)/22;
- return "#"+[1,3,5].map(i=>{const x=parseInt(base.slice(i,i+2),16),v=shade<0?x*(1+shade):x+(255-x)*shade;return Math.round(v).toString(16).padStart(2,"0");}).join("");
+function purposeColor(code){
+ const g=purposeGroup(code);if(!g)return "#999999";if(NTP_ANCHORS[code])return NTP_ANCHORS[code];
+ const slot=Math.floor((Number(code)-g.from)/10);
+ const shifts=[0,.12,-.12,.24,-.22,.34,-.30,.07,-.07,.18,-.18,.29,-.25,.04,-.04,.15,-.15,.25,-.28,.37,-.34,.09,-.09];
+ const shade=shifts[slot%shifts.length],base=g.base;
+ return "#"+[1,3,5].map(i=>{const x=parseInt(base.slice(i,i+2),16),v=shade<0?x*(1+shade):x+(255-x)*shade;return Math.round(v).toString(16).padStart(2,"0");}).join("").toUpperCase();
 }
 function palette(theme,entries){
  const byCode=new Map();
@@ -90,17 +167,18 @@ function palette(theme,entries){
   const code=String(item.code??"");const prior=byCode.get(code);
   if(!prior||prior.count<item.count)byCode.set(code,item);
  }
- return [...byCode.entries()].sort((a,b)=>a[1].label.localeCompare(b[1].label,"bg")).map(([code,item])=>{
-   const label=item.label||"Няма стойност",norm=label.toLocaleLowerCase("bg").trim();
-   const color=theme.id==="purpose"?purposeColor(code,item.palette_group):theme.id==="territory"?(COLORS.territory[code]||"#999999"):(COLORS.ownership[norm]||"#999999");
-   return {code,label,color,group:item.palette_group??null};
+ const purpose=theme.id==="purpose";
+ return [...byCode.entries()].sort((a,b)=>purpose?(Number(a[0])-Number(b[0])||a[1].label.localeCompare(b[1].label,"bg")):a[1].label.localeCompare(b[1].label,"bg")).map(([code,item])=>{
+   const label=item.label||"Няма стойност",norm=label.toLocaleLowerCase("bg").trim(),g=purpose?purposeGroup(code):null;
+   const color=purpose?purposeColor(code):theme.id==="territory"?(COLORS.territory[code]||"#999999"):(COLORS.ownership[norm]||"#999999");
+   return {code,label,color,group:g?.id??null,family:g?.family??null};
  });
 }
 function layerFilter(codes,scopeCodes,field){
  return ["all",["in",["get","scope_ekatte"],["literal",scopeCodes]],["in",["to-string",["coalesce",["get",field],""]],["literal",codes]]];
 }
 function themeColor(field,values){return ["match",["to-string",["coalesce",["get",field],""]],...values.flatMap(x=>[x.code,x.color]),"#999999"];}
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox,labelMetrics,purposeGroup,purposeColor,NTP_GROUPS,NTP_FAMILIES};return;}
 const blank=()=>({type:"FeatureCollection",features:[]});
 function loadPMTiles(){
  if(root.pmtiles?.Protocol)return Promise.resolve(root.pmtiles);
@@ -137,7 +215,7 @@ async function initialize(){
  const credit=node("a","Източник: АГКК / КАИС — Отворени данни");credit.href="https://kais.cadastre.bg/bg/OpenData";credit.target="_blank";credit.rel="noopener noreferrer";credit.style.cssText="font-size:11px;display:block";details.insertBefore(credit,status);
  headerText.style.cssText="font-size:11px;margin:5px 0";details.insertBefore(headerText,status);
  const labelToggle=node("input");labelToggle.type="checkbox";labelToggle.checked=true;
- const labelControl=node("label");labelControl.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";labelControl.append(labelToggle,node("span","Идентификатори на имотите"));details.insertBefore(labelControl,status);
+ const labelControl=node("label");labelControl.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";labelControl.append(labelToggle,node("span","Идентификатори на имотите (според мащаба)"));details.insertBefore(labelControl,status);
  labelToggle.onchange=()=>apply();
  for(const theme of THEMES){
   const t=node("details");t.className="ve-ne-theme";t.style.cssText="border-top:1px solid #8885;margin:6px 0;padding-top:5px";t.append(node("summary",theme.title));
@@ -153,11 +231,55 @@ async function initialize(){
   const fit=node("button","Приближи до избрания обхват");fit.type="button";fit.onclick=()=>{const items=selected(s);if(items.length){const a=extent(items);m.fitBounds([[a[0],a[1]],[a[2],a[3]]],{padding:40,maxZoom:16});}};t.append(fit);
   s.opacity.type="range";s.opacity.min="0";s.opacity.max="100";s.opacity.value="60";labelled(t,"Непрозрачност",s.opacity);
   const legends=node("details");legends.append(node("summary","Легенда и филтри"));const desc=node("small",theme.description);desc.style.display="block";legends.append(desc);
-  if(theme.id!=="purpose"){const url=theme.id==="territory"?"https://gis.mrrb.government.bg/mrr_libs/tlibs/mrrb_images/kvs_vidt_legend.png":"https://gis.mrrb.government.bg/mrr_libs/tlibs/mrrb_images/kvs_vids_legend.png";const a=node("a","Оригинална легенда на МРРБ");a.href=url;a.target="_blank";a.rel="noopener noreferrer";legends.append(a);}
-  const buttons=node("div");for(const [title,checked] of [["Всички",true],["Нито един",false]]){const b=node("button",title);b.type="button";b.onclick=()=>{s.classes.forEach(x=>{x.checked=checked;});apply();refresh();};buttons.append(b);}
-  legends.append(buttons);const search=node("input");search.type="search";search.placeholder="Търси клас или код";search.style.width="100%";legends.append(search);const list=node("div");list.style.cssText="max-height:230px;overflow:auto";
-  for(const x of s.colors){const row=node("label");row.dataset.search=(x.label+" "+x.code).toLocaleLowerCase("bg");row.style.cssText="display:flex;align-items:flex-start;gap:5px;margin:3px 0";const cb=node("input");cb.type="checkbox";cb.checked=true;cb.onchange=()=>{apply();refresh();};s.classes.set(x.code,cb);const sw=node("span");sw.style.cssText="display:inline-block;width:12px;height:12px;border:1px solid #888;background:"+x.color+";flex:none";row.append(cb,sw,node("span",x.label+(x.code?" ("+x.code+")":"")));list.append(row);}
-  search.oninput=()=>{const q=search.value.toLocaleLowerCase("bg").trim();for(const row of list.children)row.style.display=row.dataset.search.includes(q)?"flex":"none";};legends.append(list);t.append(legends,s.note);details.append(t);
+  if(theme.id==="purpose"){
+   const credit=node("a","Класификатор на НТП · приложение № 3");credit.href="https://www.cadastre.bg/sites/default/files/documents/regulation/13994/naredba-rd-02-20-5-ot-2016-g.pdf#page=57";credit.target="_blank";credit.rel="noopener noreferrer";credit.style.fontSize="11px";legends.append(credit);
+  }else{
+   const url=theme.id==="territory"?"https://gis.mrrb.government.bg/mrr_libs/tlibs/mrrb_images/kvs_vidt_legend.png":"https://gis.mrrb.government.bg/mrr_libs/tlibs/mrrb_images/kvs_vids_legend.png";const a=node("a","Оригинална легенда на МРРБ");a.href=url;a.target="_blank";a.rel="noopener noreferrer";legends.append(a);
+  }
+  const counters=[],rowItems=[],groupNodes=[];
+  function legendActions(items){
+   const bar=node("div");bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0";
+   for(const [title,checked] of [["Всички",true],["Нито един",false]]){const b=node("button",title);b.type="button";b.onclick=()=>{for(const x of items){const cb=s.classes.get(x.code);if(cb)cb.checked=checked;}apply();refresh();};bar.append(b);}
+   return bar;
+  }
+  function counter(items){const el=node("span");el.style.cssText="padding-left:6px;font-size:10px;font-weight:400";counters.push({el,items});return el;}
+  const heading=node("div");heading.style.cssText="display:flex;align-items:center;justify-content:space-between;margin-top:5px";
+  heading.append(node("strong",theme.id==="purpose"?"НТП класове":"Класове"),counter(s.colors));legends.append(heading,legendActions(s.colors));
+  const search=node("input");search.type="search";search.placeholder="Търси клас или код";search.style.width="100%";legends.append(search);
+  const list=node("div");list.style.cssText="max-height:"+(theme.id==="purpose"?380:230)+"px;overflow:auto";
+  function classRow(x,container){
+   const row=node("label");row.dataset.search=(x.label+" "+x.code).toLocaleLowerCase("bg");row.style.cssText="display:flex;align-items:flex-start;gap:5px;margin:3px 0";
+   const cb=node("input");cb.type="checkbox";cb.checked=true;cb.dataset.ntpCode=x.code;cb.onchange=()=>{apply();refresh();};s.classes.set(x.code,cb);
+   const sw=node("span");sw.style.cssText="display:inline-block;width:12px;height:12px;border:1px solid #888;background:"+x.color+";flex:none";row.append(cb,sw,node("span",x.label+(x.code?" ("+x.code+")":"")));container.append(row);rowItems.push({row,x});
+  }
+  if(theme.id==="purpose"){
+   for(const [family,title] of NTP_FAMILIES){
+    const members=s.colors.filter(x=>x.family===family);if(!members.length)continue;
+    const category=node("details");category.className="ve-ntp-family";category.dataset.ntpFamily=family;
+    const summary=node("summary",title);summary.style.cssText="font-weight:600;cursor:pointer;margin:4px 0";summary.append(counter(members));category.append(summary,legendActions(members));groupNodes.push({el:category,items:members});
+    for(const g of NTP_GROUPS.filter(g=>g.family===family)){
+     const items=members.filter(x=>x.group===g.id);if(!items.length)continue;
+     const block=node("details");block.className="ve-ntp-code-group";block.dataset.ntpGroup=g.id;block.style.cssText="border-left:2px solid "+g.base+";padding-left:5px;margin:5px 0";
+     const h=node("summary",g.id+". "+g.title+" · "+g.from+"–"+g.to);h.style.cssText="cursor:pointer;font-size:11px;font-weight:600";h.append(counter(items));block.append(h,legendActions(items));
+     items.forEach(x=>classRow(x,block));category.append(block);groupNodes.push({el:block,items});
+    }
+    list.append(category);
+   }
+   const other=s.colors.filter(x=>!x.family);if(other.length){const unknown=node("details");unknown.append(node("summary","Неуточнени / други кодове"));other.forEach(x=>classRow(x,unknown));list.append(unknown);}
+  }else s.colors.forEach(x=>classRow(x,list));
+  s.updateLegendCounts=()=>{for(const {el,items} of counters)el.textContent=items.filter(x=>s.classes.get(x.code)?.checked).length+" / "+items.length;};s.updateLegendCounts();
+  let searchOpen=null;
+  search.oninput=()=>{
+   const q=search.value.toLocaleLowerCase("bg").trim();
+   if(q&&!searchOpen)searchOpen=new Map(groupNodes.map(x=>[x.el,x.el.open]));
+   for(const {row} of rowItems)row.style.display=row.dataset.search.includes(q)?"flex":"none";
+   for(const {el,items} of groupNodes){
+    const ok=!q||items.some(x=>(x.label+" "+x.code).toLocaleLowerCase("bg").includes(q));el.style.display=ok?"":"none";
+    if(q&&ok)el.open=true;else if(!q&&searchOpen)el.open=searchOpen.get(el);
+   }
+   if(!q)searchOpen=null;
+  };
+  legends.append(list);t.append(legends,s.note);details.append(t);
   enabled.onchange=()=>{apply();refresh();}; scopeProvince.onchange=()=>{municipalityOpts();apply();refresh();};scopeMunicipality.onchange=()=>{landOpts();apply();refresh();};scopeLand.onchange=()=>{apply();refresh();};
   s.opacity.oninput=apply;s.opacity.onchange=refresh;
  }
@@ -169,7 +291,7 @@ async function initialize(){
  function ensure(){
   if(!m.getSource(SOURCE))m.addSource(SOURCE,{type:"geojson",data:blank(),buffer:64,maxzoom:18,tolerance:0.1,attribution:"АГКК / КАИС — Отворени данни; Via Eolica"});
   if(overviewReady&&!m.getSource(OVERVIEW)){
-   const url=new URL("data/cadastre-ne/overview.pmtiles",document.baseURI).href;
+   const url=new URL("data/cadastre-ne/overview-axis.pmtiles",document.baseURI).href;
    if(!protocol){
     protocol=root.veSharedPMTilesProtocol;
     if(!protocol){protocol=new root.pmtiles.Protocol();root.maplibregl.addProtocol("pmtiles",protocol.tile);root.veSharedPMTilesProtocol=protocol;}
@@ -187,7 +309,7 @@ async function initialize(){
     if(!m.getLayer(id))m.addLayer({id,type:"fill",...opts,layout:{visibility:"none"},paint:{"fill-color":themeColor(s.theme.field,s.colors),"fill-opacity":0}},anchor);
     if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":"#56483f","line-width":["interpolate",["linear"],["zoom"],9,0.10,12,0.2,17,0.7],"line-opacity":0.55}},anchor);
    }
-   if(!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,9,12,10,16,12,19,14],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":16,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#242424","text-halo-color":"#ffffff","text-halo-width":1.1}},anchor);
+   if(!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,7.5,12,8.5,16,10,19,11,22,12],"text-rotation-alignment":"map","text-pitch-alignment":"map","text-rotate":["to-number",["get","label_angle"],0],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":24,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#202020","text-halo-width":0}},anchor);
   }
   apply();
  }
@@ -203,11 +325,18 @@ async function initialize(){
     m.setPaintProperty(fillId(s,kind),"fill-opacity",Number(s.opacity.value)/100);
     m.setPaintProperty(lineId(s,kind),"line-opacity",Math.min(.6,Number(s.opacity.value)/100));
    }
+   s.updateLegendCounts?.();
    s.note.textContent=visible?selected(s).reduce((a,b)=>a+b.count,0).toLocaleString("bg-BG")+" имота в обхвата":"";
   }
   for(const kind of ["overview","detail"]){
    const id=labelId(kind);if(!m.getLayer(id))continue;
-   m.setFilter(id,activeFilters.length?["any",...activeFilters]:["==",["get","scope_ekatte"],"__none__"]);
+   const angle=["to-number",["get","label_angle"],0],bearing=m.getBearing?.()||0;
+   // Map-aligned text is flipped only when needed to remain upright on the screen.
+   const rel=["-",["%",["+",["-",angle,bearing],540],360],180];
+   const upright=["case",[">",rel,90],["-",angle,180],["<",rel,-90],["+",angle,180],angle];
+   m.setLayoutProperty(id,"text-rotate",upright);
+   const fits=["<=",["to-number",["get","label_minzoom"],24],m.getZoom()];
+   m.setFilter(id,activeFilters.length?["all",["any",...activeFilters],fits]:["==",["get","scope_ekatte"],"__none__"]);
    m.setLayoutProperty(id,"visibility",mode===kind&&labelToggle.checked&&activeFilters.length?"visible":"none");
   }
  }
@@ -248,7 +377,7 @@ async function initialize(){
    if(!active.length){update([]);status.textContent="";return;}
    if(m.getZoom()<MIN_ZOOM){update([]);status.textContent="Приближете картата до мащаб около 5 km.";return;}
    if(m.getZoom()<DETAIL_ZOOM){
-    mode="overview";apply();update([]);status.textContent=overviewReady?"Обзорен кадастър · идентификатори според свободното място.":overviewError?"Обзорният кадастър не се зарежда.":"Зареждане на обзорните плочки…";return;
+    mode="overview";apply();update([]);status.textContent=overviewReady?"Обзорен кадастър · идентификатори според мащаба и дължината на имота.":overviewError?"Обзорният кадастър не се зарежда.":"Зареждане на обзорните плочки…";return;
    }
    const b=bbox(),dx=(b[2]-b[0])*.08,dy=(b[3]-b[1])*.08,padded=[b[0]-dx,b[1]-dy,b[2]+dx,b[3]+dy];
    const set=new Map();for(const s of active){for(const r of selected(s))if(intersect(r.bbox,padded))set.set(r.code,r);}
@@ -292,7 +421,7 @@ async function initialize(){
   const b=node("button","Информация от другите слоеве");b.type="button";b.onclick=()=>{closePopup();replay=true;try{m.fire("click",{lngLat:e.lngLat,point:m.project(e.lngLat),originalEvent:e.originalEvent});}finally{replay=false;}};box.append(b);
   popup=new root.maplibregl.Popup({maxWidth:"350px",closeOnClick:false}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);return true;
  };
- m.on("moveend",()=>{closePopup();refresh();});
+ m.on("moveend",()=>{closePopup();apply();refresh();});
  m.on("style.load",()=>{try{ensure();refresh();}catch(e){status.textContent=e.message;}});
  m.on("idle",()=>{if(!m.getSource(SOURCE)){try{ensure();refresh();}catch(e){status.textContent=e.message;}}});
  m.on("click",e=>{if(!hit(e))closePopup();});

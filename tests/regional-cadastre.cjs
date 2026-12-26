@@ -12,3 +12,17 @@ const feature=api.normalizeFeature({geometry:{type:"Polygon",coordinates:[[[27,4
 assert.equal(feature.properties.scope_ekatte,"00084");assert.equal(feature.properties.place,undefined);assert.equal(feature.properties.quarter,undefined);
 assert.throws(()=>api.normalizeFeature(feature,"00031"));
 assert.equal(api.MIN_ZOOM,9);
+// Official NTP group anchors and geometric labels.
+const officialManifest=process.argv[2]&&JSON.parse(fs.readFileSync(process.argv[2],"utf8"));
+if(officialManifest){
+ const ntp=api.palette(api.THEMES[1],officialManifest.classification.use);
+ assert.equal(ntp.length,198);assert.equal(new Set(ntp.map(x=>x.group)).size,22);assert.equal(new Set(ntp.map(x=>x.family)).size,5);assert.ok(ntp.every(x=>x.group&&x.family));
+ const c=Object.fromEntries(ntp.map(x=>[x.code,x]));
+ for(const [code,group,color] of [["2500",10,"#E5C65B"],["2530",10,"#B3CB69"],["2600",11,"#E5A964"],["2610",11,"#9A80BC"],["2700",12,"#B6D87D"],["2900",14,"#32784D"],["3100",16,"#1F78B4"],["2230",8,"#C2AE93"],["4100",22,"#B7B0A5"]]){
+  assert.equal(c[code].group,group);assert.equal(c[code].color,color);
+ }
+}
+const rect=(x,y)=>({type:"Polygon",coordinates:[[[27,43],[27+x,43],[27+x,43+y],[27,43+y],[27,43]]]});
+const longEast=api.labelMetrics(rect(.01,.001),"00084.1.1"),longNorth=api.labelMetrics(rect(.001,.01),"00084.1.1"),small=api.labelMetrics(rect(.0001,.00002),"00084.1.1");
+assert.equal(longEast.label_angle,0);assert.equal(Math.abs(longNorth.label_angle),90);assert.ok(small.label_minzoom>longEast.label_minzoom);
+console.log("PASS: NTP group/color anchors, parcel axis and scale thresholds.");

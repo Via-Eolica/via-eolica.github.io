@@ -74,7 +74,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="physical-blocks-overlay.js?v=cadastre2" defer></script>'
+          tag='<script src="physical-blocks-overlay.js?v=cadastre-ne-3" defer></script>'
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
@@ -255,16 +255,16 @@ jobs:
           install -D -m 0644 data/cadastre-ne/manifest.json _site/data/cadastre-ne/manifest.json
           cp regional-cadastre.js _site/regional-cadastre.js
           mkdir -p /tmp/ne-overview
-          gh release download ne-cadastre-overview-20261226-v1 --pattern ne-cadastre-overview.pmtiles --pattern SHA256SUMS.txt --dir /tmp/ne-overview --clobber
+          gh release download ne-cadastre-overview-20261226-v2 --pattern ne-cadastre-overview.pmtiles --pattern SHA256SUMS.txt --dir /tmp/ne-overview --clobber
           (cd /tmp/ne-overview && sha256sum --check SHA256SUMS.txt)
-          test "$(stat -c %s /tmp/ne-overview/ne-cadastre-overview.pmtiles)" -eq 95166919
-          install -m 0644 /tmp/ne-overview/ne-cadastre-overview.pmtiles _site/data/cadastre-ne/overview.pmtiles
-          du -sh _site _site/data/cadastre-ne/overview.pmtiles
+          test "$(stat -c %s /tmp/ne-overview/ne-cadastre-overview.pmtiles)" -lt 130000000
+          install -m 0644 /tmp/ne-overview/ne-cadastre-overview.pmtiles _site/data/cadastre-ne/overview-axis.pmtiles
+          du -sh _site _site/data/cadastre-ne/overview-axis.pmtiles
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="regional-cadastre.js?v=ne20261226-2" defer></script>'
+          tag='<script src="regional-cadastre.js?v=ne20261226-3" defer></script>'
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)

@@ -25,8 +25,29 @@ jobs:
           make -C /tmp/tippecanoe -j2
           sudo make -C /tmp/tippecanoe install
           tippecanoe --version
+      - name: Fetch exact 972 immutable Git blobs in one sparse checkout
+        run: |
+          set -euo pipefail
+          COMMIT="$(python3 -c 'import json;print(json.load(open("data/cadastre-ne/manifest.json"))["dataset_commit"])')"
+          python3 - <<'PY'
+          import json
+          m=json.load(open("data/cadastre-ne/manifest.json"))
+          paths=[p["path"] for row in m["settlements"] for p in row["parts"]]
+          assert len(paths)==len(set(paths))==972
+          with open("/tmp/ne-sparse-paths.txt","w") as f:
+              f.write("\n".join("/"+p for p in paths)+"\n")
+          PY
+          git init /tmp/ne-source
+          git -C /tmp/ne-source remote add origin https://github.com/Via-Eolica/via-eolica.github.io.git
+          git -C /tmp/ne-source config remote.origin.promisor true
+          git -C /tmp/ne-source config remote.origin.partialclonefilter blob:none
+          git -C /tmp/ne-source -c protocol.version=2 fetch --no-tags --filter=blob:none --depth=1 origin "$COMMIT"
+          git -C /tmp/ne-source sparse-checkout init --no-cone
+          git -C /tmp/ne-source sparse-checkout set --no-cone --stdin < /tmp/ne-sparse-paths.txt
+          git -C /tmp/ne-source checkout --detach FETCH_HEAD
+          test "$(find /tmp/ne-source/parts -name '*.geojsonl.gz' | wc -l)" -eq 972
       - name: Verify and stream all parcel geometry to the overview builder
-        run: python3 scripts/build-ne-overview.py data/cadastre-ne/manifest.json /tmp/overview-input
+        run: python3 scripts/build-ne-overview.py data/cadastre-ne/manifest.json /tmp/overview-input /tmp/ne-source
       - name: Build detailed-resolution vector overview at zoom 9 and 10
         run: |
           mkdir -p output

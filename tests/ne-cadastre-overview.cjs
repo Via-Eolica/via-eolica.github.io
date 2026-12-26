@@ -5,7 +5,7 @@ const archive=path.resolve(process.argv[2]||"ne-cadastre-overview.pmtiles");
 const files={
  "/regional-cadastre.js": [path.join(root,"regional-cadastre.js"),"application/javascript"],
  "/data/cadastre-ne/manifest.json": [path.join(root,"data/cadastre-ne/manifest.json"),"application/json"],
- "/data/cadastre-ne/overview.pmtiles": [archive,"application/octet-stream"],
+ "/data/cadastre-ne/overview-axis.pmtiles": [archive,"application/octet-stream"],
  "/maplibre.js":[path.join(root,"node_modules/maplibre-gl/dist/maplibre-gl.js"),"application/javascript"],
  "/vendor/pmtiles.js":[path.join(root,"node_modules/pmtiles/dist/pmtiles.js"),"application/javascript"]
 };
@@ -40,12 +40,33 @@ const server=http.createServer((req,res)=>{
  await owner.locator("select").nth(0).selectOption(land.province);await owner.locator("select").nth(1).selectOption(land.municipality);await owner.locator("select").nth(2).selectOption(land.code);
  await owner.locator(":scope > label input[type=checkbox]").first().check();
  await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-ownership"]}).some(f=>f.properties.cadnum==="47130.501.3"),{},{timeout:90000});
- await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-labels"]}).some(f=>f.properties.cadnum==="47130.501.3"),{},{timeout:60000});
- const state=await page.evaluate(()=>({zoom:map.getZoom(),field:map.getLayoutProperty("ve-ne-cadastre-overview-labels","text-field"),visible:map.getLayoutProperty("ve-ne-cadastre-overview-labels","visibility"),labels:map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-labels"]}).map(f=>f.properties.cadnum)}));
- assert.ok(Math.abs(state.zoom-9.1)<0.001);assert.ok(JSON.stringify(state.field).includes("cadnum"));assert.equal(state.visible,"visible");assert.ok(state.labels.includes("47130.501.3"));
- console.log("PASS: real MapLibre + PMTiles over byte range at zoom 9.1 (5 km scale); parcel ID; label visibility:",JSON.stringify(state));
- // Labels must not render outside the enabled scope.
- await page.locator("#veRegionalCadastrePanel > details > label input[type=checkbox]").first().uncheck();
- assert.equal(await page.evaluate(()=>map.getLayoutProperty("ve-ne-cadastre-overview-labels","visibility")),"none");
+ const low=await page.evaluate(()=>({scale:map.getZoom(),parcels:map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-ownership"]}).filter(f=>f.properties.cadnum==="47130.501.3").map(f=>f.properties),labels:map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-labels"]}).map(f=>f.properties.cadnum)}));
+ assert.equal(low.parcels[0].label_angle,42);assert.equal(low.parcels[0].label_minzoom,16.5);assert.ok(!low.labels.includes("47130.501.3"));
+ console.log("PASS: small actual parcel remains visible at 5 km, but its label is hidden until its calculated fit zoom.");
+ // Large real territorial-water parcel: the ID fits at 5 km. Test the grouped NTP legend and its physical-block color crosswalk.
+ await owner.locator(":scope > label input[type=checkbox]").first().uncheck();
+ const purpose=page.locator(".ve-ne-theme").nth(1);await purpose.locator(":scope > summary").click();
+ await purpose.locator("select").nth(0).selectOption("Варна");await purpose.locator("select").nth(1).selectOption("Варна");await purpose.locator("select").nth(2).selectOption("10135");
+ await purpose.locator(":scope > details > summary").click();
+ assert.equal(await purpose.locator(".ve-ntp-family").count(),5);assert.equal(await purpose.locator(".ve-ntp-code-group").count(),22);
+ await purpose.getByRole("button",{name:"Нито един",exact:true}).first().click();
+ await purpose.locator("input[type=search]").fill("3300");
+ await purpose.locator('input[data-ntp-code="3300"]').check();
+ assert.equal(await purpose.locator('input[data-ntp-code="3300"]').isChecked(),true);
+ assert.equal(await purpose.locator('input[data-ntp-code="3100"]').isChecked(),false);
+ await purpose.locator(":scope > label input[type=checkbox]").first().check();
+ await page.evaluate(()=>map.jumpTo({center:[28.106736392975172,43.1926596933476],zoom:9.1,pitch:0,bearing:0}));
+ await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-purpose"]}).some(f=>f.properties.cadnum==="10135.1511.1"),{},{timeout:90000});
+ await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-labels"]}).some(f=>f.properties.cadnum==="10135.1511.1"),{},{timeout:60000});
+ const state=await page.evaluate(()=>({zoom:map.getZoom(),field:map.getLayoutProperty("ve-ne-cadastre-overview-labels","text-field"),rotate:map.getLayoutProperty("ve-ne-cadastre-overview-labels","text-rotate"),size:map.getLayoutProperty("ve-ne-cadastre-overview-labels","text-size"),halo:map.getPaintProperty("ve-ne-cadastre-overview-labels","text-halo-width"),colors:map.getPaintProperty("ve-ne-cadastre-overview-purpose","fill-color"),labels:map.queryRenderedFeatures({layers:["ve-ne-cadastre-overview-labels"]}).map(f=>f.properties)}));
+ assert.ok(Math.abs(state.zoom-9.1)<0.001);assert.ok(JSON.stringify(state.field).includes("cadnum"));assert.ok(JSON.stringify(state.rotate).includes("label_angle"));assert.equal(state.halo,0);assert.ok(JSON.stringify(state.size).includes("7.5"));assert.ok(state.labels.some(f=>f.cadnum==="10135.1511.1"&&f.label_minzoom===9));const i=state.colors.indexOf("3300");assert.equal(state.colors[i+1],"#429DCB");
+ console.log("PASS: large actual parcel identifier fits at 5 km, no halo, smaller font, physical-block color and NTP code group.");
+ // Close the overview theme and inspect the same small, diagonally oriented parcel after zooming in.
+ await purpose.locator(":scope > label input[type=checkbox]").first().uncheck();await owner.locator(":scope > label input[type=checkbox]").first().check();
+ await page.evaluate(()=>map.jumpTo({center:[26.236037037,42.982041516],zoom:17.5,pitch:0,bearing:0}));
+ await page.waitForFunction(()=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-labels"]}).some(f=>f.properties.cadnum==="47130.501.3"&&f.properties.label_angle===42),{},{timeout:90000});
+ let detail=await page.evaluate(()=>({halo:map.getPaintProperty("ve-ne-cadastre-labels","text-halo-width"),alignment:map.getLayoutProperty("ve-ne-cadastre-labels","text-rotation-alignment"),labels:map.queryRenderedFeatures({layers:["ve-ne-cadastre-labels"]}).map(f=>f.properties)}));
+ assert.equal(detail.halo,0);assert.equal(detail.alignment,"map");assert.ok(detail.labels.some(f=>f.cadnum==="47130.501.3"&&f.label_angle===42));console.log("PASS: original detailed parcel label appears at closer scale and is oriented 42 degrees along its real longitudinal axis.");
+ await page.locator("#veRegionalCadastrePanel > details > label input[type=checkbox]").first().uncheck();assert.equal(await page.evaluate(()=>map.getLayoutProperty("ve-ne-cadastre-labels","visibility")),"none");
  }finally{await browser.close();server.close();}
 })().catch(err=>{console.error(err);server.close();process.exitCode=1;});
