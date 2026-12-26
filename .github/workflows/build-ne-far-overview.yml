@@ -52,8 +52,8 @@ jobs:
       - name: Build bounded-size low-scale vector tiles at zoom 0 to 8
         run: |
           mkdir -p output
-          tippecanoe -P --force -Z 0 -z 8 -d 11 -D 11 -m 11 \
-            --coalesce --reorder --drop-smallest-as-needed --maximum-tile-bytes=350000 \
+          tippecanoe -P --force -Z 0 -z 8 -d 13 -D 13 -m 13 \
+            --coalesce --reorder --drop-smallest-as-needed --maximum-tile-bytes=1500000 \
             --no-tiny-polygon-reduction -l parcels -o /tmp/far.mbtiles /tmp/far-input/*.jsonl
           tile-join --force --no-tile-size-limit -o output/ne-cadastre-far.pmtiles /tmp/far.mbtiles
           python3 - <<'PY'
@@ -72,7 +72,7 @@ jobs:
           n=0
           for z,x,y,data in db.execute("SELECT zoom_level,tile_column,tile_row,tile_data FROM tiles"):
               tiles[z]+=1
-              assert len(data)<=350000,(z,x,y,len(data))
+              assert len(data)<=1500000,(z,x,y,len(data))
               data=gzip.decompress(data) if data[:2]==b"\x1f\x8b" else data
               features=mapbox_vector_tile.decode(data)["parcels"]["features"]
               for feat in features:
@@ -87,8 +87,8 @@ jobs:
           # At the two nearest low-scale levels each verified settlement must
           # retain at least one footprint. Tiny areas may be omitted at distant,
           # subpixel scales; no class/ownership is invented.
-          assert len(byzoom[8])==len(valid),sorted(valid-byzoom[8])
-          assert len(byzoom[7])>=700,sorted(valid-byzoom[7])
+          for z in range(5,9):
+              assert byzoom[z]==valid,(z,sorted(valid-byzoom[z]))
           print("PASS: all decoded generalized features contain only real scope and thematic codes; total vector features:",n)
           PY
           (cd output && sha256sum ne-cadastre-far.pmtiles > SHA256SUMS.txt)
