@@ -141,8 +141,8 @@ function start(){
  function ensure(){
    if(!window.pmtiles)throw Error("Библиотеката PMTiles не е заредена");
    if(!protocol){
-     protocol=new window.pmtiles.Protocol();
-     maplibregl.addProtocol("pmtiles",protocol.tile);
+     protocol=window.veSharedPMTilesProtocol;
+     if(!protocol){protocol=new window.pmtiles.Protocol();maplibregl.addProtocol("pmtiles",protocol.tile);window.veSharedPMTilesProtocol=protocol;}
      protocol.add(archive||new window.pmtiles.PMTiles(ARCHIVE_URL));
    }
    if(!m.getSource(SID))m.addSource(SID,{type:"vector",url:"pmtiles://"+ARCHIVE_URL,

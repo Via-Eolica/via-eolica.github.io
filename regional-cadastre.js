@@ -171,11 +171,11 @@ async function initialize(){
   if(overviewReady&&!m.getSource(OVERVIEW)){
    const url=new URL("data/cadastre-ne/overview.pmtiles",document.baseURI).href;
    if(!protocol){
-    protocol=new root.pmtiles.Protocol();
+    protocol=root.veSharedPMTilesProtocol;
+    if(!protocol){protocol=new root.pmtiles.Protocol();root.maplibregl.addProtocol("pmtiles",protocol.tile);root.veSharedPMTilesProtocol=protocol;}
     protocol.add(new root.pmtiles.PMTiles(url));
-    root.maplibregl.addProtocol("nepmtiles",(request,abortController)=>protocol.tile({...request,url:request.url.replace(/^nepmtiles:/,"pmtiles:")},abortController));
    }
-   m.addSource(OVERVIEW,{type:"vector",url:"nepmtiles://"+url,attribution:"АГКК / КАИС — Отворени данни; Via Eolica (обзорни векторни плочки)"});
+   m.addSource(OVERVIEW,{type:"vector",url:"pmtiles://"+url,attribution:"АГКК / КАИС — Отворени данни; Via Eolica (обзорни векторни плочки)"});
   }
   const style=m.getStyle(), anchor=(style.layers||[]).find(l=>l.id.startsWith("wxnat-")||l.id.startsWith("ve-wind-")||l.type==="symbol")?.id;
   const font=(style.layers||[]).map(l=>l.layout?.["text-font"]).find(a=>Array.isArray(a)&&a.length&&a.every(x=>typeof x==="string"));
