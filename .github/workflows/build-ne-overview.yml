@@ -1,0 +1,53 @@
+name: Build Northeast parcel overview vector tiles
+on:
+  push:
+    branches: [feature/ne-cadastre-overview-20261226]
+    paths: ['scripts/build-ne-overview.py','.github/workflows/build-ne-overview.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            data/cadastre-ne/manifest.json
+            scripts/build-ne-overview.py
+          sparse-checkout-cone-mode: false
+      - name: Install official Tippecanoe
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth=1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j2
+          sudo make -C /tmp/tippecanoe install
+          tippecanoe --version
+      - name: Verify and stream all parcel geometry to the overview builder
+        run: python3 scripts/build-ne-overview.py data/cadastre-ne/manifest.json /tmp/overview-input
+      - name: Build detailed-resolution vector overview at zoom 9 and 10
+        run: |
+          mkdir -p output
+          tippecanoe -P --force -Z 9 -z 10 -d 13 -D 13 -m 13 \
+            --no-feature-limit --no-tile-size-limit --no-tiny-polygon-reduction \
+            -l parcels -o output/ne-cadastre-overview.pmtiles /tmp/overview-input/*.jsonl
+          ls -lh output/ne-cadastre-overview.pmtiles
+          python3 - <<'PY'
+          import pathlib,struct
+          p=pathlib.Path("output/ne-cadastre-overview.pmtiles")
+          with p.open("rb") as f: header=f.read(127)
+          assert header[:8]==b"PMTiles\x03",header[:8]
+          print("PMTiles archive size:",p.stat().st_size,"min/max zoom",header[100],header[101])
+          assert header[100]==9 and header[101]==10
+          assert 1000000 < p.stat().st_size < 120000000, "Archive unsuitable for existing Pages site size budget"
+          PY
+          (cd output && sha256sum ne-cadastre-overview.pmtiles > SHA256SUMS.txt)
+      - name: Publish verified derived overview as versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create ne-cadastre-overview-20261226-v1 output/ne-cadastre-overview.pmtiles output/SHA256SUMS.txt \
+            --repo "${{ github.repository }}" --title "Northeast parcel visualization overview — 2026-12-26" \
+            --notes "Derived vector overview only. 1,454,509 original source features processed; screen-scale geometry at zoom 9–10. Source: AGKK / KAIS open data, immutable existing Via Eolica cadastral archive. Original ZIP files are not included." --latest=false
