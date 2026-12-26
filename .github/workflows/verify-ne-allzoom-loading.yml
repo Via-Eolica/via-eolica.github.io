@@ -1,7 +1,7 @@
 name: Verify full-scale cadastral layers and rotor loading notices
 on:
   push:
-    branches: [feature/ne-cadastre-allzoom-loading-20261226, test/ne-allzoom-loading-live-20261226]
+    branches: [feature/ne-cadastre-allzoom-loading-fallback-20261226, test/ne-allzoom-loading-fallback-live-20261226]
     paths: ['regional-cadastre.js','gis-layer-loading.js','gis-layer-loading.css','physical-blocks-overlay.js','tests/ne-cadastre-overview.cjs','tests/gis-layer-loading.cjs','tests/ne-allzoom-loading-live.cjs','.github/workflows/verify-ne-allzoom-loading.yml']
   workflow_dispatch:
 permissions:
@@ -43,7 +43,7 @@ jobs:
           gh release download ne-cadastre-overview-20261226-v2 --pattern ne-cadastre-overview.pmtiles --pattern SHA256SUMS.txt --dir overview --clobber
           (cd overview && sha256sum --check SHA256SUMS.txt)
           for i in $(seq 1 80); do
-            if gh release download ne-cadastre-far-20261226-v1 --pattern ne-cadastre-far.pmtiles --pattern SHA256SUMS.txt --dir far --clobber; then
+            if gh release download ne-cadastre-far-20261226-v2 --pattern ne-cadastre-far.pmtiles --pattern SHA256SUMS.txt --dir far --clobber; then
               (cd far && sha256sum --check SHA256SUMS.txt)
               exit 0
             fi
@@ -51,15 +51,15 @@ jobs:
           done
           exit 1
       - name: Validate actual low-scale thematic tiles and precise parcel labels
-        if: github.ref_name != 'test/ne-allzoom-loading-live-20261226'
+        if: github.ref_name != 'test/ne-allzoom-loading-fallback-live-20261226'
         run: |
           CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/ne-cadastre-overview.cjs overview/ne-cadastre-overview.pmtiles far/ne-cadastre-far.pmtiles
           CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/regional-cadastre-browser.cjs
       - name: Real Via Eolica map preflight with proposed assets
-        if: github.ref_name != 'test/ne-allzoom-loading-live-20261226'
+        if: github.ref_name != 'test/ne-allzoom-loading-fallback-live-20261226'
         run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/ne-allzoom-loading-live.cjs far/ne-cadastre-far.pmtiles
       - name: Wait for publication and verify exact deployed code and range responses
-        if: github.ref_name == 'test/ne-allzoom-loading-live-20261226'
+        if: github.ref_name == 'test/ne-allzoom-loading-fallback-live-20261226'
         run: |
           set -euo pipefail
           for i in $(seq 1 80); do
@@ -77,5 +77,5 @@ jobs:
           grep -i '206' /tmp/far-headers
           python3 -c 'p=open("/tmp/far-header","rb").read();assert len(p)==127 and p[:8]==b"PMTiles\x03" and p[100:102]==b"\x00\x08"'
       - name: Verify published map, simultaneous actual loading indicators and zoom transition
-        if: github.ref_name == 'test/ne-allzoom-loading-live-20261226'
+        if: github.ref_name == 'test/ne-allzoom-loading-fallback-live-20261226'
         run: LIVE=1 CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/ne-allzoom-loading-live.cjs

@@ -44,14 +44,14 @@ const server=http.createServer((req,res)=>{
  await owner.locator("select").nth(0).selectOption(land.province);await owner.locator("select").nth(1).selectOption(land.municipality);await owner.locator("select").nth(2).selectOption(land.code);
  await owner.locator(":scope > label input[type=checkbox]").first().check();
  await page.evaluate(()=>map.jumpTo({center:[26.236037037,42.982041516],zoom:5.2,pitch:0,bearing:0}));
- await page.waitForFunction(()=>map.getLayer("ve-ne-cadastre-far-ownership")&&map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1),{},{timeout:90000});
+ await page.waitForFunction(()=>map.getLayer("ve-ne-cadastre-far-ownership")&&map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-ownership","ve-ne-cadastre-far-ownership-point"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1),{},{timeout:90000});
  const territory=page.locator(".ve-ne-theme").nth(0),purposeFar=page.locator(".ve-ne-theme").nth(1);
  for(const theme of [territory,purposeFar]){
    await theme.locator(":scope > summary").click();
    await theme.locator("select").nth(0).selectOption(land.province);await theme.locator("select").nth(1).selectOption(land.municipality);await theme.locator("select").nth(2).selectOption(land.code);
    await theme.locator(":scope > label input[type=checkbox]").first().check();
  }
- await page.waitForFunction(()=>["territory","purpose","ownership"].every(t=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-"+t]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1&&!f.properties.cadnum)),{},{timeout:90000});
+ await page.waitForFunction(()=>["territory","purpose","ownership"].every(t=>map.queryRenderedFeatures({layers:["ve-ne-cadastre-far-"+t,"ve-ne-cadastre-far-"+t+"-point"]}).some(f=>f.properties.scope_ekatte==="47130"&&f.properties.generalized===1&&!f.properties.cadnum)),{},{timeout:90000});
  console.log("PASS: actual generalized land scope 47130 visible independently in all three themes at zoom 5.2; no invented parcel identifiers.");
  for(const theme of [territory,purposeFar])await theme.locator(":scope > label input[type=checkbox]").first().uncheck();
  await purposeFar.locator(":scope > summary").click();

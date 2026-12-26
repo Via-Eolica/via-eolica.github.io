@@ -288,6 +288,7 @@ async function initialize(){
  const fillId=(s,kind="detail")=>sourceId(kind)+"-"+s.theme.id;
  const lineId=(s,kind="detail")=>fillId(s,kind)+"-line";
  const labelId=kind=>sourceId(kind)+"-labels";
+ const pointId=s=>fillId(s,"far")+"-point";
  const enabledStates=()=>states.filter(s=>s.enabled.checked&&Number(s.opacity.value)>0&&[...s.classes.values()].some(x=>x.checked));
  const progress=root.veLayerLoading?.create({id:"cadastre",map:m,labels:["Кадастър","Cadastre"],
   active:()=>enabledStates().length>0,tileSource:()=>mode==="detail"?null:sourceId(mode),retry:()=>{progress?.cancel();refresh()}});
@@ -318,6 +319,7 @@ async function initialize(){
     const id=fillId(s,kind),line=lineId(s,kind);
     if(!m.getLayer(id))m.addLayer({id,type:"fill",...opts,layout:{visibility:"none"},paint:{"fill-color":themeColor(s.theme.field,s.colors),"fill-opacity":0}},anchor);
     if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":"#56483f","line-width":["interpolate",["linear"],["zoom"],0,0.01,5,0.04,9,0.10,12,0.2,17,0.7],"line-opacity":0.55}},anchor);
+    if(kind==="far"&&!m.getLayer(pointId(s)))m.addLayer({id:pointId(s),type:"circle",...opts,"source-layer":"scope_points",layout:{visibility:"none"},paint:{"circle-color":themeColor(s.theme.field,s.colors),"circle-radius":["interpolate",["linear"],["zoom"],0,1.0,5,1.7,8,2.1],"circle-opacity":0,"circle-stroke-width":0.4,"circle-stroke-color":"#56483f"}},anchor);
    }
    if(kind!=="far"&&!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,7.5,12,8.5,16,10,19,11,22,12],"text-rotation-alignment":"map","text-pitch-alignment":"map","text-rotate":["to-number",["get","label_angle"],0],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":24,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#202020","text-halo-width":0}},anchor);
   }
@@ -335,6 +337,8 @@ async function initialize(){
     m.setPaintProperty(fillId(s,kind),"fill-opacity",Number(s.opacity.value)/100);
     m.setPaintProperty(lineId(s,kind),"line-opacity",Math.min(.6,Number(s.opacity.value)/100));
    }
+   const point=pointId(s);
+   if(m.getLayer(point)){m.setFilter(point,filter);m.setLayoutProperty(point,"visibility",visible&&mode==="far"?"visible":"none");m.setPaintProperty(point,"circle-opacity",Number(s.opacity.value)/100);}
    s.updateLegendCounts?.();
    s.note.textContent=visible?selected(s).reduce((a,b)=>a+b.count,0).toLocaleString("bg-BG")+" имота в обхвата":"";
   }
@@ -432,7 +436,7 @@ async function initialize(){
   const wind=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
   if(wind.length&&m.queryRenderedFeatures(e.point,{layers:wind}).length)return null;
   const grid=root.veGridFeatureAt?.(e.point);if(grid&&grid.source!=="native")return null;
-  const layers=enabledStates().map(s=>fillId(s,mode)).filter(id=>m.getLayer(id));
+  const layers=enabledStates().flatMap(s=>mode==="far"?[pointId(s),fillId(s,mode)]:[fillId(s,mode)]).filter(id=>m.getLayer(id));
   return layers.length?m.queryRenderedFeatures(e.point,{layers})[0]||null:null;
  }
  const oldOwns=root.veCadastreOwnsClick,oldHandle=root.veCadastreHandleClick;
@@ -444,7 +448,7 @@ async function initialize(){
   const classLabel=(key,code)=>manifest.classification[key].filter(x=>String(x.code)===String(code??"")).sort((a,b)=>b.count-a.count)[0]?.label;
   box.style.cssText="max-height:45vh;overflow:auto;min-width:220px";
   const generalized=Number(p.generalized)===1||mode==="far";
-  if(generalized)box.append(node("strong","Обобщен кадастър · АГКК / КАИС"),node("small","Визуализация за отдалечен мащаб. Приближете за индивидуален имот и точни граници."));
+  if(generalized)box.append(node("strong","Обобщен кадастър · АГКК / КАИС"),node("small",Number(p.representative)===1?"Представителна точка в реален имот. Контурът не се различава в този мащаб. Приближете за точни граници.":"Визуализация за отдалечен мащаб. Приближете за индивидуален имот и точни граници."));
   else box.append(node("strong","Поземлен имот · АГКК / КАИС"),node("h4",p.cadnum||"Идентификаторът липсва"));
   for(const [label,value] of [["Област",r?.province],["Община",r?.municipality],["Землище",r?.land],["ЕКАТТЕ",r?.code],["Вид територия",p.purptype||classLabel("purp",p.purpcode)],["Начин на трайно ползване",p.usetype||classLabel("use",p.usecode)],["Вид собственост",p.proptype||classLabel("prop",p.propcode)],["Площ (м²)",p.AREA],["Стар идентификатор",p.oldident],["Категория",p.cattype]]){
    if(value!==undefined&&value!==null&&String(value)!==""){const row=node("div");row.append(node("strong",label+": "),node("span",String(value)));box.append(row);}
