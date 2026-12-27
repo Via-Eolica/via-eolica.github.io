@@ -38,6 +38,8 @@ jobs:
           node --check thematic-menu-tabs.js
           node --check ve-language.js
           node tests/canopy-height.cjs
+          mkdir -p _site/vendor
+          curl -fsSL https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js -o _site/vendor/three-0.160.1.min.js
           node tests/canopy-landscape.cjs
           node tests/canopy-streaming.cjs
           npm install --prefix "$RUNNER_TEMP/ve-deps" --no-save --no-audit --no-fund playwright-core@1.62.1
