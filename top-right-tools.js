@@ -18,6 +18,16 @@ function init(){
   
   
  const reset=section.querySelector("#rst");
+ if(reset){
+   // Move the existing reset node, preserving its identity and reset behavior.
+   reset.type="button";
+   reset.classList.remove("pbtn");
+   reset.classList.add("pill","icon");
+   reset.textContent="⟳";
+   const ruler=right.querySelector("#rulerbtn");
+   const anchor=ruler?.closest("#veMeasureStatsStack")||ruler?.closest("#veAreaWrap")||ruler;
+   if(anchor)anchor.insertAdjacentElement("afterend",reset);else right.append(reset);
+ }
  if(reset)reset.onclick=function(e){
    if(e)e.stopPropagation();
    try{localStorage.removeItem("settings");localStorage.removeItem("lang");}catch(_){}
@@ -54,6 +64,7 @@ function init(){
      (typeof window.LANG==="string"&&window.LANG==="en");
    btn.textContent=en?"Tools ▾":"Инструменти ▾";
    btn.setAttribute("aria-label",en?"Tools":"Инструменти");
+   if(reset){const label=en?"Reset":"Нулиране";reset.title=label;reset.setAttribute("aria-label",label);}
  };
  const close=()=>{menu.hidden=true;btn.setAttribute("aria-expanded","false");};
  btn.addEventListener("click",e=>{e.stopPropagation();menu.hidden=!menu.hidden;btn.setAttribute("aria-expanded",String(!menu.hidden));});

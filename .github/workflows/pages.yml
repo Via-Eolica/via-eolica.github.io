@@ -158,12 +158,13 @@ jobs:
       - name: Expose top-right Tools menu and polygon measurement
         run: |
           set -euo pipefail
+          node --check top-right-tools.js
           cp top-right-tools.js area-measure.js _site/
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          s=s.replace("</body>",'<script src="top-right-tools.js?v=6" defer></script>\n<script src="area-measure.js?v=4" defer></script>\n</body>',1)
+          s=s.replace("</body>",'<script src="top-right-tools.js?v=7" defer></script>\n<script src="area-measure.js?v=4" defer></script>\n</body>',1)
           p.write_text(s,encoding="utf-8")
           PY
       - name: Put information and sources link inside bottom-right info
@@ -340,7 +341,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          css='<link rel="stylesheet" href="right-controls-fullscreen.css?v=1">'
+          css='<link rel="stylesheet" href="right-controls-fullscreen.css?v=2">'
           js='<script src="right-controls-fullscreen.js?v=1" defer></script>'
           assert "</head>" in s and "</body>" in s
           if css not in s:s=s.replace("</head>",css+"\n</head>",1)
