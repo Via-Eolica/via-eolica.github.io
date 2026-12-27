@@ -44,7 +44,7 @@ const mode=process.env.PROFILE_MODE||"baseline";
  await page.waitForTimeout(5000);
  async function measure(name){await page.evaluate(()=>window.veProfileStart());await page.waitForTimeout(5000);const result=await page.evaluate(()=>window.veProfileEnd());console.log("PROFILE",mode,name,JSON.stringify(result));assert.ok(result.frames>0&&result.layers["ve-wind-turbines-3d"]?.triangles_per_frame>0,"No actual rotating turbine draw");return result;}
  await measure("wind");
- await page.evaluate(()=>window.wxSetObs(true));await page.waitForFunction(()=>map.getLayer("via-power-mesh")&&OBS.busy===0,{},{timeout:90000}).catch(()=>{});
+ await page.evaluate(()=>window.wxSetObs(true));await page.waitForFunction(()=>map.getLayer("via-power-mesh")&&map.getLayer("obs-line"),{},{timeout:90000}).catch(()=>{});
  await page.waitForTimeout(4500);assert.equal(await page.evaluate(()=>map.getLayoutProperty("buildings","visibility")),"none","Grid must not enable buildings");await measure("wind+grid");
  await page.evaluate(()=>document.getElementById("veChmToggle").click());
  await page.waitForFunction(()=>map.getLayer("ve-chm-3d"),{},{timeout:90000});await page.waitForTimeout(18000);
@@ -52,11 +52,11 @@ const mode=process.env.PROFILE_MODE||"baseline";
  const all=await measure("wind+grid+canopy");
  // Building choice is independent of grid and canopy. Real layer must respond to its own checkbox.
  await page.evaluate(()=>document.getElementById("veBuildings3dToggle").click());
- await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="visible"&&OBS.on);
+ await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="visible"&&!!map.getLayer("obs-line"));
  await page.evaluate(()=>window.wxSetObs(false));
- await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="visible"&&!OBS.on);
+ await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="visible"&&!map.getLayer("obs-line"));
  await page.evaluate(()=>document.getElementById("veBuildings3dToggle").click());
- await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="none"&&!OBS.on);
+ await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="none"&&!map.getLayer("obs-line"));
  await page.evaluate(()=>{if(!document.documentElement.lang.startsWith("en"))document.getElementById("langbtn").click();});
  await page.waitForFunction(()=>document.querySelector("#veBuildings3dToggle+span")?.textContent==="3D buildings (OpenStreetMap)");
  await page.evaluate(()=>{if(!document.documentElement.lang.startsWith("bg"))document.getElementById("langbtn").click();});
