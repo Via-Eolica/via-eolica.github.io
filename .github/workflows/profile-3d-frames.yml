@@ -1,0 +1,28 @@
+name: Profile real 3D rotor frame cadence
+on:
+  push:
+    branches: [feature/3d-frame-performance-20261227, test/3d-frame-performance-live-20261227]
+    paths: ['tests/3d-frame-profile.cjs','power-mesh-3d.js','wind-projects.js','turbine-shadows.js','canopy-landscape-layer.js','.github/workflows/profile-3d-frames.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tests/3d-frame-profile.cjs
+            power-mesh-3d.js
+            wind-projects.js
+            canopy-landscape-layer.js
+            turbine-shadows.js
+          sparse-checkout-cone-mode: false
+      - run: npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+      - name: Measure browser frame cadence
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          if [ -f power-mesh-3d.js ]; then PROFILE_MODE=candidate node tests/3d-frame-profile.cjs; else PROFILE_MODE=baseline node tests/3d-frame-profile.cjs; fi
