@@ -30,14 +30,17 @@ const center=sample.geometry.coordinates.find(p=>p[0]>25&&p[0]<26&&p[1]>42.5&&p[
    assert.ok(info.count>0);
    assert.ok(info.layers.length===3&&info.layers.every(x=>x[1]==="wxobs-grid"&&(x[2]===0||x[2]===undefined)));
   }
-  assert.ok(await page.evaluate(center=>window.wxPickAt(map.project(center)).some(p=>p._obs&&p.k==="line"),center),"original popup metadata");
+  assert.ok(await page.evaluate(center=>{
+   const p=map.project(center),features=map.queryRenderedFeatures([[p.x-8,p.y-8],[p.x+8,p.y+8]],{layers:["obs-line"]});
+   return features.some(f=>f.id!=null&&f.properties.k==="line"&&"v" in f.properties&&"n" in f.properties&&"t" in f.properties&&typeof window.wxObsName(f.properties)==="string");
+  },center),"original line feature ids and popup metadata");
   await page.evaluate(center=>{document.getElementById("to3d").click();map.jumpTo({center,zoom:9,pitch:40,bearing:0});},center);
   await page.waitForFunction(ids=>map.getSource("wxobs-grid")&&map.isSourceLoaded("wxobs-grid")&&map.queryRenderedFeatures({layers:ids}).length>0,ids,{timeout:90000});
   await page.evaluate(center=>map.jumpTo({center,zoom:15,pitch:45}),center);
   await page.waitForFunction(()=>map.getLayer("obs-3d")&&map.getSource("wxobs3d")&&map.getLayer("obs-line"),{},{timeout:60000});
   await page.evaluate(()=>{const b=document.getElementById("veGridPanelToggle");if(b.checked)b.click();});
   await page.waitForFunction(()=>!map.getSource("wxobs-grid")&&!map.getLayer("obs-line"));
-  console.log("PASS grid at all tested scales, 2D and 3D, original popup and toggle");
+  console.log("PASS grid at all tested scales, 2D and 3D, original popup metadata and toggle");
   await page.evaluate(()=>{
    document.getElementById("to2d").click();
    for(const id of ["veNatBirdsToggle","veNatHabitatsToggle","veProtectedPanelToggle"]){const b=document.getElementById(id);if(!b.checked)b.click();}
