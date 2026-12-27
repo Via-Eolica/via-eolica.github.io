@@ -73,6 +73,6 @@ var map=new maplibregl.Map({container:'map',style:baseStyle(),center:${JSON.stri
    await page.getByRole('button',{name:'Clear',exact:true}).click();
    assert.equal(await page.evaluate(()=>!!map.getLayer('ve-viewshed-raster')),false);
    assert.deepEqual(errors,[]);
-   console.log('PASS: live AWS terrain, real MapLibre image source and style recreation, project coordinates, real DEM cumulative counts, CSV. Not field validation.');
+   console.log('PASS: live AWS terrain, real MapLibre local XYZ raster source and style recreation, project coordinates, real DEM cumulative counts, CSV. Not field validation.');
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(err=>{console.error(err);process.exitCode=1;});

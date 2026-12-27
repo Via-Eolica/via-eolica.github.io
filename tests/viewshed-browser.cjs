@@ -9,6 +9,7 @@ const datasets={existing:{type:'FeatureCollection',features:[feature('a',28,{far
 const audit=require('../data/wind-osm-audit.json');
 for(const [id,row] of Object.entries(audit.records))datasets.existing.features.push({type:'Feature',id,geometry:{type:'Point',coordinates:row[0]},properties:{audit_status:row[1]}});
 const html=`<!DOCTYPE html><html lang="bg"><head><meta charset="utf-8"></head><body><div id="veToolsMenu"><div class="prow"></div></div><button id="veToolsButton">Tools</button><script>
+var protocols={};window.maplibregl={addProtocol:(name,fn)=>protocols[name]=fn};
 var listeners={},sources={dem:{type:'raster-dem',encoding:'terrarium',tileSize:256,maxzoom:13,tiles:['https://dem.example.test/{z}/{x}/{y}.png']}},layers=[{id:'wxnat-line',type:'line'}];
 var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>layers.find(l=>l.id===id),addSource:(id,s)=>{sources[id]=s},addLayer:(l,before)=>{const i=layers.findIndex(x=>x.id===before);if(i<0)layers.push(l);else layers.splice(i,0,l)},removeLayer:id=>{layers=layers.filter(l=>l.id!==id)},removeSource:id=>{delete sources[id]},fitBounds:()=>{},setPaintProperty:(id,k,v)=>{map.getLayer(id).paint[k]=v},on:(name,fn)=>{listeners[name]=fn}};
 </script><script src="viewshed-core.js" defer></script><script src="viewshed.js" defer></script></body></html>`;
@@ -54,7 +55,12 @@ var map={getStyle:()=>({sources,layers}),getSource:id=>sources[id],getLayer:id=>
    await page.locator('#veViewshedCanopy').uncheck();
    await page.locator('#veViewshedRun').click();
    try{await page.getByText('Анализът е готов.',{exact:true}).waitFor({timeout:60000});}catch(e){console.error('Analysis status:',await page.locator('#veViewshedStatus').innerText());throw e;}
-   assert.equal(await page.evaluate(()=>map.getSource('ve-viewshed-source').url.startsWith('data:image/png')),true);
+   assert.equal(await page.evaluate(()=>map.getSource('ve-viewshed-source').type),'raster');
+   assert.equal(await page.evaluate(()=>map.getSource('ve-viewshed-source').tiles[0].startsWith('veviewshed://')),true);
+   const tileBytes=await page.evaluate(async()=>{const r=window.veViewshedZonalResult(),g=r.extent,s=map.getSource('ve-viewshed-source'),z=s.maxzoom,n=2**z,unit=VeViewshedCore.WORLD/n,x=Math.floor((g.minX+g.maxX)/2/unit),y=Math.floor((g.minY+g.maxY)/2/unit);const url=s.tiles[0].replace('{z}',z).replace('{x}',x).replace('{y}',y);const t=await protocols.veviewshed({url},new AbortController());return Array.from(new Uint8Array(t.data).slice(0,8));});
+   assert.deepEqual(tileBytes,[137,80,78,71,13,10,26,10]);
+   await page.locator('#veViewshedOpacity').evaluate(e=>{e.value=0;e.dispatchEvent(new Event('input'))});assert.equal(await page.evaluate(()=>map.getLayer('ve-viewshed-raster').paint['raster-opacity']),0);
+   await page.locator('#veViewshedOpacity').evaluate(e=>{e.value=100;e.dispatchEvent(new Event('input'))});assert.equal(await page.evaluate(()=>map.getLayer('ve-viewshed-raster').paint['raster-opacity']),1);
    assert.equal(await page.evaluate(()=>layers.map(l=>l.id).join(',')),'ve-viewshed-raster,wxnat-line');
    const legend=page.locator('.ve-vs-legend');
    assert.deepEqual(await legend.locator('.ve-vs-legend-row').allTextContents(),['3 ВГ','2 ВГ','1 ВГ','0 ВГ - без видимост','Несигурно']);

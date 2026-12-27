@@ -53,14 +53,14 @@ function init(){
   const progress=element('progress',{hidden:true,value:0,max:1});
   const status=element('div',{id:'veViewshedStatus'});status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const stats=element('div'),legend=element('div',{className:'ve-vs-legend'}),inspect=element('div'),note=element('small');
-  const opacity=element('input',{type:'range',min:'10',max:'100',value:'60'}),opacityLabel=element('span');
+  const opacity=element('input',{id:'veViewshedOpacity',type:'range',min:'0',max:'100',step:'1',value:'60'}),opacityLabel=element('span');
   const opField=element('label',{className:'ve-vs-field'},[opacityLabel,opacity]);
   const fit=element('button',{type:'button',className:'pbtn'}),download=element('button',{type:'button',className:'pbtn'}),mode=element('select'),modeLabel=element('span');const modeField=element('label',{className:'ve-vs-field'},[modeLabel,mode]);
   const zonalButton=element('button',{id:'veViewshedZonalStats',type:'button',className:'pbtn'});
   zonalButton.onclick=()=>{if(window.veOpenViewshedStatistics?.())panel.hidden=true;else status.textContent=tr('Статистиката още не е заредена.','Statistics are not ready yet.');};
   const resultBox=element('div',{hidden:true},[modeField,stats,legend,opField,element('div',{className:'ve-vs-buttons'},[fit,download,zonalButton]),inspect]);resultBox.style.cssText='display:grid;gap:8px';
   panel.append(head,parkField,targetField,parkList,settings,canopyField,actions,progress,status,resultBox,note);document.body.append(panel);
-  let catalog=[],catalogLoading=false,catalogFailures=[],worker=null,result=null,imageUrl=null;const selection=new Map();
+  let catalog=[],catalogLoading=false,catalogFailures=[],worker=null,result=null,display=null,revision=0;const selection=new Map();
   const fmt=(n,d=1)=>Number(n).toLocaleString(document.documentElement.lang||'bg',{maximumFractionDigits:d});
   const selected=()=>[...selection.values()].map(s=>({scenario:s,park:catalog.find(p=>p.id===s.id)})).filter(s=>s.park);
   const targetHeight=t=>target.value==='hub'?t.hub:t.height;
@@ -75,8 +75,8 @@ function init(){
     targetLabel.textContent=tr('Видимост до','Visibility to');options(target,[['tip',tr('Максимален връх на лопатка','Maximum blade tip')],['hub',tr('Главина / гондола','Hub / nacelle')]]);
     modeLabel.textContent=tr('Показване на','Display');options(mode,[['turbines',tr('Брой видими турбини','Number of visible turbines')],['parks',tr('Брой видими паркове','Number of visible wind farms')]]);download.textContent=tr('Експорт CSV','Export CSV');zonalButton.textContent=tr('Статистика по административен обхват','Statistics by administrative scope');
     run.textContent=tr('Изчисли','Calculate');cancel.textContent=tr('Спри','Cancel');clear.textContent=tr('Изчисти','Clear');
-    opacityLabel.textContent=tr('Непрозрачност','Opacity');fit.textContent=tr('Покажи обхвата','Zoom to result');
-    for(const [control,label] of [[park,parkLabel],[radius,rLabel],[cell,cLabel],[eye,eLabel],[target,targetLabel],[mode,modeLabel],[opacity,opacityLabel]])control.setAttribute('aria-label',label.textContent);
+    updateOpacityLabel();fit.textContent=tr('Покажи обхвата','Zoom to result');
+    for(const [control,label] of [[park,parkLabel],[radius,rLabel],[cell,cLabel],[eye,eLabel],[target,targetLabel],[mode,modeLabel]])control.setAttribute('aria-label',label.textContent);
     note.textContent=tr('Теоретична видимост на избраната височина на турбината при дадена височина на наблюдателя; релеф Terrarium (Mapzen/AWS), кривина на Земята, без атмосферна рефракция и сгради. Радиусът е около всяка ВГ; броят е от включените в анализа ВГ.','Theoretical visibility to the selected turbine height at the chosen eye height; Terrarium terrain (Mapzen/AWS), Earth curvature, no atmospheric refraction or buildings. Radius applies to each turbine.');
     renderCatalog();updatePark();if(result)renderResult();
   }
@@ -138,7 +138,7 @@ function init(){
   close.onclick=()=>{panel.hidden=true;};
   function stop(message){if(worker){worker.terminate();worker=null;}progress.hidden=cancel.hidden=true;for(const e of [park,radius,cell,eye,target,canopy])e.disabled=false;updatePark();if(message)status.textContent=message;}
   function removeLayer(){try{if(m.getLayer(LAYER))m.removeLayer(LAYER);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(e){console.warn('Visibility layer',e);}}
-  function forget(){removeLayer();result=null;imageUrl=null;resultBox.hidden=true;inspect.textContent='';window.dispatchEvent(new Event('ve-viewshed-result'));}
+  function forget(){removeLayer();result=null;display=null;resultBox.hidden=true;inspect.textContent='';window.dispatchEvent(new Event('ve-viewshed-result'));}
   clear.onclick=()=>{stop();forget();status.textContent='';};
   cancel.onclick=()=>stop(tr('Анализът е прекъснат.','Analysis cancelled.'));
   park.onchange=()=>{if(!park.value)return;const entry=catalog.find(p=>p.id===park.value),preset=entry?.kind==='project'?C.PROJECT_MODEL:entry?.referenceModel;selection.set(park.value,{id:park.value,hh:preset?String(preset.hub):'',rd:preset?String(preset.rotor):'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
@@ -187,15 +187,69 @@ function init(){
     worker.onerror=e=>stop(tr('Грешка във фоновия анализ: ','Background analysis failed: ')+(e.message||''));
     worker.postMessage({turbines,radius:metadata.radius*1000,eyeHeight,cell:Number(cell.value),template,maxZoom:Math.min(13,dem.maxzoom??13),includeCanopy:metadata.includeCanopy});
   };
+  // Terrain draping expects ordinary XYZ raster tiles. A MapLibre image
+  // source is a single tile with an arbitrary geographic quad and can be
+  // clipped when the terrain renderer reprojects it onto different DEM tiles.
+  // Generate standard tiles locally from the complete in-memory result grid.
+  const TILE=256,scheme='veviewshed';
+  let protocolReady=false;
+  async function encodeTile(r,z,x,y){
+    const g=r.extent,w=g.width,h=g.height,unit=C.WORLD/2**z,step=unit/TILE;
+    const rgba=new Uint8ClampedArray(TILE*TILE*4);
+    const sx=new Int32Array(TILE),sy=new Int32Array(TILE);
+    for(let i=0;i<TILE;i++){
+      sx[i]=Math.floor((x*unit+(i+.5)*step-g.minX)/g.pixel);
+      sy[i]=Math.floor((y*unit+(i+.5)*step-g.minY)/g.pixel);
+    }
+    for(let j=0;j<TILE;j++){
+      const row=sy[j];if(row<0||row>=h)continue;
+      for(let i=0;i<TILE;i++){
+        const col=sx[i];if(col<0||col>=w)continue;
+        const src=(row*w+col)*4,dst=(j*TILE+i)*4;
+        rgba[dst]=r.rgba[src];rgba[dst+1]=r.rgba[src+1];rgba[dst+2]=r.rgba[src+2];rgba[dst+3]=r.rgba[src+3];
+      }
+    }
+    const canvas=typeof OffscreenCanvas==='function'?new OffscreenCanvas(TILE,TILE):element('canvas',{width:TILE,height:TILE});
+    canvas.getContext('2d').putImageData(new ImageData(rgba,TILE,TILE),0,0);
+    const blob=canvas.convertToBlob?await canvas.convertToBlob({type:'image/png'}):await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed')),'image/png'));
+    return blob.arrayBuffer();
+  }
+  function ensureProtocol(){
+    if(protocolReady)return;
+    const ml=window.maplibregl;if(!ml?.addProtocol)throw Error('Raster tile protocol unavailable');
+    ml.addProtocol(scheme,async (request,controller)=>{
+      const match=/^veviewshed:\/\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(request.url),r=display;
+      if(!match||!r||Number(match[1])!==r.revision||controller?.signal?.aborted)throw new DOMException('Aborted','AbortError');
+      const [z,x,y]=match.slice(2).map(Number);
+      if(z<0||z>24||x>=2**z||y>=2**z)throw Error('Invalid visibility tile');
+      const key=z+'/'+x+'/'+y;
+      let pending=r.cache.get(key);
+      if(!pending){
+        pending=encodeTile(r,z,x,y).catch(error=>{r.cache.delete(key);throw error;});
+        r.cache.set(key,pending);
+        while(r.cache.size>96)r.cache.delete(r.cache.keys().next().value);
+      }else{r.cache.delete(key);r.cache.set(key,pending);}
+      const data=await pending;
+      if(controller?.signal?.aborted||display!==r)throw new DOMException('Aborted','AbortError');
+      return {data:data.slice(0)};
+    });
+    protocolReady=true;
+  }
   function restoreLayer(){
-    if(!result||!imageUrl||!m.getStyle()||m.getLayer(LAYER))return;
-    const g=result.extent,coordinates=[C.unproject(g.minX,g.minY),C.unproject(g.maxX,g.minY),C.unproject(g.maxX,g.maxY),C.unproject(g.minX,g.maxY)];
-    if(!m.getSource(SOURCE))m.addSource(SOURCE,{type:'image',url:imageUrl,coordinates});
-    const before=m.getStyle().layers.find(l=>/^wxnat-|^ve-wind-/.test(l.id)||l.type==='symbol');
+    if(!result||!display||!m.getStyle()||m.getLayer(LAYER))return;
+    ensureProtocol();
+    const g=result.extent,sw=C.unproject(g.minX,g.maxY),ne=C.unproject(g.maxX,g.minY);
+    // Four to eight native texture pixels per analysis cell; overzooming
+    // uses nearest-neighbour rendering and never recalculates the analysis.
+    const maxzoom=Math.max(0,Math.min(24,Math.ceil(Math.log2(C.WORLD/(TILE*g.pixel)))+2));
+    if(!m.getSource(SOURCE))m.addSource(SOURCE,{type:'raster',tiles:[scheme+'://'+display.revision+'/{z}/{x}/{y}'],tileSize:TILE,minzoom:0,maxzoom,bounds:[sw[0],sw[1],ne[0],ne[1]]});
+    const layers=m.getStyle().layers;
+    const before=layers.find(l=>/^ve-ne-cadastre.*-outline(?:-line)?$/.test(l.id))||layers.find(l=>/^wxnat-|^ve-wind-/.test(l.id)||l.type==='symbol');
     m.addLayer({id:LAYER,type:'raster',source:SOURCE,paint:{'raster-opacity':Number(opacity.value)/100,'raster-resampling':'nearest','raster-fade-duration':0}},before?.id);
   }
   m.on('style.load',()=>{try{restoreLayer();}catch(e){console.warn('Visibility restore',e);}});
-  opacity.oninput=()=>{if(m.getLayer(LAYER))m.setPaintProperty(LAYER,'raster-opacity',Number(opacity.value)/100);};
+  function updateOpacityLabel(){opacityLabel.textContent=tr('Непрозрачност','Opacity')+' · '+opacity.value+'%';opacity.setAttribute('aria-label',tr('Непрозрачност','Opacity'));opacity.setAttribute('aria-valuetext',opacity.value+'%');}
+  opacity.oninput=()=>{updateOpacityLabel();if(m.getLayer(LAYER))m.setPaintProperty(LAYER,'raster-opacity',Number(opacity.value)/100);};
   function zoomResult(){if(!result)return;const g=result.extent;m.fitBounds([C.unproject(g.minX,g.maxY),C.unproject(g.maxX,g.minY)],{padding:42,maxZoom:14,duration:500});}
   fit.onclick=zoomResult;
   function applyResultMode(){
@@ -203,9 +257,7 @@ function init(){
     const values=mode.value==='parks'?{visible:d.parkVisible,covered:d.parkCovered,unknown:d.parkUnknown}:{visible:d.visible,covered:d.covered,unknown:d.unknown};
     const colors=C.colorize(values,mode.value==='parks'?d.metadata.parkCount:d.metadata.n);
     d.displayStats=colors.stats;d.displayBins=colors.bins;
-    const canvas=element('canvas',{width:d.extent.width,height:d.extent.height});
-    canvas.getContext('2d').putImageData(new ImageData(colors.rgba,d.extent.width,d.extent.height),0,0);
-    removeLayer();imageUrl=canvas.toDataURL('image/png');renderResult();restoreLayer();
+    removeLayer();display={extent:d.extent,rgba:colors.rgba,revision:++revision,cache:new Map()};renderResult();restoreLayer();
   }
   mode.onchange=()=>{try{applyResultMode();}catch(e){status.textContent=tr('Грешка при визуализацията: ','Rendering error: ')+e.message;}};
   function renderResult(){

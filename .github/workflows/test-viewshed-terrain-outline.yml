@@ -1,0 +1,53 @@
+name: Viewshed terrain and parcel outlines
+on:
+  push:
+    branches:
+      - feature/viewshed-terrain-outline-20261227
+      - test/viewshed-terrain-outline-live-20261227
+permissions:
+  contents: read
+jobs:
+  terrain-outline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /viewshed*.js
+            /regional-cadastre.js
+            /ve-language.js
+            /tests/viewshed-terrain-render.cjs
+            /tests/viewshed-tile.png.b64
+            /tests/cadastre-outline-live.cjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check viewshed.js
+          node --check regional-cadastre.js
+          node --check ve-language.js
+          node --check tests/viewshed-terrain-render.cjs
+          node --check tests/cadastre-outline-live.cjs
+          npm install --prefix "$RUNNER_TEMP/ve-deps" --no-save --no-audit --no-fund playwright-core@1.62.1 maplibre-gl@4.7.1
+      - name: Real WebGL terrain test
+        run: NODE_PATH="$RUNNER_TEMP/ve-deps/node_modules" CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/viewshed-terrain-render.cjs
+      - name: Wait for public deployment
+        if: github.ref_name == 'test/viewshed-terrain-outline-live-20261227'
+        run: |
+          for i in $(seq 1 80); do
+            ok=1
+            for f in viewshed.js regional-cadastre.js ve-language.js; do
+              curl -fsSL "https://via-eolica.github.io/$f?check=$i" -o "/tmp/live-$f" && cmp -s "$f" "/tmp/live-$f" || ok=0
+            done
+            if [ "$ok" = 1 ]; then echo "Verified all deployed JavaScript bytes"; exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Actual cadastral data, independent outlines and translated UI
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/ve-deps/node_modules"
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          if [ "${{ github.ref_name }}" = "test/viewshed-terrain-outline-live-20261227" ]; then export PROFILE_MODE=live; else export PROFILE_MODE=candidate; fi
+          node tests/cadastre-outline-live.cjs
