@@ -985,6 +985,20 @@ Object.assign(dictionary,{
  "Физически блокове (2025)": "Physical blocks (2025)"
 });
 Object.assign(dictionary,{"3D сгради (OpenStreetMap)":"3D buildings (OpenStreetMap)","Електропроводи, стълбове, мачти и други съоръжения.":"Power lines, poles, masts and other infrastructure."});
+Object.assign(dictionary,{
+  "Природни звуци в 3D": "Nature sounds in 3D",
+  "Дневният и нощният звук са автентични записи на видове, а не генерирани имитации. Те са илюстративни и не доказват присъствие на вида в наблюдаваната точка.": "The day and night sounds are authentic species recordings, not generated imitations. They are illustrative and do not establish the presence of the species at the location being viewed.",
+  "Ден — полска чучулига": "Day — Eurasian skylark",
+  "Нощ — полски щурец": "Night — Common field cricket",
+  "Оригинален запис": "Original recording",
+  "Промени при локалните MP3 копия: конвертиране в моно и намаляване на силата на звука. Копията запазват лиценза CC BY-SA 4.0; оригиналите са достъпни от посочените връзки.": "Changes to the local MP3 copies: mono conversion and reduced loudness. The copies retain the CC BY-SA 4.0 license; the originals are available via the links above.",
+  "Изключи природните звуци": "Mute nature sounds",
+  "Включи природните звуци": "Enable nature sounds",
+  "Полска чучулига": "Eurasian skylark",
+  "Полски щурец": "Common field cricket",
+  "Звукът не е достъпен; натисни за повторен опит": "Audio unavailable; tap to retry",
+  "Природни звуци — източници и лицензи": "Nature sound recordings — sources and licenses"
+});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");

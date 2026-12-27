@@ -424,6 +424,13 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node","tests/solar-scene.cjs"],check=True)
     shutil.copy2("solar-scene.js",dest/"solar-scene.js")
     s=s.replace("</body>",'<script src="solar-scene.js?v=3" defer></script>\n</body>',1)
+    # Authentic species-specific field recordings for the 3D solar scene.
+    subprocess.run(["node","--check","scene-nature-audio.js"],check=True)
+    subprocess.run(["node","tests/nature-audio-unit.cjs"],check=True)
+    from scripts.stage_nature_audio import stage as stage_nature_audio
+    stage_nature_audio(dest)
+    shutil.copy2("scene-nature-audio.js",dest/"scene-nature-audio.js")
+    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=1" defer></script>\n</body>',1)
     subprocess.run(["node","tests/rotor-surface.cjs"],check=True)
     subprocess.run(["node","tests/wind-3d-scale.cjs"],check=True)
     subprocess.run(["node","--check","turbine-shadows.js"],check=True)
@@ -499,6 +506,7 @@ with tempfile.TemporaryDirectory() as tmp:
             test_env["GEOTIFF_PATH"] = str(dest/"vendor"/"geotiff-2.1.3.js")
             subprocess.run(["node","tests/canopy-streaming-webgl.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/language.cjs","."],env=test_env,check=True)
+            subprocess.run(["node","tests/nature-audio.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/viewshed-browser.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/turbine-shadows-webgl.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
