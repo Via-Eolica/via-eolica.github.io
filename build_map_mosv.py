@@ -499,6 +499,12 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node","--check","canopy-loading.js"],check=True)
     shutil.copy2("canopy-loading.js",dest/"canopy-loading.js")
     s=s.replace("</body>",'<script src="canopy-loading.js?v=2" defer></script>\n</body>',1)
+    # The CHM progress adapter uses the same manager as the other GIS layers.
+    # Include it in the generated site before the integration browser gate.
+    subprocess.run(["node","--check","gis-layer-loading.js"],check=True)
+    for name in ("gis-layer-loading.js","gis-layer-loading.css"):
+        shutil.copy2(name,dest/name)
+    s=s.replace("</head>",'<link rel="stylesheet" href="gis-layer-loading.css?v=1">\n<script src="gis-layer-loading.js?v=2" defer></script>\n</head>',1)
     # Include the sky in the browser gate, not only after tests pass.
     subprocess.run(["node","tests/night-scene.cjs"],check=True)
     shutil.copy2("sky-3d.js",dest/"sky-3d.js")

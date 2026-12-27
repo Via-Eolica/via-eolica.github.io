@@ -20,6 +20,9 @@ jobs:
             /thematic-layer-order.js
             /unified-layer-legend.css
             /ve-language.js
+            /about.html
+            /thematic-flat-controls.js
+            /tests/language.cjs
             /tests/canopy-height.cjs
             /tests/canopy-landscape.cjs
             /tests/canopy-streaming.cjs
@@ -47,6 +50,7 @@ jobs:
         run: |
           export NODE_PATH="$RUNNER_TEMP/ve-deps/node_modules"
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/language.cjs .
           node tests/gis-layer-loading.cjs
           node tests/thematic-menu-tabs.cjs
           node tests/canopy-loading-browser.cjs

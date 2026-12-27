@@ -15,9 +15,11 @@ const html='<!doctype html><html lang="bg"><head><meta charset="utf-8"></head><b
   await page.goto("http://language.test/");
   await page.evaluate(()=>document.getElementById("langbtn").onclick=()=>{const l=document.documentElement.lang==="bg"?"en":"bg";document.documentElement.lang=l;localStorage.setItem("lang",l);});
   await page.addScriptTag({path:path.join(root,"ve-language.js")});
+  await page.addScriptTag({path:path.join(root,"gis-layer-loading.js")});
   await page.addScriptTag({path:path.join(root,"canopy-loading.js")});
+  await page.evaluate(()=>{const progress=window.veCreateCanopyLoading({on(){},getSource(){return null;},isSourceLoaded(){return false;}},{rasterActive:()=>false,volumeActive:()=>true});progress.sync();progress.status({busy:true,total:5,completed:2,errors:0});});
   await page.click("#langbtn");
-  await page.waitForFunction(()=>document.querySelector("#info").textContent==="Error loading: Invalid GeoJSON:"&&document.querySelector("#value").textContent==="USAGEBUL: Arable land"&&document.querySelector("#veChmLoadingNotice").textContent.includes("Loading 3D vegetation"),undefined,{timeout:5000}).catch(async e=>{console.error(await page.evaluate(()=>({lang:document.documentElement.lang,translator:!!window.veI18n,info:document.querySelector("#info")?.textContent,value:document.querySelector("#value")?.textContent,status:document.querySelector("#veChmStatus")?.textContent,toast:document.querySelector("#veChmLoadingNotice")?.textContent})));throw e;});
+  await page.waitForFunction(()=>document.querySelector("#info").textContent==="Error loading: Invalid GeoJSON:"&&document.querySelector("#value").textContent==="USAGEBUL: Arable land"&&document.querySelector("#veGISLoad-vegetation-3d .ve-gis-load-title")?.textContent==="3D vegetation"&&document.querySelector("#veGISLoad-vegetation-3d .ve-gis-load-percent")?.textContent==="40%",undefined,{timeout:5000}).catch(async e=>{console.error(await page.evaluate(()=>({lang:document.documentElement.lang,translator:!!window.veI18n,info:document.querySelector("#info")?.textContent,value:document.querySelector("#value")?.textContent,status:document.querySelector("#veChmStatus")?.textContent,toast:document.querySelector("#veGISLoad-vegetation-3d")?.textContent})));throw e;});
   assert.equal(await page.locator("#info").getAttribute("title"),"Current location");
   assert.equal(await page.locator("#layer").inputValue(),"Почвена карта");
   assert.equal(await page.locator("#layer option").textContent(),"Soil map");
@@ -32,6 +34,8 @@ const html='<!doctype html><html lang="bg"><head><meta charset="utf-8"></head><b
   assert.equal(await page.locator("#layer option").textContent(),"Почвена карта");
   assert.equal(await page.locator("#blocks").isChecked(),true);
   assert.equal(await page.locator("#value").textContent(),"USAGEBUL: Обработваеми земи");
+  assert.equal(await page.locator("#veGISLoad-vegetation-3d .ve-gis-load-title").textContent(),"3D растителност");
+  assert.equal(await page.locator("#veGISLoad-vegetation-3d .ve-gis-load-percent").textContent(),"40%");
   await page.click("#langbtn");
   await page.goto("http://language.test/about.html");
   await page.waitForFunction(()=>document.documentElement.lang==="en"&&document.querySelector("h2").textContent==="About the platform"&&document.title.includes("Information and sources"));

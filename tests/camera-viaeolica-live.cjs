@@ -199,9 +199,8 @@ function responseRange(route,buf,type){
     map.jumpTo({center:[28.45,43.4],zoom:17,pitch:40,bearing:0});
     if(document.querySelector('script[src*="camera-look.js"]'))throw Error("Experimental camera still loaded");
     if(map.getMaxPitch()!==80)throw Error("Original pitch limit was not restored");
-    const toast=document.getElementById("veChmLoadingNotice");
     window.loadingSeen=false;
-    new MutationObserver(()=>{if(toast.style.display==="block")loadingSeen=true;}).observe(toast,{attributes:true,attributeFilter:["style"]});
+    new MutationObserver(()=>{const row=document.getElementById("veGISLoad-vegetation-3d");if(row&&!row.hidden&&row.dataset.state==="work")loadingSeen=true;}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","data-state"]});
     const cb=document.getElementById("veChmToggle");cb.checked=true;cb.dispatchEvent(new Event("change",{bubbles:true}));
   });
   await page.waitForFunction(()=>map.getTerrain()&&map.getLayer("ve-wind-turbines-3d")&&map.getLayer("ve-chm-3d")&&integrationDraws.plants>0&&integrationDraws.surfaces>0&&integrationDraws.crowns>0&&integrationDraws.turbines>0,undefined,{timeout:60000});
