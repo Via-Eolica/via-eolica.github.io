@@ -26,6 +26,9 @@ jobs:
             g*.geojsonl.gz
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Fetch and inspect official 2025 NSI EKATTE archive
         id: registry
         continue-on-error: true
@@ -37,7 +40,7 @@ jobs:
           python3 scripts/build_ekatte_registry.py --archive /tmp/ekatte.zip --url "$URL" --output data/ekatte-2025.json
       - name: Aggregate all 2025 physical blocks by verified identifier prefix
         run: |
-          python3 -m pip install orjson==3.10.18
+          python3 -m pip install --only-binary=:all: orjson==3.10.18 || true
           python3 scripts/build_physical_scope_stats.py --source physical-source --commit 18e1a37f3cfcbe4f2b7c3d41b03ee262dcfc30c9 --output data/physical-scope-statistics.json
       - name: Commit verified aggregate and any validated registry
         if: github.ref_name == 'feature/physical-scope-statistics-20261227'
