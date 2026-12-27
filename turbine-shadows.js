@@ -36,13 +36,23 @@ float veBox(vec3 p,vec3 d,vec3 b){
 float veTurbineShade(){
   if(veShadowCount==0 || veShadowStrength<=0.)return 0.;
   float hit=0.;
+  // The horizontal sunlight direction defines a conservative shadow corridor.
+  // Any ray outside it cannot hit tower, nacelle or rotor, at ANY receiver height.
+  float veHorizontal=length(veShadowSun.xy);
+  vec2 veAxis=veShadowSun.xy/max(veHorizontal,1.e-6);
   for(int i=0;i<${MAX};i++){
     if(i>=veShadowCount)break;
     vec4 c=veShadowCaster[i],a=veShadowAngle[i];
     vec3 p=(veShadowPosition-c.xyz)/c.w;
     float v=max(.01,veShadowVertical[i]),h=veShadowShape.x*v;
     if(p.z > h+veShadowShape.w+10.)continue;
-    if(length(p.xy)>8000.)continue;
+    if(dot(p.xy,p.xy)>64000000.)continue;
+    float vePad=max(veShadowShape.w+10.,max(veShadowTower[i].x,veShadowShape.y)+4.);
+    if(veHorizontal>1.e-6){
+      float across=abs(p.x*veAxis.y-p.y*veAxis.x);
+      float sunward=dot(p.xy,veAxis);
+      if(across>vePad||sunward>vePad)continue;
+    }
     vec3 d=veShadowSun;
     p.xy=veUnyaw(p.xy,a.xy);d.xy=veUnyaw(d.xy,a.xy);
     float t0=max(0.,-p.z/d.z),t1=(h-p.z)/d.z;
@@ -72,7 +82,8 @@ float veTurbineShade(){
   }
   return hit*veShadowStrength;
 }`;
-let current={rows:[],revision:0,strength:0,sun:{east:0,south:0,up:1},shape:null},owner=null;
+let current={rows:[],revision:0,strength:0,sun:{east:0,south:0,up:1},shape:null},owner=null,animationFrame=0;
+function animate(){animationFrame++;}
 function intersects(row,b){
   if(row.bounds[0]>b[2]||row.bounds[1]>b[3]||row.bounds[2]<b[0]||row.bounds[3]<b[1])return false;
   const x=(b[0]+b[2])/2-row.x,y=(b[1]+b[3])/2-row.y,hx=(b[2]-b[0])/2,hy=(b[3]-b[1])/2;
@@ -106,27 +117,33 @@ function receiver(T,origin,bounds){
     veShadowTower:{value:Array.from({length:MAX},()=>new T.Vector2(0,0))},
     veShadowTilt:{value:new T.Vector2()},veShadowSun:{value:new T.Vector3(0,0,1)},veShadowStrength:{value:0}
   };
-  let rev=-1,rows=[];
+  let rev=-1,frame=-1,rows=[];
   function update(){
-    if(rev!==current.revision){rev=current.revision;rows=select(bounds);}
-    const u=uniforms;u.veShadowCount.value=rows.length;u.veShadowStrength.value=current.strength;
-    const sun=current.sun,sh=current.shape;
-    if(!rows.length||!sh)return;
-    u.veShadowSun.value.set(sun.east,sun.south,sun.up);
-    u.veShadowShape.value.set(sh.hub.z,sh.base,sh.top,sh.radius);u.veShadowHub.value.copy(sh.hub);u.veShadowRotor.value.copy(sh.rotor);
-    u.veShadowTilt.value.set(Math.cos(sh.tilt),Math.sin(sh.tilt));
-    rows.forEach((r,i)=>{
-      u.veShadowCaster.value[i].set(r.x-origin.x,r.y-origin.y,r.z,r.scale);
-      u.veShadowVertical.value[i]=(r.d.verticalScale??r.scale)/r.scale;
-      u.veShadowTower.value[i].set(...(r.d.towerRadii||[0,0]));
-      const yaw=r.d.yaw,spin=r.d.shadowSpin||0;
-      u.veShadowAngle.value[i].set(Math.cos(yaw),Math.sin(yaw),Math.cos(spin),Math.sin(spin));
-    });
+    const u=uniforms;
+    if(rev!==current.revision){
+      rev=current.revision;rows=select(bounds);frame=-1;
+      u.veShadowCount.value=rows.length;u.veShadowStrength.value=current.strength;
+      const sun=current.sun,sh=current.shape;
+      if(rows.length&&sh){
+        u.veShadowSun.value.set(sun.east,sun.south,sun.up);
+        u.veShadowShape.value.set(sh.hub.z,sh.base,sh.top,sh.radius);u.veShadowHub.value.copy(sh.hub);u.veShadowRotor.value.copy(sh.rotor);
+        u.veShadowTilt.value.set(Math.cos(sh.tilt),Math.sin(sh.tilt));
+        rows.forEach((r,i)=>{
+          u.veShadowCaster.value[i].set(r.x-origin.x,r.y-origin.y,r.z,r.scale);
+          u.veShadowVertical.value[i]=(r.d.verticalScale??r.scale)/r.scale;
+          u.veShadowTower.value[i].set(...(r.d.towerRadii||[0,0]));
+          const yaw=r.d.yaw;r.cosYaw=Math.cos(yaw);r.sinYaw=Math.sin(yaw);
+        });
+      }
+    }
+    if(frame===animationFrame)return;
+    frame=animationFrame;
+    rows.forEach((r,i)=>{const spin=r.d.shadowSpin||0;u.veShadowAngle.value[i].set(r.cosYaw,r.sinYaw,Math.cos(spin),Math.sin(spin));});
   }
   return {uniforms,update};
 }
-function vegetationMaterial(T,material,origin,bounds){
-  const mat=material.clone(),state=receiver(T,origin,bounds);
+function vegetationMaterial(T,material,origin,bounds,sharedReceiver){
+  const mat=material.clone(),state=sharedReceiver||receiver(T,origin,bounds);
   root.veSolarScene?.correctSurfaceMaterial(T,mat);
   const old=mat.onBeforeCompile,oldKey=mat.customProgramCacheKey?.();
   mat.onBeforeCompile=shader=>{
@@ -139,7 +156,7 @@ function vegetationMaterial(T,material,origin,bounds){
       veShadowPosition=(modelMatrix*veP).xyz;`);
     shader.fragmentShader=GLSL+"\n"+shader.fragmentShader.replace("#include <opaque_fragment>","outgoingLight *= 1.0-veTurbineShade();\n#include <opaque_fragment>");
   };
-  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v4";
+  mat.customProgramCacheKey=()=>oldKey+"/ve-turbine-shadow-receiver-v5";
    
    
   mat.userData.veShadowReceiver=state;
@@ -214,6 +231,6 @@ function terrainReceiver(T,ML,map,origin,scene){
   }
   return {update,invalidate,dispose:reset};
 }
-const api={GLSL,MAX,CELL,makeRow,intersects,plannedCells,select,publish,clear,receiver,vegetationMaterial,terrainReceiver};
+const api={GLSL,MAX,CELL,makeRow,intersects,plannedCells,select,publish,clear,animate,receiver,vegetationMaterial,terrainReceiver};
 if(typeof module==="object"&&module.exports)module.exports=api;else root.VETurbineShadows=api;
 })(typeof window!=="undefined"?window:globalThis);

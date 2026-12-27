@@ -9,20 +9,49 @@ permissions:
 jobs:
   profile:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             tests/3d-frame-profile.cjs
+            tests/power-mesh-3d.cjs
+            tests/turbine-shadows.cjs
+            tests/turbine-shadows-webgl.cjs
             power-mesh-3d.js
             wind-projects.js
             canopy-landscape-layer.js
             turbine-shadows.js
           sparse-checkout-cone-mode: false
       - run: npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+      - name: Check optimized conductor and shadow geometry
+        if: github.ref_name != 'test/3d-frame-performance-live-20261227'
+        run: |
+          set -euo pipefail
+          if [ -f power-mesh-3d.js ]; then
+            node --check power-mesh-3d.js
+            node --check wind-projects.js
+            node --check canopy-landscape-layer.js
+            node --check turbine-shadows.js
+            node tests/power-mesh-3d.cjs
+            node tests/turbine-shadows.cjs
+            CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/turbine-shadows-webgl.cjs
+          fi
+      - name: Wait for publicly deployed assets
+        if: github.ref_name == 'test/3d-frame-performance-live-20261227'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 80); do
+            ok=1
+            for p in wind-projects.js canopy-landscape-layer.js turbine-shadows.js; do
+              curl -fsSL "https://via-eolica.github.io/$p?check=$i" -o "/tmp/$p" && cmp "$p" "/tmp/$p" || ok=0
+            done
+            if [ "$ok" = 1 ]; then break; fi
+            sleep 10
+          done
+          for p in wind-projects.js canopy-landscape-layer.js turbine-shadows.js; do cmp "$p" "/tmp/$p"; done
       - name: Measure browser frame cadence
         run: |
           set -euo pipefail
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
-          if [ -f power-mesh-3d.js ]; then PROFILE_MODE=candidate node tests/3d-frame-profile.cjs; else PROFILE_MODE=baseline node tests/3d-frame-profile.cjs; fi
+          if [ "${{ github.ref_name }}" = "test/3d-frame-performance-live-20261227" ]; then PROFILE_MODE=live node tests/3d-frame-profile.cjs; elif [ -f power-mesh-3d.js ]; then PROFILE_MODE=candidate node tests/3d-frame-profile.cjs; else PROFILE_MODE=baseline node tests/3d-frame-profile.cjs; fi

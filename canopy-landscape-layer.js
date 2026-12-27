@@ -104,7 +104,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    const lod=job.lod||"near",tile={job,mesh,ground,group:null};if(!mesh.indices.length&&!mesh.trees.length)return tile;
    const group=tile.group=new T.Group(),q=2**job.z,side=1/q;
    const box=[job.x*side,job.y*side,(job.x+1)*side,(job.y+1)*side];
-   const shadowMaterial=mat=>{if(!window.VETurbineShadows)return mat;const copy=window.VETurbineShadows.vegetationMaterial(T,mat,origin,box);(tile.shadowMaterials??=[]).push(copy);return copy;};
+   const shadows=window.VETurbineShadows,sharedReceiver=shadows?.receiver(T,origin,box);
+   const shadowMaterial=mat=>{if(!shadows)return mat;const copy=shadows.vegetationMaterial(T,mat,origin,box,sharedReceiver);(tile.shadowMaterials??=[]).push(copy);return copy;};
    const surfaceMat=shadowMaterial(material),treeMat=shadowMaterial(crownMat),stemMat=shadowMaterial(trunkMat);
    const receive=m=>{if(m.material.userData.veShadowReceiver)m.onBeforeRender=()=>m.material.userData.veShadowReceiver.update();return m;};
    function coords(u,v,h){const ll=C.lnglat(job.x+u,job.y+v,job.z),meter=1/(C.WORLD*Math.cos(ll[1]*Math.PI/180));return [(job.x+u)*side-origin.x,(job.y+v)*side-origin.y,(ground.at(u,v)+h)*meter,meter];}
@@ -187,13 +188,15 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    orderQueue();priority();notify();promote();scheduleDrain();finish();
  }
  function clear(){resetPending();for(const t of allTiles())release(t);active.clear();staged.clear();plan=[];signature="";working=false;errors=0;retries=0;map.triggerRepaint();}
- function setOpacity(v){opacity=v;for(const m of [material,crownMat,trunkMat,...[...allTiles()].flatMap(t=>t.shadowMaterials||[])])if(m){m.opacity=v;const transparent=v<.999;if(transparent!==m.transparent){m.transparent=transparent;m.depthWrite=!transparent;m.needsUpdate=true;}}map.triggerRepaint();}
+ function setOpacity(v){opacity=v;for(const m of [material,crownMat,trunkMat,...[...allTiles()].flatMap(t=>t.shadowMaterials||[])])if(m){m.opacity=v;const transparent=v<.999,side=m.userData.veClosedVegetation?(transparent?T.DoubleSide:T.FrontSide):m.side;if(transparent!==m.transparent||side!==m.side){m.transparent=transparent;m.depthWrite=!transparent;m.side=side;m.needsUpdate=true;}}map.triggerRepaint();}
  let lastLight="";
  const layer={id:"ve-chm-3d",type:"custom",renderingMode:"3d",
   onAdd(m,gl){
    scene=new T.Scene();camera=new T.Camera();origin=ML.MercatorCoordinate.fromLngLat(m.getCenter(),0);originMatrix.makeTranslation(origin.x,origin.y,0);
    texture=makeTexture();forestTexture=makeForestTexture();material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:forestTexture});
-   crownMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:texture});trunkMat=new T.MeshLambertMaterial({color:0x705038,side:T.DoubleSide});
+   // Crowns and trunks are closed meshes with outward winding. Do not shade invisible back faces.
+   crownMat=new T.MeshLambertMaterial({vertexColors:true,side:T.FrontSide,map:texture});trunkMat=new T.MeshLambertMaterial({color:0x705038,side:T.FrontSide});
+   crownMat.userData.veClosedVegetation=trunkMat.userData.veClosedVegetation=true;
    for(const mat of [material,crownMat,trunkMat])window.veSolarScene?.correctSurfaceMaterial(T,mat);
    geos=Object.fromEntries(["near","mid","far"].map(lod=>[lod,[crown(0,lod),crown(1,lod),crown(2,lod)]]));trunkGeo=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeo.rotateX(Math.PI/2);
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
@@ -204,13 +207,15 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
   },
   render(gl,matrixValue){
    if(!renderer||!visible()||opacity<=0)return;
+   matrixValue=matrixValue?.defaultProjectionData?.mainMatrix||matrixValue;if(!matrixValue||matrixValue.length!==16)return;
    if(!viewMatrix||matrixValue.some((v,i)=>v!==viewMatrix[i])){
      const canvas=map.getCanvas();viewPose=C.cameraFromMatrix(matrixValue,canvas.clientWidth,canvas.clientHeight);viewMatrix=Array.from(matrixValue);
+     projection.fromArray(matrixValue).multiply(originMatrix);camera.projectionMatrix.copy(projection);camera.projectionMatrixInverse.copy(projection).invert();
    }
    if(!active.size)return;
    const s=window.veSolarScene?.state(map);
    if(s){const key=s.mode+"/"+s.minute+"/"+s.night;if(key!==lastLight){lastLight=key;sun.position.set(s.sun.east,s.sun.south,Math.max(.01,s.sun.up));sun.intensity=s.night?0:1.55;ambient.intensity=s.night?.34:1.35;ambient.color.set(s.night?0x7188b9:0xe4f0ff);}}
-   projection.fromArray(matrixValue).multiply(originMatrix);camera.projectionMatrix.copy(projection);camera.projectionMatrixInverse.copy(projection).invert();renderer.resetState();renderer.render(scene,camera);
+   renderer.resetState();renderer.render(scene,camera);
   },
   onRemove(){clear();meshCache.clear();cacheBytes=0;worker?.terminate();worker=null;for(const r of [texture,forestTexture,material,crownMat,trunkMat,trunkGeo,...Object.values(geos||{}).flat(),renderer])r?.dispose();scene=renderer=null;lastLight="";viewPose=viewMatrix=null;}
  };

@@ -628,7 +628,9 @@ function createTurbineModels(map,features,isVisible,geometry,three){
      }
      yawOffset.copy(rotorCenter).applyMatrix4(yawMatrix);
      const rotorZ=yawOffset.z*scale+geometry.hub.z*(verticalScale-scale);
-     const item={feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed,yaw,baseZ:z,shadowSpin:rotorAngle,
+     const rotorBasis=new three.Matrix4().copy(yawMatrix).multiply(rotorTilt).scale(size.setScalar(scale));
+     rotorBasis.setPosition(x+yawOffset.x*scale,y+yawOffset.y*scale,z+rotorZ);
+     const item={feature,coordinates,anchor,groundScale,scale,verticalScale,rotorAngle,rotorSpeed,yaw,baseZ:z,shadowSpin:rotorAngle,rotorBasis,
        ...(wideTower?{towerRadii:tower.radii}:{}),
        rotorX:yawOffset.x*scale,rotorY:yawOffset.y*scale,rotorZ,
        x:x+yawOffset.x*scale,y:y+yawOffset.y*scale,z:z+rotorZ};
@@ -650,14 +652,15 @@ function createTurbineModels(map,features,isVisible,geometry,three){
  function turnRotors(now){
    const rotor=meshes[1];
    for(let index=0;index<solidDisplayed.length;index++){
-     const {scale,rotorAngle,rotorSpeed,x,y,z,yaw}=solidDisplayed[index];
-     const phase=(now*rotorSpeed)%(2*Math.PI);
-      
-     instance.makeRotationY(-rotorAngle-phase).premultiply(rotorTilt).premultiply(yawMatrix.makeRotationZ(yaw)).scale(size.setScalar(scale));
-     instance.setPosition(x,y,z);
+     const {rotorAngle,rotorSpeed,rotorBasis}=solidDisplayed[index];
+     const phase=(now*rotorSpeed)%(2*Math.PI),angle=rotorAngle+phase,c=Math.cos(angle),s=Math.sin(angle);
+     // M = stationary yaw/tilt/scale/translation × R_y(-angle); update only the two rotating columns.
+     const a=rotorBasis.elements,e=instance.copy(rotorBasis).elements;
+     for(let k=0;k<3;k++){e[k]=c*a[k]+s*a[8+k];e[8+k]=-s*a[k]+c*a[8+k];}
      rotor.setMatrixAt(index,instance);
      solidDisplayed[index].shadowSpin=rotorAngle+phase;
    }
+   shadows?.animate?.();
     
    const update=(mesh,count)=>{mesh.instanceMatrix.clearUpdateRanges();if(count)mesh.instanceMatrix.addUpdateRange(0,count*16);mesh.instanceMatrix.needsUpdate=true;};
    update(rotor,solidDisplayed.length);

@@ -49,6 +49,7 @@ const mode=process.env.PROFILE_MODE||"baseline";
  await page.evaluate(()=>window.wxSetObs(false));await page.waitForTimeout(2500);await measure("wind+canopy");
  assert.ok(all.layers["via-power-mesh"]?.triangles_per_frame>0,"No real grid draw in combined test");
  assert.ok(all.layers["ve-chm-3d"]?.triangles_per_frame>0,"No real CHM draw in combined test");
+ if(mode!=="baseline")assert.ok(all.layers["via-power-mesh"].triangles_per_frame<400000,"Grid workload not sufficiently reduced in real test scene");
  console.log("PASS real 3D layers measured together");
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1);});
