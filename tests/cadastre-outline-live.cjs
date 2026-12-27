@@ -34,6 +34,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.evaluate(()=>{const d=document.querySelector('[data-cadastre-theme="outline"]'),s=d.querySelector('input[type=range]');s.value=90;s.dispatchEvent(new Event('input'));const territory=document.querySelector('[data-cadastre-theme="territory"]'),cb=territory.querySelector('input[type=checkbox]');cb.checked=true;cb.dispatchEvent(new Event('change'));});
   const coexist=await page.evaluate(()=>map.getStyle().layers.filter(l=>l.layout?.visibility==='visible'&&/^ve-ne-cadastre.*-(outline-line|territory)$/.test(l.id)).map(l=>l.id));
   assert.ok(coexist.some(x=>x.endsWith('-outline-line'))&&coexist.some(x=>x.endsWith('-territory')));
-  console.log('PASS independent real-data parcel outlines, bilingual label, scope filter, opacity and existing classification coexistence.');
+  // Verify all three geometry levels in the chosen land, not only the first rendered overview.
+  await page.waitForFunction(()=>!map.isMoving(),{},{timeout:20000});
+  const center=await page.evaluate(()=>map.getCenter().toArray());
+  for(const [zoom,id] of [[8,'ve-ne-cadastre-far-outline-line'],[10.5,'ve-ne-cadastre-overview-outline-line'],[15,'ve-ne-cadastre-outline-line']]){
+    await page.evaluate(({center,zoom})=>map.jumpTo({center,zoom,pitch:0,bearing:0}),{center,zoom});
+    await page.waitForFunction(id=>map.getLayer(id)&&map.getLayoutProperty(id,'visibility')==='visible'&&map.queryRenderedFeatures({layers:[id]}).length>0,id,{timeout:180000});
+    const v=await page.evaluate(id=>({id,zoom:map.getZoom(),features:map.queryRenderedFeatures({layers:[id]}).length,fill:map.getPaintProperty(id.replace(/-line$/,''),'fill-opacity')}),id);
+    assert.ok(v.features>0);assert.equal(v.fill,0);console.log('OUTLINE GEOMETRY',JSON.stringify(v));
+  }
+  console.log('PASS independent real-data parcel outlines at far, overview and original-detail zooms, bilingual label, scope filter, opacity and existing classification coexistence.');
  } finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
