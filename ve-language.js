@@ -999,6 +999,15 @@ Object.assign(dictionary,{
   "Звукът не е достъпен; натисни за повторен опит": "Audio unavailable; tap to retry",
   "Природни звуци — източници и лицензи": "Nature sound recordings — sources and licenses"
 });
+Object.assign(dictionary,{
+  "Ден: открито поле с полски чучулиги (Alauda arvensis). Нощ: тиха сцена с полски щурци (Gryllus campestris). Стереофонният звуков фон е илюстративен микс от независими автентични записи, а не един едновременен теренен запис или доказателство за присъствие на вида в наблюдаваната точка.": "Day: open field with Eurasian skylarks (Alauda arvensis). Night: quiet scene with common field crickets (Gryllus campestris). The stereo ambience is an illustrative mix of independent authentic recordings, not a simultaneous field recording or evidence of species presence at the location being viewed.",
+  "Записи на полски чучулиги": "Eurasian skylark recordings",
+  "Записи на полски щурци": "Common field cricket recordings",
+  "Промени: подбрани откъси, плавно циклично наслагване, стереопанорама, филтриране на нискочестотния шум, настройка на силата и кодиране. Нощният фон е по-тих от дневния. Миксовете са под лиценз": "Changes: selected excerpts, smooth looping layers, stereo panning, low-frequency noise filtering, loudness adjustment and encoding. The night ambience is quieter than the day ambience. The mixes are licensed under",
+  "Използвани файлове и контролни суми": "Source files and checksums",
+  "Поле с полски чучулиги": "Field with Eurasian skylarks",
+  "Тиха нощ с полски щурци": "Quiet night with common field crickets"
+});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");

@@ -22,13 +22,13 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../scene-nature-audio
 (async()=>{
  const wrap=find(root,'veNatureAudio'),btn=find(root,'veNatureAudioButton'),audio=find(root,'veNatureAudioMedia');const tick=async()=>{await Promise.resolve();await Promise.resolve();};
  assert.equal(wrap.dataset.playing,'false');assert.equal(audio.children.length,0);
- window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.playing,'true');assert.match(audio.children[0].src,/alauda-arvensis\.mp3$/);
- night=true;window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.mode,'night');assert.equal(wrap.dataset.playing,'true');assert.match(audio.children[0].src,/gryllus-campestris\.mp3$/);
- root.lang='en';observers.forEach(o=>o.fn());await tick();assert.match(btn.attrs['aria-label'],/Common field cricket/);assert.equal(wrap.dataset.playing,'true');root.lang='bg';observers.forEach(o=>o.fn());assert.match(btn.attrs['aria-label'],/Полски щурец/);
+ window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.playing,'true');assert.match(audio.children[0].src,/alauda-arvensis-field\.mp3$/);
+ night=true;window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.mode,'night');assert.equal(wrap.dataset.playing,'true');assert.match(audio.children[0].src,/gryllus-campestris-field\.mp3$/);
+ root.lang='en';observers.forEach(o=>o.fn());await tick();assert.match(btn.attrs['aria-label'],/Quiet night with common field crickets/);assert.equal(wrap.dataset.playing,'true');root.lang='bg';observers.forEach(o=>o.fn());assert.match(btn.attrs['aria-label'],/Тиха нощ с полски щурци/);
  window.wxMode='2d';find(root,'to2d').fire('click');assert.equal(wrap.hidden,true);assert.equal(audio.paused,true);
  window.wxMode='3d';find(root,'to3d').fire('click');await tick();assert.equal(wrap.dataset.playing,'true');
  btn.fire('click');assert.equal(storage.veNatureAudioMuted,'1');assert.equal(audio.paused,true);night=false;window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.playing,'false');
- btn.fire('click');await tick();assert.equal(storage.veNatureAudioMuted,'0');assert.match(audio.children[0].src,/alauda-arvensis\.mp3$/);
+ btn.fire('click');await tick();assert.equal(storage.veNatureAudioMuted,'0');assert.match(audio.children[0].src,/alauda-arvensis-field\.mp3$/);
  document.hidden=true;document.fire('visibilitychange');assert.equal(audio.paused,true);document.hidden=false;document.fire('visibilitychange');await tick();assert.equal(wrap.dataset.playing,'true');
  window.wxMode='2d';find(root,'to2d').fire('click');audio.reject=true;window.wxMode='3d';find(root,'to3d').fire('click');await tick();assert.equal(wrap.dataset.playing,'false');audio.reject=false;btn.fire('click');await tick();assert.equal(wrap.dataset.playing,'true');
  console.log('Passed: two species, mode switches, mute persistence, BG/EN/BG, background pause, autoplay rejection and retry.');

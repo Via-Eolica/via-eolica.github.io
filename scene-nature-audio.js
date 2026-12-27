@@ -2,8 +2,8 @@
 (function(){
 "use strict";
 const tracks={
- day:{id:"alauda-arvensis",bg:"Полска чучулига",en:"Eurasian skylark",latin:"Alauda arvensis",remote:"https://upload.wikimedia.org/wikipedia/commons/9/96/Eurasian_Skylark_%28Alauda_arvensis%29_%28W1CDR0001421_BD2%29.ogg"},
- night:{id:"gryllus-campestris",bg:"Полски щурец",en:"Common field cricket",latin:"Gryllus campestris",remote:"https://upload.wikimedia.org/wikipedia/commons/9/9c/Gryllus_campestris_-_sound.ogg"}
+ day:{id:"alauda-arvensis-field",bg:"Поле с полски чучулиги",en:"Field with Eurasian skylarks",latin:"Alauda arvensis"},
+ night:{id:"gryllus-campestris-field",bg:"Тиха нощ с полски щурци",en:"Quiet night with common field crickets",latin:"Gryllus campestris"}
 };
 function modeOf(root){
  if(root.wxMode!=="3d"||!root.map||!root.veSolarScene)return null;
@@ -36,11 +36,8 @@ function mount(){
  function select(mode){
    stop();selected=mode;failed=false;
    const t=tracks[mode];
-   // Local, quiet MP3 is the primary resource (including mobile Safari).
-   // Unmodified Ogg and the original source are explicit fallbacks.
-   const candidates=[{url:`assets/nature-audio/${t.id}.mp3`,type:"audio/mpeg"},{url:`assets/nature-audio/${t.id}.ogg`,type:"audio/ogg"},{url:t.remote,type:"audio/ogg"}];
-   const raw=t.remote.split("/"),name=raw.pop(),path=raw.slice(-2).join("/");
-   candidates.push({url:`https://upload.wikimedia.org/wikipedia/commons/transcoded/${path}/${name}/${name}.mp3`,type:"audio/mpeg"});
+   // Both choices encode the same pre-rendered stereo field soundscape.
+   const candidates=[{url:`assets/nature-audio/${t.id}.mp3`,type:"audio/mpeg"},{url:`assets/nature-audio/${t.id}.ogg`,type:"audio/ogg"}];
    audio.removeAttribute("src");audio.replaceChildren(...candidates.map((c,i)=>{const el=document.createElement("source");el.src=c.url;el.type=c.type;if(i===candidates.length-1)el.addEventListener("error",()=>{if(el.parentNode===audio&&!playing){stop();failed=true;activated=false;paint();}});return el;}));audio.load();
  }
  function sync(gesture=false){

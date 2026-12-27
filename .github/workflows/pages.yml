@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m pip install rasterio numpy pillow
+      - run: python3 -m pip install rasterio numpy pillow imageio-ffmpeg
       - run: python3 build_map_mosv.py
       - name: Install GDAL for JICA water overlays
         run: |
