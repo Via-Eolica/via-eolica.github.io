@@ -7,32 +7,48 @@ permissions:
   contents: read
 jobs:
   audit:
-    strategy:
-      fail-fast: false
-      matrix:
-        dataset: [VAR, BG]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
     steps:
-      - name: Download official 2025 final original archive
-        env:
-          DATASET: ${{ matrix.dataset }}
-        run: |
-          set -euo pipefail
-          case "$DATASET" in
-            VAR) directory=03_VAR ;;
-            BG) directory=00_BG ;;
-          esac
-          url="https://shape.mzh.government.bg/${directory}/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_${DATASET}.zip"
-          echo "Official source: $url"
-          curl --fail --location --retry 2 --connect-timeout 20 --max-time 600 --silent --show-error "$url" -o /tmp/physical.zip
-          sha256sum /tmp/physical.zip
-          ls -lh /tmp/physical.zip
       - name: Audit original DBF fields without GIS conversion
         run: |
           python - <<'PY'
           import zipfile, struct, collections, re
-          with zipfile.ZipFile('/tmp/physical.zip') as z:
+          import urllib.request, os, io
+          url='https://shape.mzh.government.bg/00_BG/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BG.zip'
+          print('ORIGINAL_ARCHIVE',url,flush=True)
+          class RemoteZip(io.RawIOBase):
+              def __init__(self,url):
+                  self.url=url; self.pos=0; self.start=-1; self.cache=b''
+                  req=urllib.request.Request(url,method='HEAD',headers={'Accept-Encoding':'identity'})
+                  with urllib.request.urlopen(req,timeout=40) as r:
+                      self.size=int(r.headers['Content-Length'])
+                  print('Archive bytes',self.size,flush=True)
+              def readable(self):return True
+              def seekable(self):return True
+              def tell(self):return self.pos
+              def seek(self,offset,whence=0):
+                  self.pos=offset if whence==0 else self.pos+offset if whence==1 else self.size+offset
+                  return self.pos
+              def read(self,n=-1):
+                  if n<0:n=self.size-self.pos
+                  n=max(0,min(n,self.size-self.pos))
+                  out=bytearray()
+                  while n:
+                      if not self.start<=self.pos<self.start+len(self.cache):
+                          start=(self.pos//(4*1024*1024))*(4*1024*1024)
+                          end=min(start+4*1024*1024,self.size)-1
+                          req=urllib.request.Request(self.url,headers={'Range':f'bytes={start}-{end}','Accept-Encoding':'identity'})
+                          with urllib.request.urlopen(req,timeout=50) as r:
+                              if r.status!=206: raise RuntimeError(f'Server did not support Range: {r.status}')
+                              self.cache=r.read()
+                          if len(self.cache)!=end-start+1:raise IOError('Short HTTP range')
+                          self.start=start
+                          print('ZIP range read',start,end,flush=True)
+                      i=self.pos-self.start;take=min(n,len(self.cache)-i)
+                      out.extend(self.cache[i:i+take]);self.pos+=take;n-=take
+                  return bytes(out)
+          with zipfile.ZipFile(RemoteZip(url)) as z:
               members=[i for i in z.infolist() if i.filename.lower().endswith('.dbf')]
               if not members: raise SystemExit('No DBF table in archive: '+str(z.namelist()[:20]))
               for member in members:
