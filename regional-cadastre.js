@@ -473,12 +473,34 @@ async function initialize(){
  // independently of map zoom, theme visibility, and map class filters.
  let scopeStatsPromise=null;
  root.veCadastreScopeCatalog=()=>rows.map(({province,municipality,land,code})=>({province,municipality,land,code}));
- root.veCadastreScopeReport=async(scope,themeIds)=>{
+ async function scopeData(){
   if(!scopeStatsPromise)scopeStatsPromise=fetch(new URL("scope-statistics.json?v="+manifest.dataset_commit,base)).then(r=>{
    if(!r.ok)throw Error("Кадастралните обобщения не са достъпни.");
    return r.json();
   }).then(data=>validateScopeStatistics(data,manifest)).catch(e=>{scopeStatsPromise=null;throw e;});
-  return makeScopeReport(manifest,await scopeStatsPromise,scope,themeIds);
+  return scopeStatsPromise;
+ }
+ root.veCadastreScopeReport=async(scope,themeIds)=>makeScopeReport(manifest,await scopeData(),scope,themeIds);
+ // Zonal scans bypass the map's per-view feature limits and theme filters; each
+ // original checksum-verified part is processed once and promptly released.
+ root.veCadastreZonalSource=async(themeId="purpose")=>{
+  const data=await scopeData(),theme=THEMES.find(t=>t.id===themeId);if(!theme)throw Error("Invalid cadastral classification");
+  const byClass=new Map(palette(theme,manifest.classification[theme.key]).map(x=>[x.code,x]));
+  return {id:"cadastre",basis:"recorded",revision:manifest.dataset_commit,
+   lands:rows.map(r=>({code:r.code,land:r.land,municipality:r.municipality,province:r.province,municipalityKey:r.province+" / "+r.municipality,provinceKey:r.province,n:data.lands[r.code].n,a:data.lands[r.code].a,missing:data.lands[r.code].missing})),
+   code:f=>String(f.properties.scope_ekatte),
+   category:p=>{const code=String(p[theme.field]??""),item=byClass.get(code);return {label:(item?.label||"Неуточнена")+(code?" ("+code+")":""),color:item?.color||"#999999"};},
+   async scan({bbox,signal,progress,consume}){
+    const entries=rows.filter(r=>intersect(r.bbox,bbox)).flatMap(r=>r.parts.filter(p=>intersect(p.bbox,bbox)).map(part=>({part,code:r.code})));
+    for(let i=0;i<entries.length;i++){
+     if(signal.aborted)throw new DOMException("Aborted","AbortError");
+     const {part,code}=entries[i];progress?.({phase:"loading",done:i,total:entries.length});
+     const items=partCache.get(part.path)?.items||await decodePart(await fetchPart(part,signal),part,code);
+     for(const item of items)if(intersect(item.bbox,bbox))await consume(item.feature,item.bbox);
+     progress?.({phase:"loading",done:i+1,total:entries.length});
+    }
+   }
+  };
  };
  root.veRegionalCadastreStatsSources=()=>states.map(s=>{
   const byClass=new Map(s.colors.map(x=>[x.code,x]));

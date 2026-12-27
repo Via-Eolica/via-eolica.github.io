@@ -56,7 +56,9 @@ function init(){
   const opacity=element('input',{type:'range',min:'10',max:'100',value:'60'}),opacityLabel=element('span');
   const opField=element('label',{className:'ve-vs-field'},[opacityLabel,opacity]);
   const fit=element('button',{type:'button',className:'pbtn'}),download=element('button',{type:'button',className:'pbtn'}),mode=element('select'),modeLabel=element('span');const modeField=element('label',{className:'ve-vs-field'},[modeLabel,mode]);
-  const resultBox=element('div',{hidden:true},[modeField,stats,legend,opField,element('div',{className:'ve-vs-buttons'},[fit,download]),inspect]);resultBox.style.cssText='display:grid;gap:8px';
+  const zonalButton=element('button',{id:'veViewshedZonalStats',type:'button',className:'pbtn'});
+  zonalButton.onclick=()=>{if(window.veOpenViewshedStatistics?.())panel.hidden=true;else status.textContent=tr('Статистиката още не е заредена.','Statistics are not ready yet.');};
+  const resultBox=element('div',{hidden:true},[modeField,stats,legend,opField,element('div',{className:'ve-vs-buttons'},[fit,download,zonalButton]),inspect]);resultBox.style.cssText='display:grid;gap:8px';
   panel.append(head,parkField,targetField,parkList,settings,canopyField,actions,progress,status,resultBox,note);document.body.append(panel);
   let catalog=[],catalogLoading=false,catalogFailures=[],worker=null,result=null,imageUrl=null;const selection=new Map();
   const fmt=(n,d=1)=>Number(n).toLocaleString(document.documentElement.lang||'bg',{maximumFractionDigits:d});
@@ -71,7 +73,7 @@ function init(){
     canopy.setAttribute('aria-label',canopyLabel.textContent);
     canopyNote.textContent=tr('Meta/WRI CHMv2 · растителността се приема за непрозрачна. Нула = няма отчетена височина (може да е липса на данни).','Meta/WRI CHMv2 · canopy is treated as opaque. Zero = no recorded height (may include data gaps).');
     targetLabel.textContent=tr('Видимост до','Visibility to');options(target,[['tip',tr('Максимален връх на лопатка','Maximum blade tip')],['hub',tr('Главина / гондола','Hub / nacelle')]]);
-    modeLabel.textContent=tr('Показване на','Display');options(mode,[['turbines',tr('Брой видими турбини','Number of visible turbines')],['parks',tr('Брой видими паркове','Number of visible wind farms')]]);download.textContent=tr('Експорт CSV','Export CSV');
+    modeLabel.textContent=tr('Показване на','Display');options(mode,[['turbines',tr('Брой видими турбини','Number of visible turbines')],['parks',tr('Брой видими паркове','Number of visible wind farms')]]);download.textContent=tr('Експорт CSV','Export CSV');zonalButton.textContent=tr('Статистика по административен обхват','Statistics by administrative scope');
     run.textContent=tr('Изчисли','Calculate');cancel.textContent=tr('Спри','Cancel');clear.textContent=tr('Изчисти','Clear');
     opacityLabel.textContent=tr('Непрозрачност','Opacity');fit.textContent=tr('Покажи обхвата','Zoom to result');
     for(const [control,label] of [[park,parkLabel],[radius,rLabel],[cell,cLabel],[eye,eLabel],[target,targetLabel],[mode,modeLabel],[opacity,opacityLabel]])control.setAttribute('aria-label',label.textContent);
@@ -136,7 +138,7 @@ function init(){
   close.onclick=()=>{panel.hidden=true;};
   function stop(message){if(worker){worker.terminate();worker=null;}progress.hidden=cancel.hidden=true;for(const e of [park,radius,cell,eye,target,canopy])e.disabled=false;updatePark();if(message)status.textContent=message;}
   function removeLayer(){try{if(m.getLayer(LAYER))m.removeLayer(LAYER);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(e){console.warn('Visibility layer',e);}}
-  function forget(){removeLayer();result=null;imageUrl=null;resultBox.hidden=true;inspect.textContent='';}
+  function forget(){removeLayer();result=null;imageUrl=null;resultBox.hidden=true;inspect.textContent='';window.dispatchEvent(new Event('ve-viewshed-result'));}
   clear.onclick=()=>{stop();forget();status.textContent='';};
   cancel.onclick=()=>stop(tr('Анализът е прекъснат.','Analysis cancelled.'));
   park.onchange=()=>{if(!park.value)return;const entry=catalog.find(p=>p.id===park.value),preset=entry?.kind==='project'?C.PROJECT_MODEL:entry?.referenceModel;selection.set(park.value,{id:park.value,hh:preset?String(preset.hub):'',rd:preset?String(preset.rotor):'',override:false});forget();renderCatalog();updatePark();status.textContent='';};
@@ -177,7 +179,7 @@ function init(){
       else if(d.type==='result'){
         stop();result={...d,metadata};
         try{
-          mode.value='turbines';applyResultMode();zoomResult();
+          mode.value='turbines';applyResultMode();zoomResult();window.dispatchEvent(new Event('ve-viewshed-result'));
           status.textContent=d.failed||d.chm?.failed||d.chm?.missing?tr(`Завършен с липсващи данни: DEM ${d.failed}, CHM ${d.chm?.failed||0} плочки; несигурните клетки са отделно оцветени.`,`Completed with missing data: DEM ${d.failed}, CHM ${d.chm?.failed||0} tiles; uncertain cells are shown separately.`):tr('Анализът е готов.','Analysis complete.');
         }catch(e){forget();status.textContent=tr('Резултатът не може да се визуализира: ','Could not display result: ')+e.message;}
       }
@@ -236,6 +238,8 @@ function init(){
     }
     const url=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));const a=element('a',{href:url,download:`Via-Eolica-visibility-${s.target}-${s.radius}km${s.includeCanopy?'-chm':''}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   };
+  // Read-only snapshot for the zonal engine. Result is kept until the user's next calculation.
+  window.veViewshedZonalResult=()=>result;
   // Expose actual calculation cells for zonal/cross-layer statistics, not the display PNG.
   window.veViewshedStatsSource=()=>{
     if(!result)return null;

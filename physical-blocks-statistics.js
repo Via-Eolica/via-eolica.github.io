@@ -62,10 +62,10 @@ window.vePhysicalStatsSourceState=()=>({
 });
 manifest().catch(()=>{});
 
-async function fetchFeatures(file){
+async function fetchFeatures(file,signal){
  if(typeof DecompressionStream!=="function")
    throw Error("Този браузър не поддържа gzip декомпресия. Използвай актуален браузър.");
- const response=await fetch(file.url,{cache:"force-cache"});
+ const response=await fetch(file.url,{cache:"force-cache",signal});
  if(!response.ok)throw Error("Не може да се зареди територията "+file.name+": HTTP "+response.status);
  const compressed=await response.arrayBuffer();
  if(compressed.byteLength!==file.bytes)
@@ -82,6 +82,33 @@ async function fetchFeatures(file){
     " ("+lines.length+" вместо "+file.count+" обекта).");
  return lines;
 }
+// Zonal visibility reads each original shard once, independently of map filters.
+window.vePhysicalZonalSource=async()=>{
+ const {data,registry}=await window.vePhysicalScopeData(),index=await manifest();
+ const lands=Object.entries(data.lands).map(([code,record])=>{
+   const l=registry.lands[code],m=registry.municipalities[l?.municipality],p=registry.provinces[l?.province];
+   if(!l||!m||!p)throw Error("Неустановена административна принадлежност: "+code);
+   return {code,land:l.name,landEn:l.en,municipality:m.name,municipalityEn:m.en,province:p.name,provinceEn:p.en,municipalityKey:l.municipality,provinceKey:l.province,n:record.n,a:record.a};
+ });
+ return {id:"physical",basis:"geometry",revision:data.source_commit,lands,code:f=>String(f.properties?.PHBIDENT||"").trim().match(/^(\d{5})-\d+$/)?.[1],
+   category:p=>({label:String(p.USAGEBUL??"Неуточнено"),color:window.vePhysicalLegendColor?.(p)||null}),
+   async scan({bbox,t,signal,progress,consume}){
+     const shards=index.files.filter(f=>boxesOverlap(bbox,f.bbox));
+     for(let j=0;j<shards.length;j++){
+       if(signal?.aborted)throw new DOMException("Aborted","AbortError");
+       const shard=shards[j];progress?.({phase:"loading",done:j,total:shards.length});
+       const lines=await fetchFeatures(shard,signal);
+       for(let i=0;i<lines.length;i++){
+         if(i%300===0){await new Promise(r=>setTimeout(r,0));if(signal?.aborted)throw new DOMException("Aborted","AbortError");}
+         const f=JSON.parse(lines[i]);
+         if(!f.geometry||!["Polygon","MultiPolygon"].includes(f.geometry.type))throw Error("Невалидна геометрия на физически блок: "+shard.name);
+         const b=t.bbox(f);if(boxesOverlap(b,bbox))await consume(f,b);
+       }
+       progress?.({phase:"loading",done:j+1,total:shards.length});
+     }
+   }
+ };
+};
 window.vePhysicalStatsSource=function({includeHidden=false,allClasses=false}={}){
  const enabled=document.getElementById("vePhysicalEnabled");
  if(!enabled?.checked&&!includeHidden)return null;
