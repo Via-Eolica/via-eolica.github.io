@@ -4,19 +4,19 @@
 (function(){
 "use strict";
 function init(){
- const measureWrap=document.getElementById("veAreaWrap"),ruler=window.wxRulerGet;
- if(!measureWrap||typeof ruler!=="function"){setTimeout(init,350);return;}
+ const measureWrap=document.getElementById("veAreaWrap"),ruler=window.wxRulerGet,toolsMenu=document.getElementById("veToolsMenu");
+ if(!measureWrap||!toolsMenu||typeof ruler!=="function"){setTimeout(init,350);return;}
  if(document.getElementById("vePolygonStatsButton"))return;
   
  const stack=document.createElement("div");stack.id="veMeasureStatsStack";
  measureWrap.parentNode.insertBefore(stack,measureWrap);
  stack.append(measureWrap);
  const trigger=document.createElement("button");trigger.id="vePolygonStatsButton";
- trigger.type="button";trigger.className="pill";
+ trigger.type="button";trigger.className="pbtn";trigger.style.cssText="width:100%;text-align:left";
  trigger.textContent="▦ Статистика";
  trigger.title="Пресичания на слоеве, полигон или кадастрален обхват · CSV / Excel";
  trigger.setAttribute("aria-haspopup","dialog");
- stack.append(trigger);
+ (toolsMenu.querySelector(".psec")||toolsMenu).append(trigger);
  const overlay=document.createElement("div");overlay.id="veStatsOverlay";overlay.hidden=true;
  overlay.innerHTML='<section id="veStatsDialog" role="dialog" aria-modal="true" aria-labelledby="veStatsHeading">'+
   '<header><strong id="veStatsHeading">Статистика на пресичанията</strong><button id="veStatsClose" type="button" aria-label="Затвори">✕</button></header>'+
@@ -352,6 +352,7 @@ function init(){
  }
  trigger.addEventListener("click",e=>{
    e.stopPropagation();
+   toolsMenu.hidden=true;document.getElementById("veToolsButton")?.setAttribute("aria-expanded","false");
    const menu=document.getElementById("veMeasureMenu");
    if(menu)menu.hidden=true;
    const rulerButton=document.getElementById("rulerbtn");

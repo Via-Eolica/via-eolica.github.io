@@ -290,6 +290,7 @@ async function initialize(){
   function municipalityOpts(){const pool=scopeProvince.value?rows.filter(x=>x.province===scopeProvince.value):[];setOptions(scopeMunicipality,unique(pool.map(x=>x.municipality)).map(x=>[x,x]),"Всички общини");scopeMunicipality.disabled=!scopeProvince.value;landOpts();}
   function landOpts(){const pool=scopeProvince.value&&scopeMunicipality.value?rows.filter(x=>x.province===scopeProvince.value&&x.municipality===scopeMunicipality.value):[];setOptions(scopeLand,pool.slice().sort((a,b)=>collator.compare(a.land,b.land)).map(x=>[x.code,`${x.land} (${x.code})`]),"Всички землища");scopeLand.disabled=!scopeMunicipality.value;}
   municipalityOpts();
+  s.setScope=(p,c,l)=>{function assign(el,value){el.value=typeof value==="string"&&[...el.options].some(o=>o.value===value)?value:"";}assign(scopeProvince,p);municipalityOpts();assign(scopeMunicipality,c);landOpts();assign(scopeLand,l);};
   const fit=node("button","Приближи до избрания обхват");fit.type="button";fit.onclick=()=>{const items=selected(s);if(items.length){const a=extent(items);m.fitBounds([[a[0],a[1]],[a[2],a[3]]],{padding:40,maxZoom:16});}};t.append(fit);
   s.opacity.type="range";s.opacity.min="0";s.opacity.max="100";s.opacity.value=theme.outline?"90":"60";labelled(t,"Непрозрачност",s.opacity);
   if(theme.outline){
@@ -590,6 +591,14 @@ async function initialize(){
  m.on("style.load",()=>{try{ensure();refresh();}catch(e){status.textContent=e.message;}});
  m.on("idle",()=>{if(!m.getSource(SOURCE)){try{ensure();refresh();}catch(e){status.textContent=e.message;}}});
  m.on("click",e=>{if(!hit(e))closePopup();});
+ root.veShareCadastreGet=()=>({labels:labelToggle.checked,themes:states.map(s=>{
+   const included=[],excluded=[];for(const [code,cb] of s.classes)(cb.checked?included:excluded).push(String(code));
+   return {id:s.theme.id,on:s.enabled.checked,p:s.province.value,m:s.municipality.value,l:s.land.value,opacity:Number(s.opacity.value),...(included.length<=excluded.length?{included}:{excluded})};
+ })});
+ root.veShareCadastreSet=v=>{if(!v||!Array.isArray(v.themes))return;if(typeof v.labels==="boolean")labelToggle.checked=v.labels;
+   for(const s of states){const t=v.themes.find(q=>q?.id===s.theme.id);if(!t)continue;s.setScope(t.p,t.m,t.l);if(typeof t.on==="boolean")s.enabled.checked=t.on;if(Number.isFinite(t.opacity)&&t.opacity>=0&&t.opacity<=100)s.opacity.value=String(t.opacity);const pick=Array.isArray(t.included)?new Set(t.included.map(String)):null;const skip=Array.isArray(t.excluded)?new Set(t.excluded.map(String)):null;for(const [code,cb]of s.classes){if(pick)cb.checked=pick.has(String(code));else if(skip)cb.checked=!skip.has(String(code));}s.updateLegendCounts?.();}
+   apply();refresh();
+ };
  root.veResetRegionalCadastre=()=>{for(const s of states)s.enabled.checked=false;apply();refresh();};
  try{ensure();status.textContent="";}catch(e){status.textContent="Зареждане на картата…";}
  loadPMTiles().then(()=>{overviewReady=true;try{ensure();refresh();}catch(e){overviewError=e;progress?.fail(e.message,()=>{progress?.cancel();refresh()});console.error(e);}}).catch(e=>{overviewError=e;if(m.getZoom()<DETAIL_ZOOM&&enabledStates().length){status.textContent=e.message;progress?.fail(e.message,()=>{progress?.cancel();refresh()});}});

@@ -349,7 +349,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # but is cleared before any map/layer state is restored on a new load.
     store_anchor = "var Z = {type: 'FeatureCollection', features: []};"
     assert store_anchor in s, "Cannot find settings initialization boundary"
-    s = s.replace(store_anchor, "ST.clear();" + store_anchor, 1)
+    s = s.replace(store_anchor, "if (!ST.shared) ST.clear();" + store_anchor, 1)
     assert "ST.get('obs', true)" in s
     s = s.replace("ST.get('obs', true)", "ST.get('obs', false)", 1)
     # The Ministry of Environment priority layer was historically prechecked.
@@ -423,14 +423,14 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("window.wxWindCfg = {", "window.veWind120At = function(lon,lat){return window.wxWindSample(lon,lat,120);};\nwindow.wxWindCfg = {",1)
     subprocess.run(["node","tests/solar-scene.cjs"],check=True)
     shutil.copy2("solar-scene.js",dest/"solar-scene.js")
-    s=s.replace("</body>",'<script src="solar-scene.js?v=3" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="solar-scene.js?v=4" defer></script>\n</body>',1)
     # Authentic species-specific field recordings for the 3D solar scene.
     subprocess.run(["node","--check","scene-nature-audio.js"],check=True)
     subprocess.run(["node","tests/nature-audio-unit.cjs"],check=True)
     from scripts.stage_nature_audio import stage as stage_nature_audio
     stage_nature_audio(dest)
     shutil.copy2("scene-nature-audio.js",dest/"scene-nature-audio.js")
-    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=2" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=3" defer></script>\n</body>',1)
     subprocess.run(["node","tests/rotor-surface.cjs"],check=True)
     subprocess.run(["node","tests/wind-3d-scale.cjs"],check=True)
     subprocess.run(["node","--check","turbine-shadows.js"],check=True)
@@ -494,6 +494,14 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",'<script src="sky-3d.js?v=13" defer></script>\n</body>',1)
     shutil.copy2("ve-language.js",dest/"ve-language.js")
     s=s.replace("</body>",'<script src="ve-language.js?v=1" defer></script>\n</body>',1)
+    # The native share record remains backwards compatible, with an independent Via Eolica snapshot.
+    share_anchor = "    var c = map.getCenter();\n    return location.origin + location.pathname + '?v=' + b64u(JSON.stringify(o)) +"
+    assert s.count(share_anchor) == 1, "Native share-link function changed"
+    s = s.replace(share_anchor, "    if (window.veShareSnapshot) o.ve = window.veShareSnapshot();\n    o.st.mode = window.wxMode; o.st.pitch = map.getPitch(); o.st.bearing = map.getBearing();\n" + share_anchor, 1)
+    subprocess.run(["node","--check","shared-view.js"],check=True)
+    subprocess.run(["node","tests/shared-view.cjs"],check=True)
+    shutil.copy2("shared-view.js",dest/"shared-view.js")
+    s=s.replace("</body>",'<script src="shared-view.js?v=1" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os
@@ -507,6 +515,7 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["node","tests/canopy-streaming-webgl.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/language.cjs","."],env=test_env,check=True)
             subprocess.run(["node","tests/nature-audio.cjs"],env=test_env,check=True)
+            subprocess.run(["node","tests/shared-view-browser.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/viewshed-browser.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/turbine-shadows-webgl.cjs"],env=test_env,check=True)
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)

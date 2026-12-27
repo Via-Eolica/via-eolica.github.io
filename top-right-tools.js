@@ -14,7 +14,7 @@ function init(){
   
  const kml=section.querySelector('a[download],a[href$=".kml"]');
  if(kml)kml.remove();
- menu.append(section);wrap.append(btn,menu);lang.insertAdjacentElement("afterend",wrap);
+ menu.append(section);wrap.append(btn,menu);(lang.closest("#veTopActions")||lang).insertAdjacentElement("afterend",wrap);
   
   
  const reset=section.querySelector("#rst");

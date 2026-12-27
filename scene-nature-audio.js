@@ -16,8 +16,12 @@ function mount(){
  const wrap=document.createElement("div");wrap.id="veNatureAudio";
  wrap.style.cssText="display:flex;align-items:center;justify-content:flex-end;gap:4px;align-self:flex-end";
  const btn=document.createElement("button");btn.id="veNatureAudioButton";btn.type="button";btn.className="pill";
- const info=document.createElement("a");info.id="veNatureAudioCredits";info.className="pill";info.href="about.html#nature-audio";info.target="_blank";info.rel="noopener noreferrer";info.textContent="ⓘ";info.style.cssText="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-width:30px";
- wrap.append(btn,info);seg.after(wrap);
+ wrap.append(btn);
+ const lang=document.getElementById("langbtn"),right=document.getElementById("rightui");
+ if(lang&&right&&lang.parentNode===right){
+   const row=document.createElement("div");row.id="veTopActions";row.style.cssText="display:flex;align-items:center;justify-content:flex-end;gap:6px;max-width:100%";
+   right.insertBefore(row,lang);row.append(wrap,lang);
+ }else seg.after(wrap);
  const audio=document.createElement("audio");audio.id="veNatureAudioMedia";audio.preload="none";audio.loop=true;audio.volume=.55;audio.playsInline=true;audio.hidden=true;document.body.append(audio);
  let muted=false;try{muted=localStorage.getItem("veNatureAudioMuted")==="1";}catch(_){}
  let activated=false,selected=null,playing=false,attempt=0,trying=false,failed=false;
@@ -29,8 +33,7 @@ function mount(){
    const species=t?` · ${en?t.en:t.bg} (${t.latin})`:"";
    const error=failed?(en?" · Audio unavailable; tap to retry":" · Звукът не е достъпен; натисни за повторен опит"):"";
    btn.textContent=playing?"🔊":"🔇";btn.title=label+species+error;btn.setAttribute("aria-label",label+species+error);btn.setAttribute("aria-pressed",String(playing));
-   const credit=en?"Nature sound recordings — sources and licenses":"Природни звуци — източници и лицензи";
-   info.title=credit;info.setAttribute("aria-label",credit);
+   // License attribution stays in About → Nature audio.
  }
  function stop(){attempt++;trying=false;playing=false;audio.pause();}
  function select(mode){
@@ -61,7 +64,7 @@ function mount(){
  });
  audio.addEventListener("error",()=>{if(!trying&&!playing)return;stop();failed=true;activated=false;paint();});
  audio.addEventListener("pause",()=>{if(audio.paused&&!trying&&playing){playing=false;paint();}});
- window.addEventListener("veSceneModeChanged",()=>sync(true));
+ window.addEventListener("veSceneModeChanged",e=>sync(!e.detail?.shared));
  // The native controls update window.wxMode synchronously; preserve their own handlers.
  mode3d?.addEventListener("click",()=>sync(true));mode2d?.addEventListener("click",()=>sync());
  const sceneObserver=new MutationObserver(()=>sync());for(const b of [mode2d,mode3d])if(b)sceneObserver.observe(b,{attributes:true,attributeFilter:["class"]});

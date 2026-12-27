@@ -26,6 +26,14 @@ function shadowProjection(sun,gx=0,gy=0){
 let override="auto";
 try{override=localStorage.getItem("veSceneOverride")||"auto";}catch{}
 if(!["auto","day","night"].includes(override))override="auto";
+let paintMode=()=>{};
+function setMode(mode,persist=true){
+ if(!["auto","day","night"].includes(mode))return;
+ const changed=override!==mode;override=mode;
+ if(persist&&!root.ST?.shared)try{localStorage.setItem("veSceneOverride",override);}catch{}
+ paintMode();
+ if(changed){root.dispatchEvent(new CustomEvent("veSceneModeChanged",{detail:{shared:!persist}}));root.map?.triggerRepaint();}
+}
 function state(map,date=new Date(),mode=override){
  const c=map.getCenter();let sun=sunPosition(date,c.lng,c.lat),effective=date;
   
@@ -55,14 +63,11 @@ function mount(){
  anchor.after(seg);
  anchor.parentElement.style.setProperty("flex-direction","column","important");anchor.parentElement.style.alignItems="flex-end";
  function paint(){for(const b of seg.children){const on=b.dataset.scene===override;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on));b.title=on?"Повторно натискане връща реалния час":"Ръчен режим на 3D сцената, независимо от реалния час";}}
- for(const b of seg.children)b.addEventListener("click",()=>{
-   override=override===b.dataset.scene?"auto":b.dataset.scene;
-   try{localStorage.setItem("veSceneOverride",override);}catch{}
-   paint();root.dispatchEvent(new CustomEvent("veSceneModeChanged"));root.map?.triggerRepaint();
- });
+ paintMode=paint;
+ for(const b of seg.children)b.addEventListener("click",()=>setMode(override===b.dataset.scene?"auto":b.dataset.scene));
  paint();
 }
-const api={sunPosition,shadowProjection,state,correctSurfaceMaterial};
+const api={sunPosition,shadowProjection,state,correctSurfaceMaterial,getMode:()=>override,setMode};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;
 else{root.veSolarScene=api;if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount);else mount();}
 })(typeof window!=="undefined"?window:globalThis);

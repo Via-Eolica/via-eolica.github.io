@@ -60,7 +60,7 @@ function init(){
   zonalButton.onclick=()=>{if(window.veOpenViewshedStatistics?.())panel.hidden=true;else status.textContent=tr('Статистиката още не е заредена.','Statistics are not ready yet.');};
   const resultBox=element('div',{hidden:true},[modeField,stats,legend,opField,element('div',{className:'ve-vs-buttons'},[fit,download,zonalButton]),inspect]);resultBox.style.cssText='display:grid;gap:8px';
   panel.append(head,parkField,targetField,parkList,settings,canopyField,actions,progress,status,resultBox,note);document.body.append(panel);
-  let catalog=[],catalogLoading=false,catalogFailures=[],worker=null,result=null,display=null,revision=0;const selection=new Map();
+  let catalog=[],catalogLoading=false,catalogFailures=[],worker=null,result=null,display=null,revision=0;const selection=new Map();let sharedRestore=null;
   const fmt=(n,d=1)=>Number(n).toLocaleString(document.documentElement.lang||'bg',{maximumFractionDigits:d});
   const selected=()=>[...selection.values()].map(s=>({scenario:s,park:catalog.find(p=>p.id===s.id)})).filter(s=>s.park);
   const targetHeight=t=>target.value==='hub'?t.hub:t.height;
@@ -136,7 +136,7 @@ function init(){
   function open(){panel.hidden=false;menu.hidden=true;document.getElementById('veToolsButton')?.setAttribute('aria-expanded','false');loadCatalog();}
   button.onclick=e=>{e.stopPropagation();open();};
   close.onclick=()=>{panel.hidden=true;};
-  function stop(message){if(worker){worker.terminate();worker=null;}progress.hidden=cancel.hidden=true;for(const e of [park,radius,cell,eye,target,canopy])e.disabled=false;updatePark();if(message)status.textContent=message;}
+  function stop(message){if(message&&sharedRestore){sharedRestore=null;panel.hidden=false;}if(worker){worker.terminate();worker=null;}progress.hidden=cancel.hidden=true;for(const e of [park,radius,cell,eye,target,canopy])e.disabled=false;updatePark();if(message)status.textContent=message;}
   function removeLayer(){try{if(m.getLayer(LAYER))m.removeLayer(LAYER);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(e){console.warn('Visibility layer',e);}}
   function forget(){removeLayer();result=null;display=null;resultBox.hidden=true;inspect.textContent='';window.dispatchEvent(new Event('ve-viewshed-result'));}
   clear.onclick=()=>{stop();forget();status.textContent='';};
@@ -177,9 +177,9 @@ function init(){
         status.textContent=d.type==='dem'?tr(`DEM плочки: ${d.done}/${d.total} · грешки: ${d.failed}`,`DEM tiles: ${d.done}/${d.total} · failures: ${d.failed}`):d.type==='chm'?tr(`Растителност CHM: ${d.done}/${d.total} · грешки: ${d.failed}`,`Vegetation CHM: ${d.done}/${d.total} · failures: ${d.failed}`):tr(`Изчисляване на ВГ: ${d.done}/${d.total}`,`Calculating turbines: ${d.done}/${d.total}`);
       }else if(d.type==='error')stop(errors[d.message]?tr(...errors[d.message]):tr('Грешка при анализа: ','Analysis failed: ')+d.message);
       else if(d.type==='result'){
-        stop();result={...d,metadata};
+        const restored=sharedRestore;sharedRestore=null;stop();result={...d,metadata};
         try{
-          mode.value='turbines';applyResultMode();zoomResult();window.dispatchEvent(new Event('ve-viewshed-result'));
+          mode.value=restored?.mode==='parks'?'parks':'turbines';applyResultMode();if(!restored)zoomResult();else if(!restored.panelOpen)panel.hidden=true;window.dispatchEvent(new Event('ve-viewshed-result'));
           status.textContent=d.failed||d.chm?.failed||d.chm?.missing?tr(`Завършен с липсващи данни: DEM ${d.failed}, CHM ${d.chm?.failed||0} плочки; несигурните клетки са отделно оцветени.`,`Completed with missing data: DEM ${d.failed}, CHM ${d.chm?.failed||0} tiles; uncertain cells are shown separately.`):tr('Анализът е готов.','Analysis complete.');
         }catch(e){forget();status.textContent=tr('Резултатът не може да се визуализира: ','Could not display result: ')+e.message;}
       }
@@ -291,6 +291,18 @@ function init(){
     const url=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'}));const a=element('a',{href:url,download:`Via-Eolica-visibility-${s.target}-${s.radius}km${s.includeCanopy?'-chm':''}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   };
   // Read-only snapshot for the zonal engine. Result is kept until the user's next calculation.
+  window.veShareViewshedGet=()=>result?{selection:[...selection.values()].map(({id,hh,rd,override})=>({id,hh,rd,override})),radius:radius.value,cell:cell.value,eye:eye.value,target:target.value,canopy:canopy.checked,opacity:opacity.value,mode:mode.value,panelOpen:!panel.hidden}:null;
+  window.veShareViewshedSet=async v=>{
+    const fail=()=>{panel.hidden=false;status.textContent=tr('Споделеният анализ не може да се възстанови. Проверете входните данни.','The shared analysis could not be restored. Check the input data.');};
+    const valid=(el,s)=>[...el.options].some(o=>o.value===String(s));
+    if(!v||!Array.isArray(v.selection)||!v.selection.length||v.selection.length>100||!valid(radius,v.radius)||!valid(cell,v.cell)||!valid(target,v.target)||v.eye===''||!Number.isFinite(Number(v.eye))||Number(v.eye)<0||Number(v.eye)>20||!Number.isFinite(Number(v.opacity))||Number(v.opacity)<0||Number(v.opacity)>100){fail();return;}
+    await loadCatalog();
+    if(worker||v.selection.some(q=>!q||!catalog.some(p=>p.id===q.id)||typeof q.hh!=='string'||typeof q.rd!=='string'||q.hh.length>12||q.rd.length>12)){fail();return;}
+    selection.clear();for(const q of v.selection)selection.set(q.id,{id:q.id,hh:q.hh,rd:q.rd,override:q.override===true});
+    radius.value=String(v.radius);cell.value=String(v.cell);eye.value=String(v.eye);target.value=String(v.target);canopy.checked=v.canopy===true;opacity.value=String(v.opacity);
+    updateOpacityLabel();renderCatalog();updatePark();sharedRestore={mode:v.mode,panelOpen:!!v.panelOpen};panel.hidden=false;run.onclick();
+    if(!worker){sharedRestore=null;panel.hidden=false;}
+  };
   window.veViewshedZonalResult=()=>result;
   // Expose actual calculation cells for zonal/cross-layer statistics, not the display PNG.
   window.veViewshedStatsSource=()=>{

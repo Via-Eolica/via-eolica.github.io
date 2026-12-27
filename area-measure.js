@@ -151,6 +151,10 @@ function init(){
    if(!active){clearLabels();if(m.getSource(sid))m.getSource(sid).setData(empty);}
    close();sync();
  }
+ window.veShareAreaGet=()=>mode==="area"&&window.wxAreaMode?{points:window.wxRulerGet(),active:!!window.wxRulerOn}:null;
+ window.veShareAreaSet=v=>{if(!v||!Array.isArray(v.points)||v.points.length>500||!v.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=85))return;
+   mode="area";active=true;window.wxAreaMode=true;setRulerOn(Boolean(v.active));window.wxRulerSet(v.points);signature="";btn.classList.toggle("on",Boolean(window.wxRulerOn));distance.setAttribute("aria-checked","false");area.setAttribute("aria-checked","true");sync();
+ };
  btn.onclick=function(e){
    if(e&&e.stopPropagation)e.stopPropagation();
    menu.hidden=!menu.hidden;
