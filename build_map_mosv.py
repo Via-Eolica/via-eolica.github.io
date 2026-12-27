@@ -217,10 +217,6 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("window.wxApplyBasemap = function(id){", "window.wxApplyBasemap = function(id){\n  if(id==='google_satellite') id='sat';",1)
     # Restore a previously selected satellite/hybrid view as the new clean Esri imagery.
     s=s.replace("window.wxApplyBasemap(ST.get('basemap', 'osm'))", "window.wxApplyBasemap(ST.get('basemap', 'osm')==='google_hybrid'?'sat':ST.get('basemap', 'osm'))",1)
-    # Replace browser favicon with a three-bladed wind turbine.
-    (dest/"via-eolica.svg").write_text("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#eaf5f2"/><path d="M29 29L27 57H37L34 29" fill="#527b80"/><g fill="#167d78"><path id="blade" d="M32 27C26 19 29 6 33 3C37 10 36 20 34 27Z"/><use href="#blade" transform="rotate(120 32 28)"/><use href="#blade" transform="rotate(240 32 28)"/></g><circle cx="32" cy="28" r="4" fill="#164e63"/></svg>""",encoding="utf-8")
-    s = re.sub(r'<link\\b[^>]*\\brel=["\\\'][^"\\\']*\\bicon\\b[^"\\\']*["\\\'][^>]*>', '', s, flags=re.I)
-    s = s.replace("</head>", '<link rel="icon" type="image/svg+xml" href="via-eolica.svg?v=1"></head>', 1)
     # User-supplied unofficial XYZ endpoints; availability and usage rights unverified.
     anchor = "var wxBasemap = '';"
     google = """var GOOGLE_XYZ = {google_hybrid:'y'};
@@ -311,32 +307,10 @@ with tempfile.TemporaryDirectory() as tmp:
     anchor = 'href="https://github.com/MartinovEm/drone-zones-bg" target="_blank" rel="noopener" data-i18n="moreinfo"'
     assert anchor in s
     s=s.replace(anchor,'href="about.html" target="_blank" rel="noopener" data-i18n="moreinfo"',1)
-    # Rebrand installable web app and home-screen icons.
-    import json
-    from PIL import Image, ImageDraw
-    manifest=json.loads((dest/"manifest.webmanifest").read_text(encoding="utf-8"))
-    manifest.update(name=title,short_name="Via Eolica",description="Интерактивна GIS карта на възобновяемите енергийни ресурси и природозащитните ограничения в България.",theme_color="#eaf5f2",background_color="#eaf5f2")
-    manifest["icons"]=[]
-    for size in (192,512,180):
-        im=Image.new("RGB",(size,size),"#eaf5f2")
-        d=ImageDraw.Draw(im)
-        def poly(points,color):
-            d.polygon([(round(x*size/64),round(y*size/64)) for x,y in points],fill=color)
-        poly([(30,29),(27,54),(37,54),(34,29)],"#527b80")
-        import math
-        for angle in (0,120,240):
-            a=math.radians(angle)
-            pts=[(32+(x-32)*math.cos(a)-(y-28)*math.sin(a),28+(x-32)*math.sin(a)+(y-28)*math.cos(a)) for x,y in [(32,28),(28,19),(32,8),(36,17),(34,27)]]
-            poly(pts,"#167d78")
-        d.ellipse(tuple(round(v*size/64) for v in (28,24,36,32)),fill="#164e63")
-        name="icons/via-eolica-"+str(size)+".png"
-        im.save(dest/name)
-        if size!=180:
-            manifest["icons"].append(dict(src=name,sizes=f"{size}x{size}",type="image/png",purpose="any"))
-    (dest/"manifest.webmanifest").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
-    s=s.replace('href="manifest.webmanifest"','href="manifest.webmanifest?v=via-eolica-1"')
-    s=s.replace('href="icons/apple-touch-icon.png?v=2"','href="icons/via-eolica-180.png"')
-    s=s.replace('name="apple-mobile-web-app-title" content="Дрон зони"','name="apple-mobile-web-app-title" content="Via Eolica"')
+    # Apply the approved logo and all browser/PWA icon formats.
+    from brand_assets import install_branding
+    s=install_branding(dest,s)
+    subprocess.run(["python3","tests/test_brand_assets.py"],env=__import__("os").environ|{"PYTHONPATH":"."},check=True)
     # Keep the address bar clean; preserve incoming shared view until parsed.
     anchor = "history.replaceState(null, '', '#' + c.lat.toFixed(5) + '/' + c.lng.toFixed(5) + '/' + map.getZoom().toFixed(2));"
     assert anchor in s
