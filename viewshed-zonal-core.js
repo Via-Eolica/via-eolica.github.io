@@ -50,7 +50,7 @@ function raster(result,C,t){
   const inside=parts[1]+parts[2]+parts[3];
   if(inside<=areaFloor)return out;
   total??=t.area(f);
-  if(!positive(total)||inside>total+Math.max(.05,total*1e-6))throw Error("Intersection exceeds original polygon area");
+  if(!positive(total)||inside>total+Math.max(.05,total*1e-6))throw Error("Intersection exceeds original polygon area: "+JSON.stringify({id:f.properties?.PHBIDENT||f.properties?.cadnum,geometry:f.geometry?.type,inside,total,parts}));
   const scale=inside>total?total/inside:1;
   return {visible:parts[1]*scale,screened:parts[2]*scale,unknown:parts[3]*scale,total};
  }
