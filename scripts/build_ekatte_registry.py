@@ -16,7 +16,8 @@ def read_table(z,target):
         data=arrays[0]
     if not isinstance(data,list) or not data or not isinstance(data[0],dict):raise ValueError("Invalid table "+target)
     print(target,len(data),list(data[0]),flush=True)
-    return [obj_keys(r) for r in data if not ("дата и час на изготвяне на справката" in r and "данните са актуални към" in r)]
+    rows=[obj_keys(r) for r in data]
+    return [r for r in rows if not ("дата и час на изготвяне на справката" in r and "данните са актуални към" in r)]
 def get(r,*keys):
     for k in keys:
         if k in r and text(r[k]):return text(r[k])
