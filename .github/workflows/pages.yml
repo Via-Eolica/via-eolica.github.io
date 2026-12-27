@@ -372,6 +372,22 @@ jobs:
           s=p.read_text(encoding="utf-8").replace("regional-cadastre.js?v=ne20261226-5","regional-cadastre.js?v=ne20261227-6").replace("polygon-statistics.js?v=14","polygon-statistics.js?v=15").replace("statistics-charts.js?v=1","statistics-charts.js?v=2").replace("ve-language.js?v=3","ve-language.js?v=4")
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Integrate verified physical block administrative reports
+        run: |
+          set -euo pipefail
+          node --check physical-scope-statistics.js
+          node tests/physical-scope-statistics.cjs
+          cp physical-scope-statistics.js _site/
+          install -D -m 0644 data/physical-scope-statistics.json _site/data/physical-scope-statistics.json
+          install -D -m 0644 data/ekatte-2025.json _site/data/ekatte-2025.json
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=5")
+          assert "</head>" in s
+          s=s.replace("</head>",'<script src="physical-scope-statistics.js?v=1" defer></script>\n</head>',1)
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py

@@ -74,12 +74,12 @@ function render(host,report){
  const groups=chartGroups(report);if(!groups.length)return;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
  const block=node("section",null,"ve-chart-section");block.append(node("h3","Диаграми по слоеве"));
- block.append(node("p",report.mode==="cadastre-scope"?"Дялове от сумата на записаните площи или от броя на имотите в избрания кадастрален обхват.":"Дялове от сумата на категориите в слоя, не от площта на полигона. При припокриване площите може да се сумират.","ve-chart-note"));
+ block.append(node("p",report.mode==="physical-scope"?"Дялове от сумата на площите или от броя на физическите блокове в избрания обхват.":report.mode==="cadastre-scope"?"Дялове от сумата на записаните площи или от броя на имотите в избрания кадастрален обхват.":"Дялове от сумата на категориите в слоя, не от площта на полигона. При припокриване площите може да се сумират.","ve-chart-note"));
  const format=n=>new Intl.NumberFormat(document.documentElement.lang.startsWith("en")?"en-GB":"bg-BG",{maximumFractionDigits:2}).format(n);
  for(const group of groups){
   const card=node("section",null,"ve-chart-card");
   card.append(node("h4",group.layer+(group.reference?" · "+group.reference:"")));
-  const metrics=metricDefinitions.filter(m=>group.rows.some(r=>Number(r[m.key])>0)).map(m=>report.mode==="cadastre-scope"&&m.key==="count"?{...m,label:"Брой имоти"}:m);
+  const metrics=metricDefinitions.filter(m=>group.rows.some(r=>Number(r[m.key])>0)).map(m=>m.key==="count"&&report.mode==="physical-scope"?{...m,label:"Брой физически блокове"}:report.mode==="cadastre-scope"&&m.key==="count"?{...m,label:"Брой имоти"}:m);
   if(!metrics.length){card.append(node("p","Няма положителни стойности за диаграма.","ve-chart-note"));block.append(card);continue;}
   const controls=node("div",null,"ve-chart-controls"),selector=node("select");selector.setAttribute("aria-label","Диаграма");
   for(const metric of metrics){const opt=node("option",metric.label);opt.value=metric.key;selector.append(opt);}

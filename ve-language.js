@@ -942,6 +942,38 @@ Object.assign(dictionary,{
  "Ревизия на кадастралните данни": "Cadastral dataset revision",
  "Дялове от сумата на записаните площи или от броя на имотите в избрания кадастрален обхват.": "Shares of recorded areas or parcel counts within the selected cadastral scope."
 });
+Object.assign(dictionary,{
+ "Физически блокове · България": "Physical blocks · Bulgaria",
+ "Физически блокове · област": "Physical blocks · province",
+ "Физически блокове · община": "Physical blocks · municipality",
+ "Физически блокове · землище": "Physical blocks · cadastral area",
+ "Статистика на физическите блокове": "Physical block statistics",
+ "Справката включва целите физически блокове по ЕКАТТЕ от PHBIDENT, независимо от видимите класове и мащаба на картата.": "The report includes whole physical blocks by EKATTE from PHBIDENT, regardless of visible classes or map scale.",
+ "Готово за справка за физическите блокове.": "Ready to generate the physical block report.",
+ "Избери административния обхват на физическите блокове.": "Select the administrative scope for physical blocks.",
+ "Зареждане на проверените обобщения на физическите блокове…": "Loading verified physical block summaries…",
+ "Обобщенията на физическите блокове не се заредиха:": "Could not load physical block summaries:",
+ "Обобщенията на физическите блокове не са достъпни.": "Physical block summaries are unavailable.",
+ "Непълни или несъвместими обобщения на физическите блокове.": "Incomplete or incompatible physical block summaries.",
+ "Няма физически блокове в избрания обхват.": "No physical blocks in the selected scope.",
+ "физически блока в избрания обхват.": "physical blocks in the selected scope.",
+ "физически блока": "physical blocks",
+ "Брой физически блокове": "Number of physical blocks",
+ "Начин на ползване": "Land use",
+ "Държава": "Country",
+ "Площите са сферични площи на целите оригинални блокове, отнесени към землището по първите пет цифри на PHBIDENT. Блоковете не се изрязват по административните граници. Това не е геометрична площ на административната територия.": "Areas are spherical areas of whole original blocks assigned to cadastral areas using the first five digits of PHBIDENT. Blocks are not clipped to administrative boundaries. This is not the geometric area of the administrative territory.",
+ "Източници:": "Sources:",
+ "МЗХ · физически блокове 2025": "MAF · physical blocks 2025",
+ "НСИ · ЕКАТТЕ 2025": "NSI · EKATTE 2025",
+ "Наредба № 105": "Ordinance No. 105",
+ "В оригиналния национален DBF полето EKATTE е некоректно; използва се префиксът на PHBIDENT.": "The EKATTE field in the original national DBF is incorrect; the PHBIDENT prefix is used instead.",
+ "Дялове от сумата на площите или от броя на физическите блокове в избрания обхват.": "Shares of total block area or block count in the selected scope.",
+ "Оригинални геометрии · сферична площ · ЕКАТТЕ от PHBIDENT": "Original geometries · spherical area · EKATTE from PHBIDENT",
+ "Ревизия на данните": "Data revision",
+ "Неустановена принадлежност": "Unassigned administrative scope",
+ "Невалиден идентификатор": "Invalid identifier",
+ "Физически блокове (2025)": "Physical blocks (2025)"
+});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");
@@ -977,7 +1009,8 @@ function localizeText(node){
  const value=node.data,old=originals.get(node);
  const source=old&&value===old.rendered?old.source:value;
  if(!cyr.test(source)){originals.delete(node);return;}
- const rendered=isEnglish()&&p.closest("[data-ve-place]")?placeEnglish(source):translate(source);
+ const place=p.closest("[data-ve-place]");
+ const rendered=isEnglish()&&place?(place.dataset.vePlaceEn||placeEnglish(source)):translate(source);
  originals.set(node,{source,rendered});
  if(value!==rendered){
    if(p.tagName==="OPTION"&&!p.hasAttribute("value"))p.value=p.value;
