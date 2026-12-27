@@ -9,6 +9,15 @@ function modeOf(root){
  if(root.wxMode!=="3d"||!root.map||!root.veSolarScene)return null;
  try{return root.veSolarScene.state(root.map).night?"night":"day";}catch(_){return null;}
 }
+// The same round distance shown by the map's own scale bar.
+function scaleMeters(){
+ const scale=document.getElementById("wxscale"),raw=scale?.dataset.meters;
+ if(raw&&Number.isFinite(Number(raw)))return Number(raw);
+ const label=scale?.querySelector(".lbl")?.textContent?.trim()||"";
+ const match=label.match(/^([\d.,]+)\s*(km|км|m|м)$/iu);
+ return match?Number(match[1].replace(",","."))*(/^(km|км)$/i.test(match[2])?1000:1):Infinity;
+}
+const closeScale=()=>scaleMeters()<1000;
 function mount(){
  const seg=document.getElementById("veSceneOverride"),mode2d=document.getElementById("to2d"),mode3d=document.getElementById("to3d");
  if(!seg){setTimeout(mount,250);return;}
@@ -24,15 +33,16 @@ function mount(){
  }else seg.after(wrap);
  const audio=document.createElement("audio");audio.id="veNatureAudioMedia";audio.preload="none";audio.loop=true;audio.volume=.55;audio.playsInline=true;audio.hidden=true;document.body.append(audio);
  let muted=false;try{muted=localStorage.getItem("veNatureAudioMuted")==="1";}catch(_){}
- let activated=false,selected=null,playing=false,attempt=0,trying=false,failed=false;
+ let activated=false,selected=null,playing=false,attempt=0,trying=false,failed=false,lastClose=closeScale();
  function paint(){
    const mode=modeOf(window),en=(document.documentElement.lang||"").toLowerCase().startsWith("en"),t=tracks[mode];
    wrap.hidden=!mode;wrap.style.display=mode?"flex":"none";
    wrap.dataset.mode=mode||"off";wrap.dataset.playing=String(playing);
-   const label=playing?(en?"Mute nature sounds":"Изключи природните звуци"):(en?"Enable nature sounds":"Включи природните звуци");
+   const label=(activated&&!muted&&!failed)?(en?"Mute nature sounds":"Изключи природните звуци"):(en?"Enable nature sounds":"Включи природните звуци");
    const species=t?` · ${en?t.en:t.bg} (${t.latin})`:"";
+   const scaleNote=closeScale()?"":(en?" · Available only below a 1 km map scale":" · Звук само при мащаб под 1 км");
    const error=failed?(en?" · Audio unavailable; tap to retry":" · Звукът не е достъпен; натисни за повторен опит"):"";
-   btn.textContent=playing?"🔊":"🔇";btn.title=label+species+error;btn.setAttribute("aria-label",label+species+error);btn.setAttribute("aria-pressed",String(playing));
+   btn.textContent=playing?"🔊":"🔇";btn.title=label+species+scaleNote+error;btn.setAttribute("aria-label",label+species+scaleNote+error);btn.setAttribute("aria-pressed",String(playing));
    // License attribution stays in About → Nature audio.
  }
  function stop(){attempt++;trying=false;playing=false;audio.pause();}
@@ -46,7 +56,7 @@ function mount(){
  function sync(gesture=false){
    const mode=modeOf(window);
    if(gesture&&!muted){activated=true;if(failed)selected=null;failed=false;}
-   if(!mode||muted||!activated||document.hidden){if(playing||trying)stop();paint();return;}
+   if(!mode||!closeScale()||muted||!activated||document.hidden){if(playing||trying)stop();paint();return;}
    if(selected!==mode||failed)select(mode);
    if(trying||playing){paint();return;}
    const current=++attempt;trying=true;
@@ -57,7 +67,7 @@ function mount(){
    paint();
  }
  btn.addEventListener("click",()=>{
-   if(playing||trying){muted=true;activated=false;stop();}
+   if((activated&&!muted&&!failed)||playing||trying){muted=true;activated=false;stop();}
    else{muted=false;activated=true;if(failed)selected=null;failed=false;}
    try{localStorage.setItem("veNatureAudioMuted",muted?"1":"0");}catch(_){}
    sync(true);
@@ -72,7 +82,8 @@ function mount(){
  document.addEventListener("visibilitychange",()=>sync());
  window.addEventListener("pagehide",stop);
  window.addEventListener("pageshow",()=>sync());
- window.map?.on?.("moveend",()=>sync());
+ window.map?.on?.("move",()=>{const near=closeScale();if(near!==lastClose){lastClose=near;sync();}});
+ window.map?.on?.("moveend",()=>{lastClose=closeScale();sync();});
  window.map?.on?.("load",()=>sync());
  const timer=setInterval(()=>sync(),30000);
  window.map?.once?.("remove",()=>{clearInterval(timer);sceneObserver.disconnect();languageObserver.disconnect();stop();});

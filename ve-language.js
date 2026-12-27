@@ -1,6 +1,11 @@
 (function(){
 "use strict";
 const dictionary = {
+ "Визуализация": "Display mode",
+ "Легенда": "Legend",
+ "Физически блокове": "Physical blocks",
+ "Височина на растителността": "Vegetation height",
+ "Видимост": "Visibility",
  "Тематични слоеве": "Thematic layers",
  "Растителност": "Vegetation",
  "3D растителност": "3D vegetation",

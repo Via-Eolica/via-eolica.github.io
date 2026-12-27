@@ -18,6 +18,9 @@ with tempfile.TemporaryDirectory() as tmp:
     p=dest/"index.html"
     import re
     s=remove_inherited_services(p.read_text(encoding="utf-8"))
+    scale_anchor = "lbl.textContent = fmt(d); place();"
+    assert s.count(scale_anchor)==1
+    s=s.replace(scale_anchor,"el.dataset.meters=String(d); "+scale_anchor,1)
     terrain_mode = "map.setTerrain(d2 ? null : {source: 'dem', exaggeration: 1.15});"
     assert s.count(terrain_mode)==1
     s=s.replace(terrain_mode, terrain_mode.replace("1.15", "1.0"),1)
@@ -433,7 +436,7 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_nature_audio import stage as stage_nature_audio
     stage_nature_audio(dest)
     shutil.copy2("scene-nature-audio.js",dest/"scene-nature-audio.js")
-    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=3" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=4" defer></script>\n</body>',1)
     subprocess.run(["node","tests/rotor-surface.cjs"],check=True)
     subprocess.run(["node","tests/wind-3d-scale.cjs"],check=True)
     subprocess.run(["node","--check","turbine-shadows.js"],check=True)

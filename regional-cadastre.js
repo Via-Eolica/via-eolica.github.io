@@ -279,23 +279,40 @@ async function initialize(){
  const labelToggle=node("input");labelToggle.type="checkbox";labelToggle.checked=true;
  const labelControl=node("label");labelControl.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";labelControl.append(labelToggle,node("span","Идентификатори на имотите (според мащаба)"));details.insertBefore(labelControl,status);
  labelToggle.onchange=()=>apply();
- for(const theme of [...THEMES,{id:"outline",title:"Контури на имотите",outline:true}]){
-  const t=node("details");t.className="ve-ne-theme";t.dataset.cadastreTheme=theme.id;t.style.cssText="border-top:1px solid #8885;margin:6px 0;padding-top:5px";t.append(node("summary",theme.title));
-  const l=node("label"),enabled=node("input");enabled.type="checkbox";if(theme.outline)enabled.id="veCadastreOutlineToggle";l.append(enabled,node("span",theme.outline?"Покажи контурите":" Покажи "+theme.title.toLowerCase()));t.append(l);
-  const scopeProvince=node("select"),scopeMunicipality=node("select"),scopeLand=node("select");
-  for(const select of [scopeProvince,scopeMunicipality,scopeLand])select.style.cssText="width:100%;max-width:100%;";
-  setOptions(scopeProvince,unique(rows.map(x=>x.province)).map(p=>[p,p]),"Всички 4 области",false);
-  labelled(t,"Област",scopeProvince);labelled(t,"Община",scopeMunicipality);labelled(t,"Землище",scopeLand);
-  let s={theme,enabled,province:scopeProvince,municipality:scopeMunicipality,land:scopeLand,classes:new Map(),colors:theme.outline?[]:palette(theme,manifest.classification[theme.key]),opacity:node("input"),note:node("small")};states.push(s);
-  function municipalityOpts(){const pool=scopeProvince.value?rows.filter(x=>x.province===scopeProvince.value):[];setOptions(scopeMunicipality,unique(pool.map(x=>x.municipality)).map(x=>[x,x]),"Всички общини");scopeMunicipality.disabled=!scopeProvince.value;landOpts();}
-  function landOpts(){const pool=scopeProvince.value&&scopeMunicipality.value?rows.filter(x=>x.province===scopeProvince.value&&x.municipality===scopeMunicipality.value):[];setOptions(scopeLand,pool.slice().sort((a,b)=>collator.compare(a.land,b.land)).map(x=>[x.code,`${x.land} (${x.code})`]),"Всички землища");scopeLand.disabled=!scopeMunicipality.value;}
-  municipalityOpts();
-  s.setScope=(p,c,l)=>{function assign(el,value){el.value=typeof value==="string"&&[...el.options].some(o=>o.value===value)?value:"";}assign(scopeProvince,p);municipalityOpts();assign(scopeMunicipality,c);landOpts();assign(scopeLand,l);};
-  const fit=node("button","Приближи до избрания обхват");fit.type="button";fit.onclick=()=>{const items=selected(s);if(items.length){const a=extent(items);m.fitBounds([[a[0],a[1]],[a[2],a[3]]],{padding:40,maxZoom:16});}};t.append(fit);
+ const allThemes=[{id:"outline",title:"Контури на имотите",outline:true},...THEMES];
+ const master=node("input");master.type="checkbox";master.id="veCadastreToggle";
+ const masterLabel=node("label");masterLabel.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";masterLabel.append(master,node("span","Кадастър"));
+ details.insertBefore(masterLabel,labelControl);
+ const modeSelect=node("select");modeSelect.id="veCadastreDisplayMode";modeSelect.style.width="100%";
+ for(const theme of allThemes){const option=node("option",theme.title);option.value=theme.id;modeSelect.append(option);}
+ const scopeBlock=node("div");scopeBlock.id="veCadastreScope";
+ labelled(scopeBlock,"Визуализация",modeSelect);
+ const scopeProvince=node("select"),scopeMunicipality=node("select"),scopeLand=node("select");
+ scopeProvince.id="veCadastreProvince";scopeMunicipality.id="veCadastreMunicipality";scopeLand.id="veCadastreLand";
+ for(const select of [scopeProvince,scopeMunicipality,scopeLand])select.style.cssText="width:100%;max-width:100%;";
+ setOptions(scopeProvince,unique(rows.map(x=>x.province)).map(p=>[p,p]),"Всички 4 области",false);
+ labelled(scopeBlock,"Област",scopeProvince);labelled(scopeBlock,"Община",scopeMunicipality);labelled(scopeBlock,"Землище",scopeLand);
+ function municipalityOpts(){const pool=scopeProvince.value?rows.filter(x=>x.province===scopeProvince.value):[];setOptions(scopeMunicipality,unique(pool.map(x=>x.municipality)).map(x=>[x,x]),"Всички общини");scopeMunicipality.disabled=!scopeProvince.value;landOpts();}
+ function landOpts(){const pool=scopeProvince.value&&scopeMunicipality.value?rows.filter(x=>x.province===scopeProvince.value&&x.municipality===scopeMunicipality.value):[];setOptions(scopeLand,pool.slice().sort((a,b)=>collator.compare(a.land,b.land)).map(x=>[x.code,`${x.land} (${x.code})`]),"Всички землища");scopeLand.disabled=!scopeMunicipality.value;}
+ municipalityOpts();
+ function setScope(p,c,l){function assign(el,value){el.value=typeof value==="string"&&[...el.options].some(o=>o.value===value)?value:"";}assign(scopeProvince,p);municipalityOpts();assign(scopeMunicipality,c);landOpts();assign(scopeLand,l);}
+ const fit=node("button","Приближи до избрания обхват");fit.type="button";fit.onclick=()=>{const items=selection(rows,{province:scopeProvince.value,municipality:scopeMunicipality.value,land:scopeLand.value});if(items.length){const a=extent(items);m.fitBounds([[a[0],a[1]],[a[2],a[3]]],{padding:40,maxZoom:16});}};
+ scopeBlock.append(fit);details.insertBefore(scopeBlock,status);
+ const activeMode=()=>states.find(s=>s.theme.id===modeSelect.value);
+ function syncMode(){for(const s of states){s.enabled.checked=master.checked&&s.theme.id===modeSelect.value;s.panel.hidden=s.theme.id!==modeSelect.value;}}
+ function changeCadastre(){syncMode();apply();refresh();root.veRefreshMapLegend?.();}
+ master.onchange=changeCadastre;modeSelect.onchange=changeCadastre;
+ scopeProvince.onchange=()=>{municipalityOpts();changeCadastre();};
+ scopeMunicipality.onchange=()=>{landOpts();changeCadastre();};
+ scopeLand.onchange=changeCadastre;
+ for(const theme of allThemes){
+  const t=node("details");t.className="ve-ne-theme";t.dataset.cadastreTheme=theme.id;t.style.cssText="border-top:1px solid #8885;margin:6px 0;padding-top:5px";t.open=true;t.append(node("summary",theme.title));
+  const l=node("label"),enabled=node("input");enabled.type="checkbox";enabled.hidden=true;l.hidden=true;if(theme.outline)enabled.id="veCadastreOutlineToggle";l.append(enabled);t.append(l);
+  let s={theme,panel:t,enabled,province:scopeProvince,municipality:scopeMunicipality,land:scopeLand,classes:new Map(),colors:theme.outline?[]:palette(theme,manifest.classification[theme.key]),opacity:node("input"),note:node("small"),setScope};states.push(s);
   s.opacity.type="range";s.opacity.min="0";s.opacity.max="100";s.opacity.value=theme.outline?"90":"60";labelled(t,"Непрозрачност",s.opacity);
   if(theme.outline){
    t.append(node("small","Само линии на кадастралните имоти, без цветно запълване. Идентификаторите се управляват от общата отметка."),s.note);details.append(t);
-   enabled.onchange=()=>{apply();refresh();};scopeProvince.onchange=()=>{municipalityOpts();apply();refresh();};scopeMunicipality.onchange=()=>{landOpts();apply();refresh();};scopeLand.onchange=()=>{apply();refresh();};s.opacity.oninput=apply;s.opacity.onchange=refresh;continue;
+   enabled.onchange=()=>{master.checked=enabled.checked;modeSelect.value=theme.id;changeCadastre();};s.opacity.oninput=apply;s.opacity.onchange=changeCadastre;continue;
   }
   const legends=node("details");legends.append(node("summary","Легенда и филтри"));const desc=node("small",theme.description);desc.style.display="block";legends.append(desc);
   if(theme.id==="purpose"){
@@ -348,9 +365,15 @@ async function initialize(){
    if(!q)searchOpen=null;
   };
   legends.append(list);t.append(legends,s.note);details.append(t);
-  enabled.onchange=()=>{apply();refresh();}; scopeProvince.onchange=()=>{municipalityOpts();apply();refresh();};scopeMunicipality.onchange=()=>{landOpts();apply();refresh();};scopeLand.onchange=()=>{apply();refresh();};
-  s.opacity.oninput=apply;s.opacity.onchange=refresh;
+  enabled.onchange=()=>{master.checked=enabled.checked;modeSelect.value=theme.id;changeCadastre();};
+  s.opacity.oninput=apply;s.opacity.onchange=changeCadastre;
  }
+ syncMode();
+ root.veCadastreMapLegend=()=>{
+  const s=activeMode();if(!master.checked||!s||s.theme.outline||Number(s.opacity.value)<=0)return null;
+  const entries=s.colors.filter(x=>s.classes.get(x.code)?.checked).map(x=>({label:x.label+(x.code?" ("+x.code+")":""),background:x.color}));
+  return entries.length?{id:"cadastre",title:(root.veI18n?.english&&document.documentElement.lang?.startsWith("en")?"Cadastre · "+root.veI18n.english(s.theme.title):"Кадастър · "+s.theme.title),entries}:null;
+ };
  const sourceId=kind=>kind==="far"?FAR:kind==="overview"?OVERVIEW:SOURCE;
  const baseMode=()=>m.getZoom()<OVERVIEW_ZOOM?"far":"overview";
  const fillId=(s,kind="detail")=>sourceId(kind)+"-"+s.theme.id;
@@ -386,7 +409,7 @@ async function initialize(){
    for(const s of states){
     const id=fillId(s,kind),line=lineId(s,kind);
     if(!m.getLayer(id))m.addLayer({id,type:"fill",...opts,layout:{visibility:"none"},paint:{"fill-color":s.theme.outline?"#303230":themeColor(s.theme.field,s.colors),"fill-opacity":0}},anchor);
-    if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":s.theme.outline?"#303230":"#56483f","line-width":s.theme.outline?["interpolate",["linear"],["zoom"],0,0.03,5,0.15,9,0.3,12,0.55,17,0.9,21,1.15]:["interpolate",["linear"],["zoom"],0,0.01,5,0.04,9,0.10,12,0.2,17,0.7],"line-opacity":0.55}},anchor);
+    if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":"#303230","line-width":["interpolate",["linear"],["zoom"],0,0.03,5,0.15,9,0.3,12,0.55,17,0.9,21,1.15],"line-opacity":0.55}},anchor);
     if(!s.theme.outline&&kind==="far"&&!m.getLayer(pointId(s)))m.addLayer({id:pointId(s),type:"circle",...opts,"source-layer":"scope_points",layout:{visibility:"none"},paint:{"circle-color":themeColor(s.theme.field,s.colors),"circle-radius":["interpolate",["linear"],["zoom"],0,1.0,5,1.7,8,2.1],"circle-opacity":0,"circle-stroke-width":0.4,"circle-stroke-color":"#56483f"}},anchor);
    }
    if(kind!=="far"&&!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,7.5,12,8.5,16,10,19,11,22,12],"text-rotation-alignment":"map","text-pitch-alignment":"map","text-rotate":["to-number",["get","label_angle"],0],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":24,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#202020","text-halo-width":0}},anchor);
@@ -591,15 +614,20 @@ async function initialize(){
  m.on("style.load",()=>{try{ensure();refresh();}catch(e){status.textContent=e.message;}});
  m.on("idle",()=>{if(!m.getSource(SOURCE)){try{ensure();refresh();}catch(e){status.textContent=e.message;}}});
  m.on("click",e=>{if(!hit(e))closePopup();});
- root.veShareCadastreGet=()=>({labels:labelToggle.checked,themes:states.map(s=>{
+ root.veShareCadastreGet=()=>({labels:labelToggle.checked,mode:modeSelect.value,enabled:master.checked,themes:states.map(s=>{
    const included=[],excluded=[];for(const [code,cb] of s.classes)(cb.checked?included:excluded).push(String(code));
    return {id:s.theme.id,on:s.enabled.checked,p:s.province.value,m:s.municipality.value,l:s.land.value,opacity:Number(s.opacity.value),...(included.length<=excluded.length?{included}:{excluded})};
  })});
  root.veShareCadastreSet=v=>{if(!v||!Array.isArray(v.themes))return;if(typeof v.labels==="boolean")labelToggle.checked=v.labels;
-   for(const s of states){const t=v.themes.find(q=>q?.id===s.theme.id);if(!t)continue;s.setScope(t.p,t.m,t.l);if(typeof t.on==="boolean")s.enabled.checked=t.on;if(Number.isFinite(t.opacity)&&t.opacity>=0&&t.opacity<=100)s.opacity.value=String(t.opacity);const pick=Array.isArray(t.included)?new Set(t.included.map(String)):null;const skip=Array.isArray(t.excluded)?new Set(t.excluded.map(String)):null;for(const [code,cb]of s.classes){if(pick)cb.checked=pick.has(String(code));else if(skip)cb.checked=!skip.has(String(code));}s.updateLegendCounts?.();}
-   apply();refresh();
+   const oldActive=v.themes.find(t=>t?.on&&t.id!=="outline")||v.themes.find(t=>t?.on);
+   modeSelect.value=allThemes.some(t=>t.id===v.mode)?v.mode:(oldActive&&allThemes.some(t=>t.id===oldActive.id)?oldActive.id:"outline");
+   master.checked=typeof v.enabled==="boolean"?v.enabled:!!oldActive;
+   const scope=v.themes.find(t=>t?.id===modeSelect.value)||oldActive;
+   if(scope)setScope(scope.p,scope.m,scope.l);
+   for(const s of states){const t=v.themes.find(q=>q?.id===s.theme.id);if(!t)continue;if(Number.isFinite(t.opacity)&&t.opacity>=0&&t.opacity<=100)s.opacity.value=String(t.opacity);const pick=Array.isArray(t.included)?new Set(t.included.map(String)):null;const skip=Array.isArray(t.excluded)?new Set(t.excluded.map(String)):null;for(const [code,cb]of s.classes){if(pick)cb.checked=pick.has(String(code));else if(skip)cb.checked=!skip.has(String(code));}s.updateLegendCounts?.();}
+   changeCadastre();
  };
- root.veResetRegionalCadastre=()=>{for(const s of states)s.enabled.checked=false;apply();refresh();};
+ root.veResetRegionalCadastre=()=>{master.checked=false;modeSelect.value="outline";changeCadastre();};
  try{ensure();status.textContent="";}catch(e){status.textContent="Зареждане на картата…";}
  loadPMTiles().then(()=>{overviewReady=true;try{ensure();refresh();}catch(e){overviewError=e;progress?.fail(e.message,()=>{progress?.cancel();refresh()});console.error(e);}}).catch(e=>{overviewError=e;if(m.getZoom()<DETAIL_ZOOM&&enabledStates().length){status.textContent=e.message;progress?.fail(e.message,()=>{progress?.cancel();refresh()});}});
 }
