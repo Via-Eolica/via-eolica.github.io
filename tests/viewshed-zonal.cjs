@@ -13,6 +13,9 @@ eq(hit.unknown,t.area(rect(1,0,2,1))+t.area(rect(2,1,3,2)));
 eq(hit.screened,t.area(rect(2,0,3,1))+t.area(rect(0,2,2,3)));
 eq(hit.total,t.area(full));
 const cut=rect(.5,.2,1.5,.8),cr=r.measure(cut);eq(cr.visible,t.area(rect(.5,.2,1,.8)));eq(cr.unknown,t.area(rect(1,.2,1.5,.8)));eq(cr.screened,0);
+// Slanted edges are subdivided on the cell grid; spherical line integral is additive.
+const triangle=t.polygon([[C.unproject(minX+.1*pixel,minY+.1*pixel),C.unproject(minX+1.9*pixel,minY+.9*pixel),C.unproject(minX+.2*pixel,minY+1.9*pixel),C.unproject(minX+.1*pixel,minY+.1*pixel)]]);
+const triHit=r.measure(triangle);eq(triHit.visible+triHit.unknown+triHit.screened,Z.sphericalArea(triangle));
 // Hole must not contribute, touching a cell edge does not count, and outside raster is not classified.
 const hole=t.polygon([full.geometry.coordinates[0],rect(.1,.1,.4,.4).geometry.coordinates[0].slice().reverse()]);
 eq(r.measure(hole).visible,hit.visible-t.area(rect(.1,.1,.4,.4)));eq(r.measure(rect(4,0,5,1)).visible,0);

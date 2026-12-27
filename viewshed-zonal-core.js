@@ -5,6 +5,27 @@ const overlap=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
 const positive=x=>Number.isFinite(x)&&x>0;
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const areaFloor=1e-6;
+const R=6378137,RAD=Math.PI/180;
+// Exact line integral on the sphere for straight segments in lon/lat.
+// Turf's trapezoidal spherical ring area changes slightly when one long edge
+// is subdivided by cell boundaries. Integrating sin(latitude) along the edge
+// is additive under that subdivision and preserves the original surface.
+function sphericalArea(f){
+ const geometry=f?.geometry||f,polygons=geometry.type==="Polygon"?[geometry.coordinates]:geometry.type==="MultiPolygon"?geometry.coordinates:null;
+ if(!polygons)throw Error("Non-polygon geometry");
+ function ringArea(ring){
+  if(ring.length<4)throw Error("Invalid polygon ring");
+  const ref=Math.sin(ring[0][1]*RAD);let sum=0;
+  for(let i=1;i<ring.length;i++){
+   const a=ring[i-1],b=ring[i],lat0=a[1]*RAD,lat1=b[1]*RAD,half=(lat1-lat0)/2;
+   const sinc=Math.abs(half)<1e-7?1-half*half/6:Math.sin(half)/half;
+   sum+=(b[0]-a[0])*RAD*(Math.sin((lat0+lat1)/2)*sinc-ref);
+  }
+  return Math.abs(sum)*R*R;
+ }
+ return polygons.reduce((sum,rings)=>sum+ringArea(rings[0])-rings.slice(1).reduce((a,r)=>a+ringArea(r),0),0);
+}
+
 function raster(result,C,t){
  const g=result?.extent,w=g?.width,h=g?.height,p=g?.pixel;
  if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||!positive(p)||w*h>400000||![g.minX,g.minY,g.maxX,g.maxY].every(Number.isFinite)||![result.covered,result.visible,result.unknown].every(a=>a?.length===w*h))throw Error("Invalid viewshed grid");
@@ -37,8 +58,8 @@ function raster(result,C,t){
    const state=v===n?1:s===n?2:u===n?3:0;
    if(state){
     let area;
-    if(q[0]<=bb[0]&&q[1]<=bb[1]&&q[2]>=bb[2]&&q[3]>=bb[3])area=total??=t.area(f);
-    else{const clipped=t.intersect(f,t.bboxPolygon(q));area=clipped?t.area(clipped):0;}
+    if(q[0]<=bb[0]&&q[1]<=bb[1]&&q[2]>=bb[2]&&q[3]>=bb[3])area=total??=sphericalArea(f);
+    else{const clipped=t.intersect(f,t.bboxPolygon(q));area=clipped?sphericalArea(clipped):0;}
     if(!Number.isFinite(area)||area<0)throw Error("Invalid intersection area");
     parts[state]+=area;return;
    }
@@ -49,7 +70,7 @@ function raster(result,C,t){
   cut(x0,y0,x1,y1);
   const inside=parts[1]+parts[2]+parts[3];
   if(inside<=areaFloor)return out;
-  total??=t.area(f);
+  total??=sphericalArea(f);
   if(!positive(total)||inside>total+Math.max(.05,total*1e-6))throw Error("Intersection exceeds original polygon area: "+JSON.stringify({id:f.properties?.PHBIDENT||f.properties?.cadnum,geometry:f.geometry?.type,inside,total,parts}));
   const scale=inside>total?total/inside:1;
   return {visible:parts[1]*scale,screened:parts[2]*scale,unknown:parts[3]*scale,total};
@@ -89,7 +110,7 @@ async function calculate({raster,source,level,progress,signal,t}){
   const code=source.code(f),land=lands.get(code);
   if(!land)throw Error("Invalid or unassigned administrative code: "+String(code));
   const row=groups.get(scopeKey(land,level));
-  const recorded=source.basis==="recorded"?Number(f.properties?.AREA):h.total;
+  const recorded=source.basis==="recorded"?Number(f.properties?.AREA):t.area(f);
   const ratio=positive(recorded)?recorded/h.total:0;
   row.in_radius_count++;intersected++;
   if(h.visible>areaFloor)row.visible_count++;
@@ -134,6 +155,6 @@ function regroup(landReport,source,level){
  }
  return {...landReport,rows:finalize(groups),classes:[...classes.values()]};
 }
-return {raster,calculate,regroup,totals,scopeKey};
+return {raster,calculate,regroup,totals,scopeKey,sphericalArea};
 
 });
