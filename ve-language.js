@@ -1,6 +1,10 @@
 (function(){
 "use strict";
 const dictionary = {
+ "Тематични слоеве": "Thematic layers",
+ "Растителност": "Vegetation",
+ "3D растителност": "3D vegetation",
+ "Грешка при зареждане на 3D растителността.": "Could not load 3D vegetation.",
  "Инструменти ▾": "Tools ▾",
  "Инструменти": "Tools",
  "Осветление на 3D сцената": "3D scene lighting",

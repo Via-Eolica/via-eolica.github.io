@@ -1,28 +1,23 @@
- 
-(function(){
+/* Shared Via Eolica loading cards for CHM raster and 3D worker tiles. */
+(function(root){
 "use strict";
-function init(){
- const panel=document.getElementById("panel");
- if(!panel){setTimeout(init,250);return;}
- const toast=document.createElement("div");
- toast.id="veChmLoadingNotice";toast.setAttribute("role","status");toast.setAttribute("aria-live","polite");
- toast.style.cssText="position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:9999;max-width:85vw;padding:9px 13px;border-radius:8px;background:#fff;color:#163d28;box-shadow:0 2px 12px #0004;font:13px system-ui;display:none;pointer-events:none";
- document.body.append(toast);
- function sync(){
-   const status=document.getElementById("veChmStatus")?.textContent||"";
-   const enabled=document.getElementById("veChmToggle")?.checked;
-   const loading=enabled&&/зареждане|loading/i.test(status);
-   toast.style.display=loading?"block":"none";
-   if(loading){
-     toast.textContent=/3D/.test(status)?"◌ Зареждане на 3D растителността…":"◌ Зареждане на растителността…";
-     const stack=document.getElementById("veGISLoadNotices");
-     if(stack&&toast.parentElement!==stack){stack.append(toast);Object.assign(toast.style,{position:"static",top:"auto",left:"auto",transform:"none",maxWidth:"100%",width:"100%",boxSizing:"border-box"});}
-     if(!stack)toast.style.top="76px";
-   }
- }
- new MutationObserver(sync).observe(panel,{childList:true,subtree:true,characterData:true});
- panel.addEventListener("change",sync);sync();
-}
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
-})();
-
+root.veCreateCanopyLoading=function(map,spec){
+ const api=root.veLayerLoading;if(!api)return null;
+ const raster=api.create({id:"vegetation-raster",map,active:spec.rasterActive,tileSource:()=>"ve-chm",labels:["Растителност","Vegetation"],retry:spec.retryRaster});
+ const volume=api.create({id:"vegetation-3d",map,active:spec.volumeActive,tileSource:()=>null,labels:["3D растителност","3D vegetation"],retry:spec.retryVolume});
+ let wasRaster=false,wasVolume=false;
+ return {
+  sync(){
+   const r=spec.rasterActive(),v=spec.volumeActive();
+   if(r&&!wasRaster)raster.beginTiles();else if(!r&&wasRaster)raster.cancel();
+   if(!v&&wasVolume)volume.cancel();
+   wasRaster=r;wasVolume=v;
+  },
+  status(s){volume.reportWork(s);},
+  retryRaster(){raster.beginTiles(true);},
+  failRaster(){raster.fail(["Грешка при зареждане на растителността.","Could not load vegetation."],spec.retryRaster);},
+  clearVolume(){volume.cancel();},
+  failVolume(){volume.fail(["Грешка при зареждане на 3D растителността.","Could not load 3D vegetation."],spec.retryVolume);}
+ };
+};
+})(window);

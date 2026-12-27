@@ -28,6 +28,7 @@ const server=http.createServer((req,res)=>{
  await page.goto("http://127.0.0.1:"+server.address().port);
  await page.waitForSelector("#veThemeAccordion-energy");
  const panel=page.locator("#panel");
+ const heading=panel.locator("#veThematicLayersHeading");assert.equal(await heading.innerText(),"Тематични слоеве");assert.equal(await heading.evaluate(h=>h.nextElementSibling.id),"veThemeAccordion-all");
  const tab=id=>panel.locator('#veThemeAccordion-'+id);
  assert.equal(await panel.locator('[data-ve-tab-group]:visible').count(),0,"start collapsed");
  assert.equal(await panel.locator('.ve-theme-toggle:visible').count(),8);
@@ -71,8 +72,8 @@ const server=http.createServer((req,res)=>{
  await tab("water").click();await page.reload();
  await page.waitForSelector("#veThemeAccordion-water");
  assert.equal(await tab("water").getAttribute("aria-expanded"),"true");
- await page.evaluate(()=>document.documentElement.lang="en");await page.waitForFunction(()=>document.querySelector('#veThemeAccordion-water span').textContent==="Water");
- await page.evaluate(()=>document.documentElement.lang="bg");await page.waitForFunction(()=>document.querySelector('#veThemeAccordion-water span').textContent==="Води");
+ await page.evaluate(()=>document.documentElement.lang="en");await page.waitForFunction(()=>document.querySelector('#veThemeAccordion-water span').textContent==="Water");assert.equal(await heading.innerText(),"Thematic layers");
+ await page.evaluate(()=>document.documentElement.lang="bg");await page.waitForFunction(()=>document.querySelector('#veThemeAccordion-water span').textContent==="Води");assert.equal(await heading.innerText(),"Тематични слоеве");
  await page.evaluate(()=>document.getElementById("panel").insertAdjacentHTML("beforeend",'<section id="future" class="psec">Бъдещ слой</section>'));
  await tab("other").waitFor();await tab("other").click();assert.equal(await panel.locator("#future").isVisible(),true);
  await tab("all").click();await tab("all").click();

@@ -23,26 +23,27 @@ function create(spec){
  bar.setAttribute("role","progressbar");bar.setAttribute("aria-valuemin","0");bar.setAttribute("aria-valuemax","100");bar.append(fill);body.append(line,note,bar);
  const retry=el("button","ve-gis-load-retry");retry.type="button";retry.hidden=true;row.append(rotor,body,retry);getHost().append(row);
  row.setAttribute("role","status");row.setAttribute("aria-live","polite");row.dataset.state="idle";
- let state="idle",source=null,tiles=new Map(),partsTotal=0,partsDone=0,partsToken=null,finishing=false,errorMessage="",retryAction=null,hideTimer=null,checkTimer=null,lastPercent=0,lastText="";
+ let state="idle",source=null,tiles=new Map(),partsTotal=0,partsDone=0,partsToken=null,finishing=false,errorMessage="",retryAction=null,hideTimer=null,checkTimer=null,lastPercent=0,lastText="",workDone=0,workTotal=0;
  const english=()=>document.documentElement.lang?.toLowerCase().startsWith("en");
  const tr=(bg,en)=>english()?en:bg;
  function stopTimers(){if(hideTimer!==null){clearTimeout(hideTimer);hideTimer=null;}if(checkTimer!==null){clearTimeout(checkTimer);checkTimer=null;}}
  function sourceLoaded(id){try{return !!id&&!!map.getSource(id)&&map.isSourceLoaded(id);}catch(_){return false;}}
  function counts(){let done=0;for(const value of tiles.values())if(value==="done")done++;return {done,total:tiles.size};}
  function render(){
-   const name=labels[english()?1:0],running=state==="tiles"||state==="parts",finished=state==="complete",isError=state==="error";
+   const name=labels[english()?1:0],running=state==="tiles"||state==="parts"||state==="work",finished=state==="complete",isError=state==="error";
    row.hidden=!(running||finished||isError);row.dataset.state=state;
    label.textContent=name;retry.textContent=tr("Опитай отново","Retry");retry.hidden=!isError||!retryAction;
-   if(isError){note.textContent=errorMessage||tr("Грешка при зареждане","Loading error");number.textContent="";bar.hidden=true;lastText=note.textContent;return;}
+   if(isError){note.textContent=(Array.isArray(errorMessage)?errorMessage[english()?1:0]:String(errorMessage||""))||tr("Грешка при зареждане","Loading error");number.textContent="";bar.hidden=true;lastText=note.textContent;return;}
    bar.hidden=false;
    let pct=0,subtitle="";
    if(finished){pct=100;subtitle=tr("Текущият изглед е зареден","Current view loaded");}
    else if(state==="parts"){pct=percent(partsDone,partsTotal);subtitle=finishing?tr("Обработка на геометрията…","Processing geometry…"):tr("Проверени кадастрални файлове","Verified cadastral files");}
+   else if(state==="work"){pct=percent(workDone,workTotal);subtitle=tr(workDone+" / "+workTotal+" 3D участъка",workDone+" / "+workTotal+" 3D tiles");}
    else if(state==="tiles"){const {done,total}=counts();pct=percent(done,total);subtitle=total?tr(done+" / "+total+" плочки",done+" / "+total+" tiles"):tr("Подготовка на плочките…","Preparing tiles…");}
    number.textContent=pct+"%";bar.setAttribute("aria-label",name);bar.setAttribute("aria-valuenow",String(pct));fill.style.width=pct+"%";note.textContent=subtitle;
    lastPercent=pct;lastText=tr("Зареждане на ","Loading ")+name+" · "+pct+"%";
  }
- function cancel(){stopTimers();state="idle";source=null;tiles.clear();partsTotal=partsDone=0;partsToken=null;finishing=false;errorMessage="";retryAction=null;render();}
+ function cancel(){stopTimers();state="idle";source=null;tiles.clear();partsTotal=partsDone=workDone=workTotal=0;partsToken=null;finishing=false;errorMessage="";retryAction=null;render();}
  function complete(){
    if(!active()||state==="error"||state==="idle"||state==="complete")return;
    stopTimers();state="complete";render();
@@ -81,7 +82,20 @@ function create(spec){
  }
  function fail(message,retryFn){
    if(!active()){cancel();return;}
-   stopTimers();state="error";errorMessage=String(message||"");retryAction=typeof retryFn==="function"?retryFn:null;render();
+   stopTimers();state="error";errorMessage=message||"";retryAction=typeof retryFn==="function"?retryFn:null;render();
+ }
+ // 3D workers report completed render-ready tiles directly; no timer estimates.
+ function reportWork({busy,total,completed,errors=0}){
+   if(!active()||!total){cancel();return;}
+   workTotal=Math.max(0,Number(total)||0);
+   workDone=Math.max(0,Math.min(workTotal,(Number(completed)||0)-(Number(errors)||0)));
+   if(busy){if(state!=="work"){stopTimers();state="work";errorMessage="";retryAction=null;}render();return;}
+   if(errors||workDone<workTotal){
+     fail(["Неуспешно заредени 3D участъци: "+Math.max(errors,workTotal-workDone)+".","3D tiles unavailable: "+Math.max(errors,workTotal-workDone)+"."],spec.retry);
+     return;
+   }
+   if(state!=="work"&&state!=="complete"){stopTimers();state="work";}
+   complete();
  }
  retry.addEventListener("click",()=>retryAction?.());
  map.on("sourcedataloading",e=>{
@@ -109,7 +123,7 @@ function create(spec){
  });
  new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
  render();
- return {beginTiles,beginParts,advanceParts,finishParts,fail,cancel,check:checkSoon,
+ return {beginTiles,beginParts,advanceParts,finishParts,reportWork,fail,cancel,check:checkSoon,
    snapshot:()=>({state,percent:lastPercent,text:lastText,tiles:counts()})};
 }
 root.veLayerLoading={create};

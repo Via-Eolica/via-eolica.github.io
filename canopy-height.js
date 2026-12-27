@@ -128,7 +128,7 @@ function init(){
  const m=getMap(),panel=document.getElementById("panel");
  if(!m||!panel){setTimeout(init,250);return;}
  if(mounted)return;mounted=true;
- let enabled=false,opacity=75,vegOpacity=100,detail=true,rasterIn3d=false,timer=null,volumeNote="",ui,models=null,terrainTimer=null;
+ let enabled=false,opacity=75,vegOpacity=100,detail=true,rasterIn3d=false,timer=null,volumeNote="",ui,models=null,terrainTimer=null,loading=null;
  function syncText(){
    if(!ui?.isConnected)return;
    ui.querySelector("#veChmStatus").textContent=!enabled?"Слоят е изключен.":(volumeNote||"CHM: "+(readCount?"растерни данни заредени.":"зареждане…"))+(failedCount?" Някои плочки не са достъпни ("+failedCount+").":"");
@@ -158,11 +158,15 @@ function init(){
  }
  function in3d(){return typeof window.wxMode==="string"?window.wxMode==="3d":!!m.getTerrain?.()||m.getPitch()>15;}
  function wants3d(){return enabled&&detail&&in3d()&&m.getZoom()>=13&&vegOpacity>0;}
+ function rasterActive(){return enabled&&(!wants3d()||rasterIn3d)&&opacity>0&&m.getZoom()>=6;}
+ function getLoading(){return loading||(loading=window.veCreateCanopyLoading?.(m,{rasterActive,volumeActive:wants3d,retryRaster,retryVolume:()=>updateVolume(true)}));}
+ function retryRaster(){try{getLoading()?.retryRaster();const source=m.getSource(ID);if(source?.setTiles)source.setTiles(["vechm://{z}/{x}/{y}"]);else{if(m.getLayer(FLAT))m.removeLayer(FLAT);if(source)m.removeSource(ID);install();paint();}}catch(e){getLoading()?.failRaster();volumeNote="CHM: "+e.message;syncText();}}
  function paint(){
    if(m.getLayer(FLAT)){
      m.setPaintProperty(FLAT,"raster-opacity",opacity/100);
      m.setLayoutProperty(FLAT,"visibility",enabled&&(!wants3d()||rasterIn3d)&&opacity>0?"visible":"none");
    }
+   if(enabled||loading)getLoading()?.sync();
  }
  function beforeLabels(){return m.getStyle()?.layers?.find(l=>l.type==="symbol")?.id;}
  function install(){
@@ -180,11 +184,12 @@ function init(){
  }
  function status(s){
    if(!wants3d())return;
+   getLoading()?.status(s);
    volumeNote=s.busy?"Зареждане на 3D растителност… "+s.completed+"/"+s.total:
      (s.positive?"3D CHM: "+s.positive.toLocaleString("bg-BG")+" проби · "+s.crowns.toLocaleString("bg-BG")+" модела на корони · детайл по разстояние"+(s.classified?" · DLT "+s.source:" · без потвърден тип листа"):"Няма заредени положителни CHM стойности в този изглед.")+(s.errors?" Недостъпни плочки: "+s.errors+".":"");
    syncText();
  }
- function updateVolume(){
+ function updateVolume(force=false){
    if(!wants3d()||m.isMoving())return;
    try{
      if(!models)models=window.veCreateCanopyLandscape(m,wants3d,status);
@@ -201,9 +206,9 @@ function init(){
      const focusPoints=[[w*.5,h*.94],[w*.25,h*.83],[w*.75,h*.83],[w*.5,h*.56]].map(p=>m.unproject(p)).filter(p=>Number.isFinite(p.lng)&&Number.isFinite(p.lat)).map(p=>[Math.min(bounds[2],Math.max(bounds[0],p.lng)),Math.min(bounds[3],Math.max(bounds[1],p.lat))]);
      const pose=models.cameraPose();
      const list=window.VECanopyCore.plan(bounds,z,[f.lng,f.lat],mobile?(pitch>55?38:32):48,mobile?185000:295000,focusPoints,pose);
-     if(!list.length){models.clear();volumeNote="Извън областта на CHM.";syncText();return;}
-     models.setPlan(list);
-   }catch(e){volumeNote="3D CHM: "+e.message;syncText();}
+     if(!list.length){models.clear();getLoading()?.clearVolume();volumeNote="Извън областта на CHM.";syncText();return;}
+     models.setPlan(list,force===true);
+   }catch(e){getLoading()?.failVolume();volumeNote="3D CHM: "+e.message;syncText();}
  }
  ensurePanel();
  const observer=new MutationObserver(ensurePanel);observer.observe(panel,{childList:true});
@@ -214,7 +219,7 @@ function init(){
    if(!enabled||!models||e.sourceId!==m.getTerrain?.()?.source)return;
    clearTimeout(terrainTimer);terrainTimer=setTimeout(()=>models?.invalidateTerrain(),1500);
  });
- m.on("style.load",()=>{if(enabled)apply();});
+ m.on("style.load",()=>{if(enabled){loading?.clearVolume();apply();}});
  m.on("load",()=>{if(enabled)apply();});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();

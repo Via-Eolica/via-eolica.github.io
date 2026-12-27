@@ -26,7 +26,7 @@ const KEY="ve.thematicMenuAccordion.v2";
 const sectionRank=new Map(Object.keys(SECTIONS).map((id,i)=>[id,i]));
 function groupFor(section){
  if(Object.prototype.hasOwnProperty.call(SECTIONS,section.id))return SECTIONS[section.id];
- if(section.matches(".phead,.pfoot,.ve-native-source,.ve-theme-toggle,#flsec,#veThemePanel,#veToolsMenu"))return null;
+ if(section.matches(".phead,.pfoot,.ve-native-source,.ve-theme-heading,.ve-theme-toggle,#flsec,#veThemePanel,#veToolsMenu"))return null;
  if(section.querySelector('[data-i18n="secZones"],[data-i18n="secObs"],[data-i18n="secAir"],[data-i18n="secNotam"],[data-i18n="secNat"],[data-i18n="secFL"],[data-i18n="secTheme"],[data-i18n="secTools"],[data-i18n="hint"]'))return null;
  return section.matches(".psec,section")?"other":null;
 }
@@ -38,6 +38,7 @@ function start(){
  // longer reorder the menu itself. Keep every layer control as a sibling.
  panel.dataset.veMenuAccordion="1";
  const buttons=new Map(),expanded=new Set();
+ const heading=document.createElement("h2");heading.id="veThematicLayersHeading";heading.className="ve-theme-heading";
  let currentGroups=[];
  try{const saved=JSON.parse(localStorage.getItem(KEY)||"[]");if(Array.isArray(saved))for(const id of saved)if(GROUPS.some(g=>g[0]===id))expanded.add(id);}catch(_){}
  const all=["all","Всички","All layers"];
@@ -57,6 +58,7 @@ function start(){
  }
  function localize(){
    const english=(document.documentElement.lang||"").toLowerCase().startsWith("en");
+   const title=english?"Thematic layers":"Тематични слоеве";if(heading.textContent!==title)heading.textContent=title;
    for(const [id,bg,en] of [all,...GROUPS]){
      const label=buttons.get(id).firstElementChild,caption=english?en:bg;
      if(label.textContent!==caption)label.textContent=caption;
@@ -87,7 +89,7 @@ function start(){
    updateButton(allButton,allOpen,currentGroups.flatMap(id=>groups.get(id).map(s=>s.id)));
    let cursor=head;
    function place(el){if(cursor.nextElementSibling!==el)panel.insertBefore(el,cursor.nextElementSibling);cursor=el;}
-   place(allButton);
+   place(heading);place(allButton);
    for(const [id] of GROUPS){
      const b=buttons.get(id),members=groups.get(id);
      if(id==="other"&&!members.length){if(b.parentNode===panel)b.remove();continue;}

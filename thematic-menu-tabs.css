@@ -23,3 +23,5 @@
 #panel#panel > [data-ve-tab-hidden="true"]{display:none!important}
 #panel > [data-ve-tab-group]:not([data-ve-tab-hidden]){box-sizing:border-box;max-width:100%}
 @media (max-width:480px){#panel > .ve-theme-toggle{min-height:42px;padding-block:10px}}
+
+#panel > .ve-theme-heading{box-sizing:border-box;margin:3px -12px 0;padding:9px 12px 8px;width:calc(100% + 24px);font:700 14px/1.35 system-ui,"Segoe UI",Roboto,sans-serif;color:var(--fg,#24313a);border-bottom:1px solid var(--border,#bbb);background:var(--glass-bg,#f5f6f7)}

@@ -282,8 +282,8 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8").replace("thematic-layer-order.js?v=10","thematic-layer-order.js?v=12")
-          css='<link rel="stylesheet" href="thematic-menu-tabs.css?v=2">'
-          js='<script src="thematic-menu-tabs.js?v=2" defer></script>'
+          css='<link rel="stylesheet" href="thematic-menu-tabs.css?v=3">'
+          js='<script src="thematic-menu-tabs.js?v=3" defer></script>'
           assert "</head>" in s and "</body>" in s
           if css not in s:s=s.replace("</head>",css+"\n</head>",1)
           if js not in s:s=s.replace("</body>",js+"\n</body>",1)
@@ -323,9 +323,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8").replace("regional-cadastre.js?v=ne20261226-3","regional-cadastre.js?v=ne20261226-4").replace("physical-blocks-overlay.js?v=cadastre-ne-3","physical-blocks-overlay.js?v=cadastre-ne-4").replace("canopy-loading.js?v=2","canopy-loading.js?v=3")
+          s=p.read_text(encoding="utf-8").replace("regional-cadastre.js?v=ne20261226-3","regional-cadastre.js?v=ne20261226-4").replace("physical-blocks-overlay.js?v=cadastre-ne-3","physical-blocks-overlay.js?v=cadastre-ne-4").replace("canopy-loading.js?v=2","canopy-loading.js?v=4").replace("canopy-height.js?v=21","canopy-height.js?v=22")
           css='<link rel="stylesheet" href="gis-layer-loading.css?v=1">'
-          js='<script src="gis-layer-loading.js?v=1" defer></script>'
+          js='<script src="gis-layer-loading.js?v=2" defer></script>'
           assert "</head>" in s
           if css not in s:s=s.replace("</head>",css+"\n</head>",1)
           if js not in s:s=s.replace("</head>",js+"\n</head>",1)
@@ -386,7 +386,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=8").replace("polygon-statistics.js?v=16","polygon-statistics.js?v=18").replace("regional-cadastre.js?v=ne20261227-6","regional-cadastre.js?v=ne20261227-8").replace("viewshed.js?v=8","viewshed.js?v=10")
+          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=9").replace("polygon-statistics.js?v=16","polygon-statistics.js?v=18").replace("regional-cadastre.js?v=ne20261227-6","regional-cadastre.js?v=ne20261227-8").replace("viewshed.js?v=8","viewshed.js?v=10")
           assert "</head>" in s
           s=s.replace("</head>",'<script src="physical-scope-statistics.js?v=1" defer></script>\n</head>',1)
           p.write_text(s,encoding="utf-8")
