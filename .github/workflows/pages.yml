@@ -392,7 +392,7 @@ jobs:
           s=s.replace("</head>",'<script src="physical-scope-statistics.js?v=1" defer></script>\n</head>',1)
           p.write_text(s,encoding="utf-8")
           PY
-      - name: Add temporary single-layer map legend
+      - name: Add manual single-layer map legend
         run: |
           set -euo pipefail
           node --check map-legend.js
@@ -401,8 +401,8 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          s=s.replace("</head>",'<link rel="stylesheet" href="map-legend.css?v=1">\n</head>',1)
-          s=s.replace("</body>",'<script src="map-legend.js?v=1" defer></script>\n</body>',1)
+          s=s.replace("</head>",'<link rel="stylesheet" href="map-legend.css?v=2">\n</head>',1)
+          s=s.replace("</body>",'<script src="map-legend.js?v=2" defer></script>\n</body>',1)
           p.write_text(s,encoding="utf-8")
           PY
       - name: Apply and verify crawler opt-out; guard private build inputs

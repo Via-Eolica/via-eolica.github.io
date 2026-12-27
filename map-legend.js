@@ -1,8 +1,7 @@
-/* Temporary map legend: only a single enabled legend-bearing logical layer.
+/* Manual map legend: only a single enabled legend-bearing logical layer.
  * Reuses the actual menu swatches/labels. No duplicate data sources or filters. */
 (function(root){
 "use strict";
-const HIDE_MS=4000;
 const byId=id=>document.getElementById(id);
 const $$=(parent,selector)=>parent?[...parent.querySelectorAll(selector)]:[];
 const checked=id=>!!byId(id)?.checked;
@@ -86,10 +85,18 @@ function init(){
  const m=(()=>{try{return typeof map!=="undefined"&&map?.on?map:root.map;}catch{return root.map;}})(),panel=byId("panel");
  if(!m||!panel){setTimeout(init,250);return;}
  if(byId("veMapLegend"))return;
- const box=document.createElement("aside");box.id="veMapLegend";box.hidden=true;box.setAttribute("aria-label","Легенда");
- const title=document.createElement("strong"),body=document.createElement("div");body.className="ve-map-legend-body";box.append(title,body);document.body.append(box);
- let timer=null,frame=null,signature="",moving=false,showRequested=false;
- function hide(){clearTimeout(timer);timer=null;box.hidden=true;}
+ const box=document.createElement("aside");box.id="veMapLegend";box.hidden=true;box.tabIndex=0;box.setAttribute("aria-label","Легенда");
+ const title=document.createElement("strong"),body=document.createElement("div");body.className="ve-map-legend-body";box.append(title,body);
+ const button=document.createElement("button");button.id="veMapLegendButton";button.type="button";button.className="pill";button.hidden=true;
+ button.textContent=tr("Легенда");button.setAttribute("aria-controls",box.id);button.setAttribute("aria-expanded","false");
+ document.body.append(box,button);
+ let frame=null,signature="",opened=false;
+ function syncVisibility(available){
+   // The existing one-layer rule remains in effect; do not obstruct the drawer.
+   const showControl=available&&!byId("leftui")?.classList.contains("panelopen");
+   button.hidden=!showControl;box.hidden=!showControl||!opened;
+   button.setAttribute("aria-expanded",String(!box.hidden));
+ }
  function render(item){
    title.textContent=tr(item.title);body.replaceChildren();
    for(const e of item.entries){
@@ -101,35 +108,33 @@ function init(){
    }
    box.setAttribute("aria-label",tr("Легенда"));
  }
- function update(force=false){
+ function update(){
+   const label=tr("Легенда");if(button.textContent!==label)button.textContent=label;
    const items=collect(m),item=items.length===1?items[0]:null;
-   const next=JSON.stringify(item);
-   const changed=next!==signature;signature=next;
-   if(!item||!item.entries.length){hide();return;}
+   const next=JSON.stringify(item),changed=next!==signature;signature=next;
+   if(!item||!item.entries.length){syncVisibility(false);return;}
    if(changed)render(item);
-   if(!force&&!changed)return;
-   // Do not cover the open layer drawer, particularly on narrow screens.
-   if(byId("leftui")?.classList.contains("panelopen")){hide();return;}
-   box.hidden=false;clearTimeout(timer);if(!moving)timer=setTimeout(hide,HIDE_MS);
+   syncVisibility(true);
  }
- function schedule(force){
-   showRequested=showRequested||force;
+ function schedule(){
    if(frame!==null)return;
-   frame=setTimeout(()=>{frame=null;const show=showRequested;showRequested=false;update(show);},100);
+   frame=setTimeout(()=>{frame=null;update();},100);
  }
- root.veRefreshMapLegend=()=>schedule(true);
- m.on("movestart",()=>{moving=true;schedule(true);});
- m.on("moveend",()=>{moving=false;schedule(true);});
- m.on("style.load",()=>schedule(false));
- m.on("idle",()=>schedule(false));
- document.addEventListener("change",e=>{if(panel.contains(e.target)||e.target?.closest("#veViewshedPanel"))schedule(true);});
- document.addEventListener("input",e=>{if(panel.contains(e.target)||e.target?.closest("#veViewshedPanel"))schedule(false);});
- panel.addEventListener("click",()=>schedule(false));
- new MutationObserver(()=>schedule(false)).observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
- new MutationObserver(()=>{signature="";schedule(false);}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
- const left=byId("leftui");if(left)new MutationObserver(()=>{if(left.classList.contains("panelopen"))hide();else schedule(true);}).observe(left,{attributes:true,attributeFilter:["class"]});
- root.addEventListener("ve-viewshed-result",()=>schedule(true));
- schedule(true);
+ button.addEventListener("click",()=>{opened=!opened;update();});
+ button.addEventListener("keydown",event=>{if(event.key==="Escape"&&opened){opened=false;update();}});
+ box.addEventListener("keydown",event=>{if(event.key==="Escape"&&opened){opened=false;update();button.focus();}});
+ root.veRefreshMapLegend=schedule;
+ m.on("moveend",schedule);
+ m.on("style.load",schedule);
+ m.on("idle",schedule);
+ document.addEventListener("change",e=>{if(panel.contains(e.target)||e.target?.closest("#veViewshedPanel"))schedule();});
+ document.addEventListener("input",e=>{if(panel.contains(e.target)||e.target?.closest("#veViewshedPanel"))schedule();});
+ panel.addEventListener("click",schedule);
+ new MutationObserver(schedule).observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
+ new MutationObserver(()=>{signature="";schedule();}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+ const left=byId("leftui");if(left)new MutationObserver(schedule).observe(left,{attributes:true,attributeFilter:["class"]});
+ root.addEventListener("ve-viewshed-result",schedule);
+ schedule();
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
 })(window);

@@ -1,7 +1,7 @@
-name: Verify unified cadastral display, temporary legends and close-scale audio
+name: Verify unified cadastral display, manual legends and close-scale audio
 on:
   push:
-    branches: [feature/cadastre-legend-audio-20261227]
+    branches: [feature/cadastre-legend-audio-20261227, feature/manual-map-legend-20261227]
     paths: ['regional-cadastre.js','map-legend.js','map-legend.css','scene-nature-audio.js','ve-language.js','tests/cadastre-legend-audio.cjs','.github/workflows/verify-cadastre-legend-audio.yml']
   workflow_dispatch:
 permissions:
@@ -32,7 +32,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("/tmp/via-legend-index.html")
-          s=p.read_text(encoding="utf-8").replace("</head>",'<link rel="stylesheet" href="map-legend.css?v=test">\n</head>',1).replace("</body>",'<script src="map-legend.js?v=test" defer></script>\n</body>',1)
+          s=p.read_text(encoding="utf-8")
+          if 'href="map-legend.css?' not in s: s=s.replace("</head>",'<link rel="stylesheet" href="map-legend.css?v=test">\n</head>',1)
+          if 'src="map-legend.js?' not in s: s=s.replace("</body>",'<script src="map-legend.js?v=test" defer></script>\n</body>',1)
           p.write_text(s,encoding="utf-8")
           PY
           npm install --no-save --no-audit --no-fund playwright-core@1.58.2
