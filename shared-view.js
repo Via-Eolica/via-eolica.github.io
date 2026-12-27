@@ -78,9 +78,70 @@ function restore(record){
  else ready=true;
  const timer=setInterval(step,500);step();
 }
+// The copied link is visible and self-contained. Do not silently drop it on
+// clipboard denial or a cancelled system share.
+function showShareDialog(url,error){
+ document.getElementById('veShareDialog')?.remove();
+ const doc=document,tr=(bg,en)=>doc.documentElement.lang?.toLowerCase().startsWith('en')?en:bg;
+ const overlay=doc.createElement('div');overlay.id='veShareDialog';overlay.style.cssText='position:fixed;inset:0;z-index:2000;display:grid;place-items:center;background:#0006;padding:12px;box-sizing:border-box';
+ const box=doc.createElement('section');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-labelledby','veShareHeading');box.style.cssText='width:min(440px,100%);box-sizing:border-box;padding:16px;border:1px solid var(--border,#bbb);border-radius:16px;background:var(--glass-bg,#fff);color:var(--fg,#17252d);box-shadow:0 6px 26px #0004;display:grid;gap:12px';
+ const head=doc.createElement('strong');head.id='veShareHeading';head.textContent=tr('Споделяне на изгледа','Share this view');
+ const status=doc.createElement('div');status.id='veShareFeedback';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.style.cssText='font-size:13px;overflow-wrap:anywhere';
+ const buttons=doc.createElement('div');buttons.style.cssText='display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px';
+ const control=(name,id)=>{const a=doc.createElement('button');a.type='button';a.id=id;a.className='pbtn';a.textContent=name;return a;};
+ const close=control(tr('Затвори','Close'),'veShareClose');const previous=doc.activeElement;
+ function dismiss(){doc.removeEventListener('keydown',key);overlay.remove();previous?.focus?.();}
+ function key(e){if(e.key==='Escape'){e.preventDefault();dismiss();}}
+ close.onclick=dismiss;overlay.addEventListener('click',e=>{if(e.target===overlay)dismiss();});
+ doc.addEventListener('keydown',key);
+ box.append(head);
+ let copy;
+ if(url){
+   const text=doc.createElement('textarea');text.id='veShareUrl';text.readOnly=true;text.rows=3;text.value=url;text.setAttribute('aria-label',tr('Пълна връзка към изгледа','Full shared view link'));
+   text.style.cssText='box-sizing:border-box;width:100%;resize:none;padding:8px;font:12px system-ui;overflow-wrap:anywhere;border:1px solid var(--border,#aaa);border-radius:9px;color:inherit;background:var(--glass-bg,#fff)';
+   status.textContent=tr('Връзката съдържа активните слоеве и позицията на картата.','The link contains the active layers and map position.');
+   copy=control(tr('Копирай връзка','Copy link'),'veShareCopy');
+   async function copyLink(){
+     let ok=false;
+     try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(url);ok=true;}}catch(_){}
+     if(!ok){text.focus();text.select();text.setSelectionRange?.(0,text.value.length);try{ok=doc.execCommand('copy');}catch(_){}}
+     status.textContent=ok?tr('Връзката е копирана.','Link copied.'):tr('Маркирай и копирай пълната връзка от полето.','Select and copy the full link from the field.');
+     return ok;
+   }
+   copy.onclick=copyLink;
+   if(typeof navigator.share==='function'){
+     const share=control(tr('Сподели','Share'),'veShareNative');
+     share.onclick=async()=>{try{await navigator.share({url});status.textContent=tr('Споделянето приключи.','Share completed.');}catch(e){if(e.name!=='AbortError')await copyLink();}};
+     buttons.append(share);
+   }
+   buttons.append(copy);box.append(text);
+   // Desktop retains the previous one-click copy behavior. Touch devices
+   // get explicit Copy / Share buttons; cancelled native sharing is harmless.
+   overlay._copy=()=>{if(!root.matchMedia?.('(pointer: coarse)').matches)copyLink();};
+ }else status.textContent=error||tr('Изгледът не може да се сподели.','This view could not be shared.');
+ buttons.append(close);box.append(status,buttons);overlay.append(box);doc.body.append(overlay);
+ (copy||close).focus();overlay._copy?.();
+}
+function shareCurrent(){
+ const tr=(bg,en)=>document.documentElement.lang?.toLowerCase().startsWith('en')?en:bg;
+ if(!root.wxLoaded||!root.map||typeof root.wxShareLink!=='function'){showShareDialog(null,tr('Картата още се зарежда. Опитай отново след зареждането.','The map is still loading. Try again when it has loaded.'));return;}
+ try{
+   const url=root.wxShareLink();
+   // Only replace the address on explicit sharing. Its snapshot stays in
+   // the address bar even after map movement or reload.
+   try{root.history.replaceState(root.history.state,'',url);}catch(_){}
+   const menu=document.getElementById('veToolsMenu');if(menu)menu.hidden=true;document.getElementById('veToolsButton')?.setAttribute('aria-expanded','false');
+   showShareDialog(url);
+ }catch(e){console.warn('Share view',e);showShareDialog(null,tr('Неуспешно създаване на връзката. Опитай отново.','Could not create the link. Please try again.'));}
+}
+function invalidShareNotice(){
+ const tr=(bg,en)=>document.documentElement.lang?.toLowerCase().startsWith('en')?en:bg;
+ showShareDialog(null,tr('Връзката към изгледа е прекъсната или невалидна. Поискай изпращане на нова пълна връзка.','The shared view link is incomplete or invalid. Ask the sender for a new full link.'));
+}
 const api={controls,snapshotControls,restoreControl,captureCamera,validCamera};
 if(typeof module!=='undefined'&&module.exports){module.exports=api;return;}
 root.veShareSnapshot=snapshot;
-function init(){const record=root.ST?.shared?.ve;if(record)restore(record);}
+root.veShareCurrent=shareCurrent;
+function init(){if(root.veShareLinkError){invalidShareNotice();return;}const record=root.ST?.shared?.ve;if(record)restore(record);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(init,0),{once:true});else setTimeout(init,0);
 })(typeof window!=='undefined'?window:globalThis);

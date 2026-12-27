@@ -311,10 +311,10 @@ with tempfile.TemporaryDirectory() as tmp:
     from brand_assets import install_branding
     s=install_branding(dest,s)
     subprocess.run(["python3","tests/test_brand_assets.py"],env=__import__("os").environ|{"PYTHONPATH":"."},check=True)
-    # Keep the address bar clean; preserve incoming shared view until parsed.
+    # Do not destroy a portable shared-view URL during map moves or reloads.
     anchor = "history.replaceState(null, '', '#' + c.lat.toFixed(5) + '/' + c.lng.toFixed(5) + '/' + map.getZoom().toFixed(2));"
     assert anchor in s
-    s=s.replace(anchor,"history.replaceState(history.state, '', location.pathname);",1)
+    s=s.replace(anchor,"if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname);",1)
     s=s.replace("</head>","<script>(function(){var u=new URL(location.href);Array.from(u.searchParams.keys()).forEach(function(k){if(k.toLowerCase().indexOf('utm_')===0)u.searchParams.delete(k);});if(u.href!==location.href)history.replaceState(history.state,'',u.pathname+u.search+u.hash);})();</script></head>",1)
     s=s.replace("location.href = location.pathname + location.hash;","location.href = location.pathname + '#' + map.getCenter().lat.toFixed(5) + '/' + map.getCenter().lng.toFixed(5) + '/' + map.getZoom().toFixed(2);")
     s=s.replace("</head>","<style>.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group{background:var(--glass-bg);border:1px solid var(--border);border-radius:19px;box-shadow:var(--shadow);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow:hidden}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button{width:36px;height:36px;background-color:transparent;border-radius:0}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button+button{border-top:1px solid var(--border)}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button:hover{background-color:var(--hover)}:root[data-theme=\"dark\"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group .maplibregl-ctrl-icon{filter:invert(1)}</style></head>",1)
@@ -494,14 +494,34 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",'<script src="sky-3d.js?v=13" defer></script>\n</body>',1)
     shutil.copy2("ve-language.js",dest/"ve-language.js")
     s=s.replace("</body>",'<script src="ve-language.js?v=1" defer></script>\n</body>',1)
-    # The native share record remains backwards compatible, with an independent Via Eolica snapshot.
-    share_anchor = "    var c = map.getCenter();\n    return location.origin + location.pathname + '?v=' + b64u(JSON.stringify(o)) +"
-    assert s.count(share_anchor) == 1, "Native share-link function changed"
-    s = s.replace(share_anchor, "    if (window.veShareSnapshot) o.ve = window.veShareSnapshot();\n    o.st.mode = window.wxMode; o.st.pitch = map.getPitch(); o.st.bearing = map.getBearing();\n" + share_anchor, 1)
+    # Decode and validate the complete view synchronously before ST initializes.
+    share_codec = Path("shared-view-codec.js").read_text(encoding="utf-8")
+    assert "</head>" in s
+    s = s.replace("</head>", "<script>\n" + share_codec + "\n</script>\n</head>", 1)
+    legacy_decode = "  try{ var m = location.search.match(/[?&]v=([^&#]+)/);\n    if (m){ var s = m[1].replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';\n      var bin = atob(s), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);\n      shared = JSON.parse(new TextDecoder().decode(u8));\n      if (!shared || shared.v !== 1 || !shared.st || typeof shared.st !== 'object') shared = null; } }catch(e){ shared = null; }\n"
+    assert s.count(legacy_decode) == 1, "Native share decoder changed"
+    s = s.replace(legacy_decode, "  var veShareRead = window.VeShareCodec.read(location);\n  shared = veShareRead.record;\n  window.veShareLinkError = veShareRead.error || null;\n", 1)
+    s = s.replace("for (var k in shared.st) if (k !== 'theme') data[k] = shared.st[k];", "for (var k of Object.keys(shared.st)) if (!['theme','__proto__','constructor','prototype'].includes(k)) data[k] = shared.st[k];", 1)
+    camera_anchor = "if (hm){ ic = [+hm[2], +hm[1]]; iz = +hm[3]; }"
+    assert s.count(camera_anchor) == 1
+    s = s.replace(camera_anchor, camera_anchor + "\nvar veCamera = ST.shared && ST.shared.ve && ST.shared.ve.camera;\nif (window.VeShareCodec.validCamera(veCamera)){ ic = [veCamera[0], veCamera[1]]; iz = veCamera[2]; }", 1)
+    # A saved phone zoom must not be clamped by the desktop's different
+    # viewport fit rule. Keep normal Bulgaria bounds for ordinary visits.
+    fit_anchor = "  if (!isFinite(z)) return;\n  map.setMinZoom(z);"
+    assert s.count(fit_anchor) == 1
+    s = s.replace(fit_anchor, "  if (!isFinite(z)) return;\n  if (window.VeShareCodec.validCamera(veCamera)){ map.setMinZoom(Math.min(z, veCamera[2])); map.setMaxBounds(null); return; }\n  map.setMinZoom(z);", 1)
+    native_link = "    var c = map.getCenter();\n    return location.origin + location.pathname + '?v=' + b64u(JSON.stringify(o)) +\n      '#' + c.lat.toFixed(5) + '/' + c.lng.toFixed(5) + '/' + map.getZoom().toFixed(2); };\n"
+    assert s.count(native_link) == 1, "Native share-link function changed"
+    s = s.replace(native_link, "    if (!window.veShareSnapshot) throw new Error('View is still loading');\n    o.ve = window.veShareSnapshot();\n    o.st.mode = window.wxMode; o.st.pitch = map.getPitch(); o.st.bearing = map.getBearing();\n    return window.VeShareCodec.makeLink(location, o); };\n", 1)
+    native_share_handler = "  if (sb) sb.onclick = function(e){ e.stopPropagation(); var u = window.wxShareLink();\n    if (navigator.share && window.matchMedia && matchMedia('(pointer: coarse)').matches){ navigator.share({title: document.title, url: u}).catch(function(){}); return; }\n    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(copied, function(){ window.prompt(T[LANG].shareAsk, u); });\n    else window.prompt(T[LANG].shareAsk, u); };\n"
+    assert s.count(native_share_handler) == 1
+    s = s.replace(native_share_handler, "  if (sb) sb.onclick = function(e){ e.stopPropagation(); if (window.veShareCurrent) window.veShareCurrent(); else window.alert(T[LANG].shareAsk); };\n", 1)
+    subprocess.run(["node","--check","shared-view-codec.js"],check=True)
+    subprocess.run(["node","tests/shared-view-codec.cjs"],check=True)
     subprocess.run(["node","--check","shared-view.js"],check=True)
     subprocess.run(["node","tests/shared-view.cjs"],check=True)
     shutil.copy2("shared-view.js",dest/"shared-view.js")
-    s=s.replace("</body>",'<script src="shared-view.js?v=1" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="shared-view.js?v=2" defer></script>\n</body>',1)
     p.write_text(s,encoding="utf-8")
     # Real WebGL browser regression test gates deployment of the new engine.
     import os

@@ -386,7 +386,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=9").replace("polygon-statistics.js?v=16","polygon-statistics.js?v=18").replace("regional-cadastre.js?v=ne20261227-6","regional-cadastre.js?v=ne20261227-8").replace("viewshed.js?v=8","viewshed.js?v=11").replace("regional-cadastre.js?v=ne20261227-8","regional-cadastre.js?v=ne20261227-9").replace("polygon-statistics.js?v=18","polygon-statistics.js?v=19")
+          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=9").replace("polygon-statistics.js?v=16","polygon-statistics.js?v=18").replace("regional-cadastre.js?v=ne20261227-6","regional-cadastre.js?v=ne20261227-8").replace("viewshed.js?v=8","viewshed.js?v=11").replace("regional-cadastre.js?v=ne20261227-8","regional-cadastre.js?v=ne20261227-9").replace("polygon-statistics.js?v=18","polygon-statistics.js?v=20")
           assert "</head>" in s
           s=s.replace("</head>",'<script src="physical-scope-statistics.js?v=1" defer></script>\n</head>',1)
           p.write_text(s,encoding="utf-8")

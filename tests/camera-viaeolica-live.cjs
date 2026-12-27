@@ -307,6 +307,45 @@ function responseRange(route,buf,type){
   assert.ok(end.p>a.p&&end.p<=80,"native mouse tilt: "+JSON.stringify({a,end}));
   assert.deepEqual(errors,[]);
   console.log("PASS restored desktop native mouse wheel both directions and right drag");
+  // Actual generated app -> share button -> independent mobile browser
+  // context, with deliberately conflicting local settings and a reload.
+  await desktop.waitForFunction(()=>window.veShareSnapshot&&window.veShareCurrent&&window.VeShareCodec&&document.getElementById("veWindExistingToggle")&&document.querySelector("#veWindProjectsPanel input[data-project]")&&document.getElementById("cadToggle"),undefined,{timeout:45000});
+  const sent=await desktop.evaluate(()=>{
+    window.wxSetMode("3d");window.wxApplyBasemap("sat");window.veSolarScene.setMode("night");
+    const set=(el,value)=>{el.checked=value;el.dispatchEvent(new Event("change",{bubbles:true}));};
+    set(document.getElementById("veWindExistingToggle"),false);set(document.getElementById("cadToggle"),true);
+    const projects=[...document.querySelectorAll("#veWindProjectsPanel input[data-project]")];for(const [i,p] of projects.entries())set(p,i===0);
+    map.jumpTo({center:[28.45,43.4],zoom:16.125,pitch:57.375,bearing:-31.625});
+    return {project:projects[0].dataset.project};
+  });
+  await desktop.waitForFunction(()=>map.getTerrain()&&!map.isMoving(),undefined,{timeout:20000});
+  // At this build stage the workflow has not yet moved the native tools
+  // into the upper-right menu. Exercise its real share button either way.
+  await desktop.evaluate(()=>document.getElementById("sharebtn").click());
+  const link=await desktop.locator("#veShareUrl").inputValue();
+  const record=await desktop.evaluate(url=>VeShareCodec.read(new URL(url)).record,link);
+  assert(record&&record.st.mode==="3d"&&record.st.basemap==="sat"&&record.ve.scene==="night");
+  assert(record.ve.controls.some(([key,val])=>key.endsWith("project:"+sent.project)&&val===1));
+  assert.equal(await desktop.url(),link);
+  const recipient=await browser.newPage({viewport:{width:430,height:800},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+  recipient.on("pageerror",e=>{errors.push(e.message);console.error("RECIPIENT PAGE ERROR:",e.message);});
+  await recipient.context().route("**/*",routeHandler);
+  await recipient.addInitScript(()=>{localStorage.setItem("settings",JSON.stringify({mode:"2d",basemap:"osm",pitch:0,bearing:0}));localStorage.setItem("veSceneOverride","day");});
+  const checkRecipient=async()=>{
+    await recipient.waitForFunction(({project,record})=>{
+      const q=window.map&&map.getCenter(),c=record.ve.camera;
+      const selected=[...document.querySelectorAll("#veWindProjectsPanel input[data-project]")].filter(x=>x.checked).map(x=>x.dataset.project);
+      return window.ST?.shared&&window.wxMode==="3d"&&ST.get("basemap")==="sat"&&window.veSolarScene?.getMode()==="night"&&document.getElementById("veWindExistingToggle")?.checked===false&&document.getElementById("cadToggle")?.checked===true&&selected.length===1&&selected[0]===project&&q&&Math.abs(q.lng-c[0])<0.00005&&Math.abs(q.lat-c[1])<0.00005&&Math.abs(map.getZoom()-c[2])<0.05&&Math.abs(map.getPitch()-c[3])<0.1&&Math.abs(map.getBearing()-c[4])<0.1;
+    },{project:sent.project,record},{timeout:65000});
+    assert.equal(await recipient.url(),link);
+    assert.equal(await recipient.evaluate(()=>localStorage.getItem("veSceneOverride")),"day");
+  };
+  await recipient.goto(link,{waitUntil:"domcontentloaded"});await checkRecipient();
+  await recipient.evaluate(()=>map.jumpTo({zoom:map.getZoom()+0.5}));
+  assert.equal(await recipient.url(),link,"moving the map must not strip the portable URL");
+  await recipient.reload({waitUntil:"domcontentloaded"});await checkRecipient();
+  await recipient.close();assert.deepEqual(errors,[]);
+  console.log("PASS actual shared-view URL copied from tools, opened on independent mobile context with conflicting preferences, retained on movement and restored again after reload.");
   await desktop.close();
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
 })().catch(err=>{console.error(err);process.exit(1);});
