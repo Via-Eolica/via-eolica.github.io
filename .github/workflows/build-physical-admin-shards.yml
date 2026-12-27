@@ -1,0 +1,192 @@
+name: Build and verify lossless administrative physical-block shards
+on:
+  push:
+    branches: [feature/physical-admin-shards-20261227]
+    paths:
+      - scripts/partition_physical_admin.py
+      - tests/test_physical_admin_partition.py
+      - .github/workflows/build-physical-admin-shards.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: physical-admin-shards-2025-v1
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref_name == 'feature/physical-admin-shards-20261227'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/partition_physical_blocks.py
+            scripts/partition_physical_admin.py
+            tests/test_physical_admin_partition.py
+            data/ekatte-2025.json
+            data/physical-scope-statistics.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 18e1a37f3cfcbe4f2b7c3d41b03ee262dcfc30c9
+          path: physical-source
+          sparse-checkout: |
+            manifest.json
+            g*.geojsonl.gz
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run lossless partition regression tests
+        run: |
+          set -euo pipefail
+          python3 -m pip install --only-binary=:all: orjson==3.10.18
+          python3 tests/test_physical_admin_partition.py
+      - name: Repack all source features byte for byte, verify territory and classes
+        run: |
+          set -euo pipefail
+          python3 scripts/partition_physical_admin.py             --source physical-source --registry data/ekatte-2025.json             --stats data/physical-scope-statistics.json --out "${RUNNER_TEMP}/physical-admin"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"physical-admin"
+          m=json.loads((p/"manifest.json").read_text())
+          c=json.loads((p/"catalog.json").read_text())
+          assert m["total_features"]==1511442==c["total_features"]
+          assert len(c["lands"])==4618 and len(c["municipalities"])==265 and len(c["provinces"])==28
+          assert sum(x["count"] for x in m["files"])==1511442
+          print("PASS full administrative hierarchy", len(m["files"]), m["total_compressed_bytes"])
+          PY
+      - name: Publish completed verified dataset on an isolated GitHub Raw data branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          DATA_BRANCH=dataset-physical-2025-admin-v1
+          cd "${RUNNER_TEMP}/physical-admin"
+          git init -b "$DATA_BRANCH"
+          git config user.name "Via Eolica data validation"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config core.compression 0
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          gh auth setup-git
+          if git ls-remote --exit-code origin "refs/heads/$DATA_BRANCH" >/dev/null; then
+            echo "Destination already exists; refusing to overwrite." >&2
+            exit 1
+          else
+            STATUS=$?
+            test "$STATUS" -eq 2
+          fi
+          python3 - <<'PY' > /tmp/physical-admin-batches.txt
+          import json
+          m=json.load(open("manifest.json"))
+          batch=[]
+          size=0
+          for item in m["files"]:
+              if batch and (size+item["bytes"]>55*1024*1024 or len(batch)>=350):
+                  print(" ".join(batch));batch=[];size=0
+              batch.append(item["name"]);size+=item["bytes"]
+          if batch:print(" ".join(batch))
+          PY
+          N=0
+          while IFS= read -r batch; do
+            N=$((N+1))
+            git add -- $batch
+            git commit -qm "Publish verified physical administrative shard batch $N"
+            git push -u origin "HEAD:refs/heads/$DATA_BRANCH"
+            echo "PUBLISHED BATCH $N"
+          done < /tmp/physical-admin-batches.txt
+          git add catalog.json manifest.json
+          git commit -qm "Complete verified physical blocks administrative manifest and catalog"
+          git push origin "HEAD:refs/heads/$DATA_BRANCH"
+          COMMIT="$(git rev-parse HEAD)"
+          REMOTE="$(git ls-remote origin "refs/heads/$DATA_BRANCH" | cut -f1)"
+          test "$COMMIT" = "$REMOTE"
+          echo "$COMMIT" > "${RUNNER_TEMP}/physical-admin-commit.txt"
+          echo "DATA_COMMIT=$COMMIT"
+          python3 - <<'PY'
+          import json,subprocess
+          m=json.load(open("manifest.json"))
+          paths=set(subprocess.check_output(["git","ls-tree","-r","--name-only","HEAD"],text=True).splitlines())
+          assert paths=={"manifest.json","catalog.json"}|{x["name"] for x in m["files"]}
+          print("PASS immutable Git tree with",len(paths),"tracked files")
+          PY
+      - name: Verify raw hosting and exact downloaded manifest and representative files
+        run: |
+          set -euo pipefail
+          export DATA_COMMIT="$(cat "${RUNNER_TEMP}/physical-admin-commit.txt")"
+          export DATA_ROOT="${RUNNER_TEMP}/physical-admin"
+          export DATA_BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/$DATA_COMMIT"
+          python3 - <<'PY'
+          import json,hashlib,os,subprocess,tempfile
+          from pathlib import Path
+          root=Path(os.environ["DATA_ROOT"]); base=os.environ["DATA_BASE"]
+          m=json.loads((root/"manifest.json").read_text())
+          with tempfile.TemporaryDirectory() as d:
+              d=Path(d)
+              names=["manifest.json","catalog.json"]
+              samples=[m["files"][0],m["files"][len(m["files"])//2],m["files"][-1],max(m["files"],key=lambda x:x["bytes"])]
+              names.extend(x["name"] for x in samples)
+              for name in dict.fromkeys(names):
+                  p=d/"payload";h=d/"headers"
+                  subprocess.run(["curl","-fsSL","--retry","6","--retry-all-errors","--retry-delay","5",
+                      "-H","Origin: https://via-eolica.github.io","-D",str(h),"-o",str(p),base+"/"+name],check=True)
+                  headers=h.read_text("latin-1").lower().replace("\r","")
+                  final=[x for x in headers.split("\n\n") if x.strip()][-1]
+                  assert "access-control-allow-origin: *" in final, name+" lacks CORS"
+                  with p.open("rb") as f:actual=hashlib.file_digest(f,"sha256").hexdigest()
+                  with (root/name).open("rb") as f:expected=hashlib.file_digest(f,"sha256").hexdigest()
+                  assert actual==expected,name+" checksum mismatch"
+                  print("PASS RAW CORS AND SHA",name)
+          PY
+          npm install --prefix "${RUNNER_TEMP}/physical-admin-browser" --no-audit --no-fund playwright-core@1.58.2
+          node <<'JS'
+          const assert=require('node:assert/strict');
+          const {chromium}=require(process.env.RUNNER_TEMP+'/physical-admin-browser/node_modules/playwright-core');
+          const fs=require('node:fs');
+          const cp=require('node:child_process');
+          (async()=>{
+            const root=process.env.DATA_ROOT, base=process.env.DATA_BASE;
+            const manifest=JSON.parse(fs.readFileSync(root+'/manifest.json','utf8'));
+            const sample=manifest.files[Math.floor(manifest.files.length/2)];
+            const executablePath=cp.execSync('command -v google-chrome || command -v chromium',{encoding:'utf8'}).trim();
+            const browser=await chromium.launch({executablePath,headless:true,args:['--disable-dev-shm-usage']});
+            try{
+              const page=await browser.newPage();
+              await page.goto('https://via-eolica.github.io/',{waitUntil:'domcontentloaded',timeout:60000});
+              const result=await page.evaluate(async({base,sample})=>{
+                const r=await fetch(base+'/'+sample.name,{mode:'cors'});
+                if(!r.ok)throw Error('HTTP '+r.status);
+                const bytes=await r.arrayBuffer();
+                const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+                const text=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+                const lines=text.trimEnd().split('\n');
+                return {sha,bytes:bytes.byteLength,count:lines.length,allCorrect:lines.every(l=>{
+                  const f=JSON.parse(l);return f.properties.PHBIDENT.startsWith(sample.ekatte+'-')&&
+                    ['Polygon','MultiPolygon'].includes(f.geometry.type);
+                })};
+              },{base,sample});
+              assert.equal(result.sha,sample.sha256);assert.equal(result.bytes,sample.bytes);
+              assert.equal(result.count,sample.count);assert.equal(result.allCorrect,true);
+              console.log('PASS browser checksum/decompression/full geometries',sample.name,result.count);
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+      - name: Write verification summary
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          m=json.loads((root/"physical-admin/manifest.json").read_text())
+          print("## Verified original physical-block administrative dataset")
+          for key in ["total_features","province_count","municipality_count","land_count","total_compressed_bytes"]:
+              print(f"- {key}: {m[key]}")
+          print("- Files:",len(m["files"]))
+          print("- Data commit:",(root/"physical-admin-commit.txt").read_text().strip())
+          print("- No feature bytes, geometry or source attributes changed. No spatial boundary clipping performed.")
+          print("- Main website and existing original data branch unchanged.")
+          PY
