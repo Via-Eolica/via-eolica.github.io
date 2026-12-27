@@ -22,7 +22,7 @@ const mode=process.env.PROFILE_MODE||"baseline";
   const gl=map.getCanvas().getContext("webgl2")||map.getCanvas().getContext("webgl");
   for(const name of ["drawElements","drawArrays","drawElementsInstanced","drawArraysInstanced"]){
    if(!gl[name])continue;const original=gl[name].bind(gl);gl[name]=function(...args){
-    if(collect&&current){const s=stats[current]??=( {calls:0,triangles:0,ms:0,frames:0});s.calls++;if(args[0]===gl.TRIANGLES)s.triangles+=args[name.includes("Elements")?1:2]/3*(name.includes("Instanced")?args[args.length-1]:1);}
+    if(collect){const key=current||"map-native";const s=stats[key]??=( {calls:0,triangles:0,ms:0,frames:0});s.calls++;if(args[0]===gl.TRIANGLES)s.triangles+=args[name.includes("Elements")?1:2]/3*(name.includes("Instanced")?args[args.length-1]:1);}
     return original(...args);
    };
   }
@@ -33,7 +33,7 @@ const mode=process.env.PROFILE_MODE||"baseline";
   map.on("render",()=>{const t=performance.now();if(collect&&last)frames.push(t-last);last=t;});
   window.veProfileStart=()=>{frames=[];stats={};last=0;collect=true;};
   window.veProfileEnd=()=>{collect=false;const sorted=frames.slice().sort((a,b)=>a-b),q=p=>sorted[Math.min(sorted.length-1,Math.floor(sorted.length*p))]||0;
-   return {frames:frames.length,avg_ms:frames.reduce((a,b)=>a+b,0)/Math.max(1,frames.length),p50_ms:q(.5),p95_ms:q(.95),layers:Object.fromEntries(Object.entries(stats).map(([k,s])=>[k,{calls_per_frame:s.calls/Math.max(1,s.frames),triangles_per_frame:s.triangles/Math.max(1,s.frames),cpu_ms:s.ms/Math.max(1,s.frames),frames:s.frames}]))};};
+   return {frames:frames.length,avg_ms:frames.reduce((a,b)=>a+b,0)/Math.max(1,frames.length),p50_ms:q(.5),p95_ms:q(.95),layers:Object.fromEntries(Object.entries(stats).map(([k,s])=>[k,{calls_per_frame:s.calls/Math.max(1,s.frames||frames.length+1),triangles_per_frame:s.triangles/Math.max(1,s.frames||frames.length+1),cpu_ms:s.ms/Math.max(1,s.frames),frames:s.frames}]))};};
   window.wxSetMode("3d");map.jumpTo({center:[27.59,43.377],zoom:14.8,pitch:57,bearing:12});
  });
  await page.waitForFunction(()=>map.getLayer("ve-wind-turbines-3d")&&map.getTerrain(),{},{timeout:90000});
@@ -46,6 +46,14 @@ const mode=process.env.PROFILE_MODE||"baseline";
  await page.waitForFunction(()=>map.getLayer("ve-chm-3d"),{},{timeout:90000});await page.waitForTimeout(18000);
  console.log("CHM",await page.locator("#veChmStatus").textContent());
  const all=await measure("wind+grid+canopy");
+ if(process.env.DIAGNOSTIC==="1"){
+  await page.evaluate(()=>{for(const id of ["buildings","obs-3d"])if(map.getLayer(id))map.setPaintProperty(id,"fill-extrusion-opacity",1);});
+  await page.waitForTimeout(2000);await measure("opaque-extrusions");
+  await page.evaluate(()=>map.setLayoutProperty("buildings","visibility","none"));await page.waitForTimeout(2000);await measure("opaque-no-buildings");
+  await page.evaluate(()=>{map.setLayoutProperty("buildings","visibility","visible");if(map.getLayer("obs-3d"))map.setLayoutProperty("obs-3d","visibility","none");});
+  await page.waitForTimeout(2000);await measure("opaque-no-native-3d");
+  await page.evaluate(()=>{if(map.getLayer("obs-3d"))map.setLayoutProperty("obs-3d","visibility","visible");});
+ }
  await page.evaluate(()=>window.wxSetObs(false));await page.waitForTimeout(2500);await measure("wind+canopy");
  assert.ok(all.layers["via-power-mesh"]?.triangles_per_frame>0,"No real grid draw in combined test");
  assert.ok(all.layers["ve-chm-3d"]?.triangles_per_frame>0,"No real CHM draw in combined test");

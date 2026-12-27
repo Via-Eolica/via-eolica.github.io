@@ -54,4 +54,4 @@ jobs:
         run: |
           set -euo pipefail
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
-          if [ "${{ github.ref_name }}" = "test/3d-frame-performance-live-20261227" ]; then PROFILE_MODE=live node tests/3d-frame-profile.cjs; elif [ -f power-mesh-3d.js ]; then PROFILE_MODE=candidate node tests/3d-frame-profile.cjs; else PROFILE_MODE=baseline node tests/3d-frame-profile.cjs; fi
+          if [ "${{ github.ref_name }}" = "test/3d-frame-performance-live-20261227" ]; then PROFILE_MODE=live node tests/3d-frame-profile.cjs; elif [ -f power-mesh-3d.js ]; then DIAGNOSTIC=1 PROFILE_MODE=candidate node tests/3d-frame-profile.cjs; else PROFILE_MODE=baseline node tests/3d-frame-profile.cjs; fi
