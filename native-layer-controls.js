@@ -51,7 +51,7 @@ function section(def){
    label.remove();text.remove();
    const selected={birds:box.checked,habitats:box.checked};
    const controls=document.createElement("div"), inputs={};
-   [["birds","Зони за птиците (SPA, A/C)","#1565c0"],["habitats","Зони за местообитанията (SCI/SAC, B/C)","#2e7d32"]].forEach(([key,name,color])=>{
+   [["birds","Зони за птиците (SPA, A/C)","#1565c0"],["habitats","Зони за местообитанията (SCI/SAC, B/C)","#7cfc00"]].forEach(([key,name,color])=>{
      const row=document.createElement("label");row.className="ve-native-label";
      const cb=document.createElement("input");cb.type="checkbox";cb.checked=selected[key];
      cb.id=key==="birds"?"veNatBirdsToggle":"veNatHabitatsToggle";
@@ -72,8 +72,8 @@ function section(def){
      apply("wxnat-hatch",selected.habitats?(selected.birds?["B"]:["B","C"]):[]);
      const blue=selected.birds?["A","C"]:[];
      try{
-       if(m.getLayer("wxnat-fill"))m.setPaintProperty("wxnat-fill","fill-color",["case",filt(blue),"#1976d2","#2e7d32"]);
-       if(m.getLayer("wxnat-line"))m.setPaintProperty("wxnat-line","line-color",["case",filt(blue),"#0d47a1","#1b5e20"]);
+       if(m.getLayer("wxnat-fill"))m.setPaintProperty("wxnat-fill","fill-color",["case",filt(blue),"#1976d2","#7cfc00"]);
+       if(m.getLayer("wxnat-line"))m.setPaintProperty("wxnat-line","line-color",["case",filt(blue),"#0d47a1","#58c700"]);
      }catch(e){console.warn("Natura paint",e);}
    };
    for(const key of Object.keys(inputs))inputs[key].addEventListener("change",()=>{selected[key]=inputs[key].checked;sync();});

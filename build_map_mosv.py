@@ -399,6 +399,9 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</body>",geolocation+"</body>",1)
     data_dir=dest/"data"
     data_dir.mkdir(exist_ok=True)
+    from scripts.electric_grid_all_zoom import build_grid, patch_grid, patch_habitats
+    build_grid(dest/"obstacles",data_dir/"electric-grid.geojson")
+    s=patch_habitats(patch_grid(s))
     from scripts.extract_existing_wind import extract_turbines
     from scripts.partition_audited_wind import partition_audited_turbines
     existing_catalog=extract_turbines(dest/"obstacles",data_dir/"wind-existing.geojson")

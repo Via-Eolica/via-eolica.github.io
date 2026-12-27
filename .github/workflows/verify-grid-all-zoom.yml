@@ -1,0 +1,37 @@
+name: Verify national grid and Natura habitat palette
+on:
+  push:
+    branches: [feature/grid-all-zoom-habitat-green-20261227]
+    paths: ['scripts/electric_grid_all_zoom.py','build_map_mosv.py','native-layer-controls.js','polygon-statistics.js','tests/grid-all-zoom.cjs','.github/workflows/verify-grid-all-zoom.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            scripts/electric_grid_all_zoom.py
+            build_map_mosv.py
+            native-layer-controls.js
+            polygon-statistics.js
+            tests/grid-all-zoom.cjs
+          sparse-checkout-cone-mode: false
+      - name: Build exact original grid geometry and patch the real map
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/MartinovEm/drone-zones-bg.git /tmp/grid-upstream
+          git -C /tmp/grid-upstream sparse-checkout set obstacles
+          git -C /tmp/grid-upstream checkout --detach 5902a3d8a313b6cd03034736b896cf9ac4ef0ae5
+          curl -fsSL --retry 3 'https://via-eolica.github.io/?grid-test-preflight=1' -o /tmp/via-grid-index.html
+          python3 -m py_compile scripts/electric_grid_all_zoom.py build_map_mosv.py
+          python3 scripts/electric_grid_all_zoom.py --source /tmp/grid-upstream/obstacles --output /tmp/electric-grid.geojson --html /tmp/via-grid-index.html
+          node --check native-layer-controls.js
+          node --check polygon-statistics.js
+          node --check tests/grid-all-zoom.cjs
+      - run: npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+      - run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/grid-all-zoom.cjs

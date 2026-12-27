@@ -275,11 +275,11 @@ function init(){
    const unsupported=(name,reason)=>out.push({id:"unsupported-"+out.length,name,available:false,reason});
    const birds=$("veNatBirdsToggle")?.checked??false,habitats=$("veNatHabitatsToggle")?.checked??false;
    const nature={name:"Натура 2000",fetchData:fetchNatura,approximate:true,method:"GeoJSON · опростени граници",
-     colorFor:p=>["A","C"].includes(p.t)?"#1976d2":p.t==="B"?window.wxNatColor?.()||"#2e7d32":null,
+     colorFor:p=>["A","B","C"].includes(p.t)?(window.wxNatColor?.(p)||(["A","C"].includes(p.t)?"#1976d2":"#7cfc00")):null,
       group:p=>({A:"Птици (SPA)",B:"Местообитания (SCI/SAC)",C:"Птици и местообитания"}[p.t]||"Други"),attribute:"t",attributes:["t","c","b","n"]};
    add({...nature,id:"natura",selected:birds||habitats});
-   add({...nature,id:"natura-birds",name:"Натура 2000 - птици (SPA)",selected:false,filter:p=>p.t==="A"||p.t==="C"});
-   add({...nature,id:"natura-habitats",name:"Натура 2000 - местообитания (SCI/SAC)",selected:false,filter:p=>p.t==="B"||p.t==="C"});
+   add({...nature,id:"natura-birds",name:"Натура 2000 - птици (SPA)",selected:false,colorFor:()=>"#1976d2",filter:p=>p.t==="A"||p.t==="C"});
+   add({...nature,id:"natura-habitats",name:"Натура 2000 - местообитания (SCI/SAC)",selected:false,colorFor:()=>"#7cfc00",filter:p=>p.t==="B"||p.t==="C"});
    add({
      id:"mosv",name:"Приоритетни зони за вятърна енергия",fetchData:fromJson("mosv-priority.geojson"),
      selected:Boolean($("mosvPanel")?.querySelector('input[type="checkbox"]')?.checked),
