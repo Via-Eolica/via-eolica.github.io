@@ -1,0 +1,73 @@
+name: Audit official original physical block DBF
+on:
+  push:
+    branches:
+      - audit/original-physical-dbf-20261227
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        dataset: [VAR, BG]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download official 2025 final original archive
+        env:
+          DATASET: ${{ matrix.dataset }}
+        run: |
+          set -euo pipefail
+          case "$DATASET" in
+            VAR) directory=03_VAR ;;
+            BG) directory=00_BG ;;
+          esac
+          url="https://shape.mzh.government.bg/${directory}/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_${DATASET}.zip"
+          echo "Official source: $url"
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 600 --silent --show-error "$url" -o /tmp/physical.zip
+          sha256sum /tmp/physical.zip
+          ls -lh /tmp/physical.zip
+      - name: Audit original DBF fields without GIS conversion
+        run: |
+          python - <<'PY'
+          import zipfile, struct, collections, re
+          with zipfile.ZipFile('/tmp/physical.zip') as z:
+              members=[i for i in z.infolist() if i.filename.lower().endswith('.dbf')]
+              if not members: raise SystemExit('No DBF table in archive: '+str(z.namelist()[:20]))
+              for member in members:
+                  with z.open(member) as f:
+                      header=f.read(32)
+                      count, hlen, rlen=struct.unpack_from('<IHH',header,4)
+                      descriptors=f.read(hlen-32)
+                      fields={}
+                      offset=1
+                      for i in range(0,len(descriptors)-1,32):
+                          d=descriptors[i:i+32]
+                          if not d or d[0]==13: break
+                          name=d[:11].split(b'\x00',1)[0].decode('ascii','replace').upper()
+                          length=d[16]
+                          fields[name]=(offset,length)
+                          offset+=length
+                      print('ORIGINAL_DBF',member.filename,'header count',count,'record length',rlen,'fields',fields,flush=True)
+                      if not {'PHBIDENT','EKATTE'}<=fields.keys(): continue
+                      a,b=fields['PHBIDENT']; c,d=fields['EKATTE']
+                      raw=collections.Counter(); prefixes=collections.Counter(); mismatches=0; invalid=0; deleted=0; examples=[]
+                      for n in range(count):
+                          row=f.read(rlen)
+                          if len(row)!=rlen: raise ValueError(f'Truncated DBF at record {n}')
+                          if row[:1]==b'*':deleted+=1;continue
+                          code=row[c:c+d].decode('ascii','replace').strip()
+                          ident=row[a:a+b].decode('ascii','replace').strip()
+                          raw[code]+=1
+                          match=re.fullmatch(r'(\d{5})-(\d+)',ident)
+                          if not match: invalid+=1;continue
+                          prefix=match.group(1);prefixes[prefix]+=1
+                          if prefix!=code:
+                              mismatches+=1
+                              if len(examples)<5: examples.append((ident,code))
+                      print('DBF_RECORDS',count,'ACTIVE',sum(raw.values()),'DELETED',deleted,flush=True)
+                      print('RAW_EKATTE_DISTINCT',len(raw),'TOP_15',raw.most_common(15),flush=True)
+                      print('PHBIDENT_DISTINCT_PREFIX',len(prefixes),'TOP_15',prefixes.most_common(15),flush=True)
+                      print('MISMATCHES',mismatches,'INVALID_IDENTIFIERS',invalid,'EXAMPLES',examples,flush=True)
+          PY
