@@ -1,0 +1,49 @@
+name: Verify cadastral administrative statistics and public map
+on:
+  push:
+    branches: [feature/cadastre-administrative-statistics-20261227, test/cadastre-administrative-statistics-live-20261227]
+    paths: ['regional-cadastre.js','polygon-statistics.js','statistics-charts.js','ve-language.js','tests/cadastre-scope-statistics.cjs','tests/cadastre-scope-browser.cjs','.github/workflows/verify-cadastre-scope-statistics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            regional-cadastre.js
+            polygon-statistics.js
+            statistics-charts.js
+            ve-language.js
+            data/cadastre-ne/manifest.json
+            data/cadastre-ne/scope-statistics.json
+            tests/cadastre-scope-statistics.cjs
+            tests/cadastre-scope-browser.cjs
+          sparse-checkout-cone-mode: false
+      - run: |
+          set -euo pipefail
+          for p in *.js; do node --check "$p"; done
+          node tests/cadastre-scope-statistics.cjs
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+      - name: Preflight actual map and all three administrative scopes
+        if: github.ref_name != 'test/cadastre-administrative-statistics-live-20261227'
+        run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/cadastre-scope-browser.cjs
+      - name: Wait for publicly deployed assets
+        if: github.ref_name == 'test/cadastre-administrative-statistics-live-20261227'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 80); do
+            ok=1
+            for p in regional-cadastre.js polygon-statistics.js statistics-charts.js ve-language.js data/cadastre-ne/scope-statistics.json; do
+              curl -fsSL "https://via-eolica.github.io/$p?check=$i" -o "/tmp/$(basename "$p")" && cmp "$p" "/tmp/$(basename "$p")" || ok=0
+            done
+            if [ "$ok" = 1 ]; then break; fi
+            sleep 10
+          done
+          for p in regional-cadastre.js polygon-statistics.js statistics-charts.js ve-language.js data/cadastre-ne/scope-statistics.json; do cmp "$p" "/tmp/$(basename "$p")"; done
+      - name: Verify the deployed public map
+        if: github.ref_name == 'test/cadastre-administrative-statistics-live-20261227'
+        run: LIVE=1 CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/cadastre-scope-browser.cjs

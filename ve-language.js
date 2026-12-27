@@ -908,6 +908,40 @@ Object.assign(dictionary,{
  "стопанисвани от общината": "Managed by the municipality",
  "Източник": "Source"
 });
+Object.assign(dictionary,{
+ "Пресичания на слоеве, полигон или кадастрален обхват · CSV / Excel": "Layer intersections, polygon or cadastral scope · CSV / Excel",
+ "Кадастър · област": "Cadastre · province",
+ "Кадастър · община": "Cadastre · municipality",
+ "Кадастър · землище": "Cadastre · cadastral area",
+ "Справката включва всички имоти от избрания кадастрален обхват, независимо от видимите слоеве, класовете и мащаба на картата.": "The report includes all parcels in the selected cadastral scope, regardless of visible layers, classes or map scale.",
+ "Избери област": "Select province",
+ "Избери община": "Select municipality",
+ "Избери землище": "Select cadastral area",
+ "Кадастралният индекс още не е зареден. Отвори статистиката отново.": "The cadastral index is not loaded yet. Reopen statistics.",
+ "Избери кадастралните слоеве за справката.": "Select the cadastral layers for the report.",
+ "Избери административния обхват на кадастъра.": "Select the administrative cadastral scope.",
+ "Кадастрална статистика": "Cadastral statistics",
+ "Кадастрални слоеве": "Cadastral layers",
+ "Сума на записаните кадастрални площи (поле AREA)": "Sum of recorded cadastral areas (AREA field)",
+ "Непълни или несъвместими кадастрални обобщения.": "Incomplete or incompatible cadastral summaries.",
+ "Избери пълен административен обхват.": "Select a complete administrative scope.",
+ "Няма кадастрални данни за избрания обхват.": "No cadastral data for the selected scope.",
+ "Избери поне един кадастрален слой.": "Select at least one cadastral layer.",
+ "Кадастралните обобщения не са достъпни.": "Cadastral summaries are unavailable.",
+ "Площите са суми на записаните площи на имотите (AREA) в кадастралния източник, а не геометрична площ на административната територия. Не сумирай площите от различните кадастрални слоеве.": "Areas are sums of the recorded parcel areas (AREA) in the cadastral source, not the geometric area of the administrative territory. Do not add areas from distinct cadastral layers.",
+ "имота без положителна записана площ са включени в броя, но не и в сумите и процентите по площ.": "parcels without a positive recorded area are included in counts but excluded from area totals and percentages.",
+ "Клас": "Class",
+ "Код": "Code",
+ "Брой имоти": "Number of parcels",
+ "Дял от площта (%)": "Share of recorded area (%)",
+ "Дял от броя (%)": "Share of parcel count (%)",
+ "Без положителна площ": "No positive area",
+ "Зареждане на проверените кадастрални обобщения…": "Loading verified cadastral summaries…",
+ "имота в кадастралния обхват.": "parcels in the cadastral scope.",
+ "имота": "parcels",
+ "Ревизия на кадастралните данни": "Cadastral dataset revision",
+ "Дялове от сумата на записаните площи или от броя на имотите в избрания кадастрален обхват.": "Shares of recorded areas or parcel counts within the selected cadastral scope."
+});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");

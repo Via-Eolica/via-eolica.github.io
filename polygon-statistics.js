@@ -14,7 +14,7 @@ function init(){
  const trigger=document.createElement("button");trigger.id="vePolygonStatsButton";
  trigger.type="button";trigger.className="pill";
  trigger.textContent="▦ Статистика";
- trigger.title="Пресичания на слоеве или начертан полигон · CSV / Excel";
+ trigger.title="Пресичания на слоеве, полигон или кадастрален обхват · CSV / Excel";
  trigger.setAttribute("aria-haspopup","dialog");
  stack.append(trigger);
  const overlay=document.createElement("div");overlay.id="veStatsOverlay";overlay.hidden=true;
@@ -22,11 +22,16 @@ function init(){
   '<header><strong id="veStatsHeading">Статистика на пресичанията</strong><button id="veStatsClose" type="button" aria-label="Затвори">✕</button></header>'+
   '<div class="ve-stats-boundary"><label for="veStatsBoundary">Основа за анализа</label>'+
   '<select id="veStatsBoundary"><option value="natura">Зона от Натура 2000</option>'+
-  '<option value="drawn">Начертан полигон</option><option value="layer">Слой със слой</option></select>'+
+  '<option value="drawn">Начертан полигон</option><option value="cadastre-province">Кадастър · област</option><option value="cadastre-municipality">Кадастър · община</option><option value="cadastre-land">Кадастър · землище</option><option value="layer">Слой със слой</option></select>'+
   '<div id="veStatsZoneControls" hidden>'+
   '<input id="veStatsZoneSearch" type="search" aria-label="Търси зона от Натура 2000" placeholder="Търси по име или код" disabled>'+
   '<select id="veStatsNaturaZone" aria-label="Избери зона от Натура 2000" disabled>'+
   '<option value="">Избери зона</option></select></div>'+
+  '<div id="veStatsCadastreControls" hidden class="ve-stats-layer-controls">'+
+  '<label for="veStatsCadProvince">Област</label><select id="veStatsCadProvince"></select>'+
+  '<label id="veStatsCadMunicipalityLabel" for="veStatsCadMunicipality">Община</label><select id="veStatsCadMunicipality"></select>'+
+  '<label id="veStatsCadLandLabel" for="veStatsCadLand">Землище</label><select id="veStatsCadLand"></select>'+
+  '<small>Справката включва всички имоти от избрания кадастрален обхват, независимо от видимите слоеве, класовете и мащаба на картата.</small></div>'+
   '<div id="veStatsLayerControls" hidden class="ve-stats-layer-controls">'+
   '<label for="veStatsReference">Референтен слой (A)</label><select id="veStatsReference"></select>'+
   '<label for="veStatsReferenceAttribute">Групиране на слой A</label><select id="veStatsReferenceAttribute"></select>'+
@@ -39,8 +44,8 @@ function init(){
   '<button id="veStatsXLSX" type="button" disabled>Експорт Excel</button></div>'+
   '<div id="veStatsStatus" role="status" aria-live="polite"></div>'+
   '<div id="veStatsResults"></div>'+
-  '<p class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се използват пълни оригинални геометрии, автоматично зареждани по територии от GitHub, без локален файл. При слой със слой площите и дължините са суми по двойки, а не уникално обединение. Числовите растери се представят като клетки; WMS изображения без стойности или геометрии не се изчисляват.</p></section>';
- const css=document.createElement("style");css.textContent="#veStatsLayerControls:not([hidden]){display:grid;gap:6px}#veStatsLayerControls[hidden]{display:none!important}#veStatsClearTargets{justify-self:start;border:1px solid var(--border,#888);border-radius:6px;padding:4px 8px;background:var(--glass-bg,#fff);color:inherit;cursor:pointer}#veStatsSources .ve-stats-source-row[hidden],#veStatsSources small[hidden]{display:none!important}";document.head.append(css);
+  '<p id="veStatsGeometryNote" class="ve-stats-note">Площите са изчислени по географски координати и са ориентировъчни за ГИС анализ, не кадастрално измерване. Границите на Натура 2000 и защитените територии са опростени в използвания източник. Процентите може да надвишават 100% при припокриващи се обекти. Площите от различни слоеве не трябва да се сумират. За физическите блокове се използват пълни оригинални геометрии, автоматично зареждани по територии от GitHub, без локален файл. При слой със слой площите и дължините са суми по двойки, а не уникално обединение. Числовите растери се представят като клетки; WMS изображения без стойности или геометрии не се изчисляват.</p></section>';
+ const css=document.createElement("style");css.textContent="#veStatsLayerControls:not([hidden]){display:grid;gap:6px}#veStatsLayerControls[hidden],#veStatsCadastreControls[hidden],#veStatsCadastreControls [hidden]{display:none!important}#veStatsCadastreControls:not([hidden]){display:grid;gap:6px;min-width:0}#veStatsCadastreControls select{width:100%;min-width:0}#veStatsClearTargets{justify-self:start;border:1px solid var(--border,#888);border-radius:6px;padding:4px 8px;background:var(--glass-bg,#fff);color:inherit;cursor:pointer}#veStatsSources .ve-stats-source-row[hidden],#veStatsSources small[hidden]{display:none!important}";document.head.append(css);
  document.body.append(overlay);
  const $=id=>document.getElementById(id);
  const status=$("veStatsStatus"),sources=$("veStatsSources"),results=$("veStatsResults");
@@ -48,7 +53,38 @@ function init(){
  const generate=$("veStatsGenerate"),reference=$("veStatsReference"),refAttr=$("veStatsReferenceAttribute"),scopeChoice=$("veStatsScope");
  const core=()=>window.VeSpatialStatistics;
  let candidates=[],report=null,busy=false,naturaData=null,zones=null;
- const byNatura=()=>boundary.value==="natura",byLayer=()=>boundary.value==="layer";
+ const byNatura=()=>boundary.value==="natura",byLayer=()=>boundary.value==="layer",byCadastre=()=>boundary.value.startsWith("cadastre-");
+ const cadProvince=$("veStatsCadProvince"),cadMunicipality=$("veStatsCadMunicipality"),cadLand=$("veStatsCadLand");
+ const cadLevel=()=>boundary.value.slice("cadastre-".length);
+ let cadActive=false,previousTargets=null;
+ const cadCandidate=c=>c.id.startsWith("cadastre-");
+ function selectedCadScope(){
+   if(!byCadastre()||!window.veCadastreScopeReport||!cadProvince.value)return null;
+   const level=cadLevel();
+   if(level!=="province"&&!cadMunicipality.value||level==="land"&&!cadLand.value)return null;
+   return {level,province:cadProvince.value,municipality:cadMunicipality.value,land:cadLand.value};
+ }
+ function cadOptions(el,entries,prompt){
+   const selected=el.value;
+   el.replaceChildren(new Option(prompt,""),...entries.map(([value,label])=>{const o=new Option(label,value);o.dataset.vePlace="";return o;}));
+   if(entries.some(([v])=>v===selected))el.value=selected;
+ }
+ function cadControls(){
+   const catalog=window.veCadastreScopeCatalog?.()||[],level=cadLevel();
+   const unique=values=>[...new Set(values)].sort((a,b)=>a.localeCompare(b,"bg")).map(x=>[x,x]);
+   cadOptions(cadProvince,unique(catalog.map(x=>x.province)),"Избери област");
+   cadOptions(cadMunicipality,unique(catalog.filter(x=>x.province===cadProvince.value).map(x=>x.municipality)),"Избери община");
+   cadOptions(cadLand,catalog.filter(x=>x.province===cadProvince.value&&x.municipality===cadMunicipality.value).sort((a,b)=>a.land.localeCompare(b.land,"bg")).map(x=>[x.code,x.land+" ("+x.code+")"]),"Избери землище");
+   cadMunicipality.hidden=$("veStatsCadMunicipalityLabel").hidden=level==="province";
+   cadLand.hidden=$("veStatsCadLandLabel").hidden=level!=="land";
+   cadMunicipality.disabled=busy||!cadProvince.value;
+   cadLand.disabled=busy||!cadMunicipality.value;
+ }
+ function cadChanged(){
+   clearReport();cadControls();updateGenerate();
+   status.textContent=!window.veCadastreScopeCatalog?"Кадастралният индекс още не е зареден. Отвори статистиката отново.":selectedCadScope()?"Избери кадастралните слоеве за справката.":"Избери административния обхват на кадастъра.";
+ }
+ for(const el of [cadProvince,cadMunicipality,cadLand])el.addEventListener("change",cadChanged);
  const selectedReference=()=>candidates.find(c=>c.id===reference.value&&c.available&&c.fetchData);
  const selectedZone=()=>zones?.get(zoneSelect.value);
  const mapRef=()=>{try{return typeof map!=="undefined"&&map&&map.getLayer?map:window.map;}catch(_){return window.map;}};
@@ -105,7 +141,7 @@ function init(){
    $("veStatsCSV").disabled=$("veStatsXLSX").disabled=true;
  }
  function updateGenerate(){
-   generate.disabled=busy||!(byLayer()?selectedReference():byNatura()?selectedZone():coords());
+   generate.disabled=busy||!(byCadastre()?selectedCadScope():byLayer()?selectedReference():byNatura()?selectedZone():coords());
  }
  function zoneChanged(){
    clearReport();
@@ -114,7 +150,7 @@ function init(){
  }
  function updateTargetRows(){
    for(const c of candidates){const checkbox=sources.querySelector('input[value="'+c.id+'"]');if(!checkbox)continue;
-     const excluded=(byNatura()&&c.id==="natura")||(byLayer()&&c.id===reference.value);
+     const excluded=(byCadastre()&&!cadCandidate(c))||(byNatura()&&c.id==="natura")||(byLayer()&&c.id===reference.value);
      const query=$("veStatsLayerSearch").value.trim().toLocaleLowerCase("bg");
      const hide=excluded||!!query&&!(c.name+" "+(window.veI18n?.translate(c.name)||"")).toLocaleLowerCase("bg").includes(query);
      checkbox.disabled=!c.available||excluded;checkbox.closest(".ve-stats-source-row").hidden=hide;
@@ -131,10 +167,24 @@ function init(){
  }
  async function changeBoundary(){
    clearReport();
-   const useZone=byNatura(),layer=byLayer();
+   const useZone=byNatura(),layer=byLayer(),cad=byCadastre();
+   $("veStatsCadastreControls").hidden=!cad;
+   $("veStatsGeometryNote").hidden=cad;
+   $("veStatsHeading").textContent=cad?"Кадастрална статистика":"Статистика на пресичанията";
+   $("veStatsTargetsHeading").textContent=cad?"Кадастрални слоеве":"Слоеве за пресичане (B)";
+   const boxes=[...sources.querySelectorAll("input[type=checkbox]")];
+   if(cad&&!cadActive){
+     previousTargets=new Map(boxes.map(b=>[b.value,b.checked]));
+     for(const b of boxes)b.checked=b.value.startsWith("cadastre-");
+   }else if(!cad&&cadActive&&previousTargets){
+     for(const b of boxes)b.checked=previousTargets.get(b.value)||false;
+     previousTargets=null;
+   }
+   cadActive=cad;
    $("veStatsZoneControls").hidden=!useZone;
    $("veStatsLayerControls").hidden=!layer;
    updateTargetRows();updateGenerate();
+   if(cad){cadChanged();return;}
    if(layer){status.textContent="Избери референтен слой и един или повече слоеве за пресичане.";return;}
    if(!useZone){
      status.textContent=coords()?"Избери слоевете за пресичане.":
@@ -210,7 +260,7 @@ function init(){
  function show(){
    if(busy)return;
    clearReport();
-   candidates=discover();sources.replaceChildren();$("veStatsLayerSearch").value="";
+   candidates=discover();sources.replaceChildren();$("veStatsLayerSearch").value="";cadActive=false;previousTargets=null;
    const refs=candidates.filter(c=>c.available&&c.fetchData);
    reference.replaceChildren(...refs.map(c=>new Option(c.name,c.id)));
    reference.value=refs.some(c=>c.id==="natura")?"natura":(refs[0]?.id||"");scopeChoice.value="full";
@@ -237,7 +287,7 @@ function init(){
      sources.append(row);
      if(!c.available){const note=document.createElement("small");note.textContent=c.reason;note.dataset.source=c.id;sources.append(note);}
    });
-   boundary.value=coords()?"drawn":"natura";
+   boundary.value=coords()?"drawn":(boundary.value.startsWith("cadastre-")?boundary.value:"natura");
    overlay.hidden=false;
    updateReferenceAttribute();changeBoundary();
  }
@@ -415,7 +465,28 @@ function init(){
  function present(r){
    results.replaceChildren();
    const heading=document.createElement("p");
-   const layerMode=r.mode==="layers";
+   const layerMode=r.mode==="layers",cad=r.mode==="cadastre-scope";
+   if(cad){
+     const scopeTitle=document.createElement("strong"),place=document.createElement("span");
+     const label={province:"Област",municipality:"Община",land:"Землище"}[r.scope.level];
+     scopeTitle.textContent=label+": ";place.dataset.vePlace="";place.textContent=r.scope_name+(r.scope.land?" ("+r.scope.land+")":"");
+     heading.append(scopeTitle,place,document.createTextNode(" · "+fmt(r.parcel_count)+" имота · "+fmt(r.land_count)+" землища · "+fmt(r.area_m2/1000)+" дка"));
+     results.append(heading);
+     const note=document.createElement("p");note.className="ve-stats-note";
+     note.textContent="Площите са суми на записаните площи на имотите (AREA) в кадастралния източник, а не геометрична площ на административната територия. Не сумирай площите от различните кадастрални слоеве.";
+     results.append(note);
+     if(r.missing_area_count){const warning=document.createElement("p");warning.className="ve-stats-note";warning.textContent=fmt(r.missing_area_count)+" имота без положителна записана площ са включени в броя, но не и в сумите и процентите по площ.";results.append(warning);}
+     try{window.VeStatisticsCharts?.render(results,r);}catch(e){console.warn("Statistics charts:",e);}
+     const table=document.createElement("table"),head=document.createElement("thead"),h=document.createElement("tr"),body=document.createElement("tbody");
+     for(const label of ["Слой","Клас","Код","Брой имоти","Площ (дка)","Дял от площта (%)","Дял от броя (%)","Без положителна площ"]){const th=document.createElement("th");th.textContent=label;h.append(th);}
+     head.append(h);table.append(head);
+     for(const row of r.summary){const tr=document.createElement("tr");
+       for(const v of [row.layer,row.category,row.class_code,fmt(row.count),fmt(row.area_m2/1000),fmt(r.area_m2>0?row.area_m2/r.area_m2*100:null),fmt(row.count/r.parcel_count*100),fmt(row.missing_area)]){
+         const td=document.createElement("td");td.textContent=String(v);tr.append(td);
+       }body.append(tr);
+     }
+     table.append(body);results.append(table);return;
+   }
    heading.textContent=layerMode?r.reference+" · "+fmt(r.referenceCount)+" референтни обекта · "+r.details.length+" пресечени двойки · "+(r.scope?"Текущ изглед на картата":"Целият обхват на слой A"):
      (r.zone?"Натура 2000 · "+r.zone.label+" · ":"Площ на полигона: ")+fmt(r.polygon_m2)+" m² · "+r.summary.length+" реда обобщение · "+r.details.length+" пресечени обекта.";
    results.append(heading);
@@ -438,31 +509,36 @@ function init(){
  }
  generate.onclick=async()=>{
    if(busy)return;
-   const zone=byNatura()?selectedZone():null,layerMode=byLayer();
+   const zone=byNatura()?selectedZone():null,layerMode=byLayer(),cadScope=selectedCadScope();
    const p=boundary.value==="drawn"?coords():null;
    const ref=layerMode?{...selectedReference(),attribute:refAttr.value}:null;
-   if(!zone&&!p&&!ref?.id){updateGenerate();return;}
+   if(!zone&&!p&&!ref?.id&&!cadScope){updateGenerate();return;}
    const checked=new Set([...sources.querySelectorAll('input:checked:not(:disabled)')].map(x=>x.value));
    const chosen=candidates.filter(c=>c.available&&checked.has(c.id)).map(c=>({...c}));
    if(!chosen.length){status.textContent="Избери поне един слой за анализ.";return;}
    busy=true;
-   boundary.disabled=zoneSearch.disabled=zoneSelect.disabled=reference.disabled=refAttr.disabled=scopeChoice.disabled=true;
+   boundary.disabled=zoneSearch.disabled=zoneSelect.disabled=reference.disabled=refAttr.disabled=scopeChoice.disabled=cadProvince.disabled=cadMunicipality.disabled=cadLand.disabled=true;
    updateGenerate();
    clearReport();
    try{
+     if(cadScope){
+       status.textContent="Зареждане на проверените кадастрални обобщения…";
+       report=await window.veCadastreScopeReport(cadScope,chosen.map(c=>c.id));
+     }else{
      const t=await turfLib();
      if(layerMode)report=await analyzeLayers(ref,chosen,t,scopeChoice.value==="view"?viewBounds():null);
      else{
        const polygon=zone?zone.feature:t.polygon([[...p,p[0]]]);
        report={...await analyze(chosen,polygon,t,!!zone),zone};
-     }
+     }}
      present(report);
-     status.textContent="Готово: "+report.details.length+" пресичания. Отчетът е за състоянието при генерирането.";
+     status.textContent=cadScope?"Готово: "+fmt(report.parcel_count)+" имота в кадастралния обхват.":"Готово: "+report.details.length+" пресичания. Отчетът е за състоянието при генерирането.";
      $("veStatsCSV").disabled=$("veStatsXLSX").disabled=false;
    }catch(e){status.textContent="Анализът не успя: "+e.message;console.error(e);}
    finally{
      busy=false;
-     boundary.disabled=reference.disabled=refAttr.disabled=scopeChoice.disabled=false;
+     boundary.disabled=reference.disabled=refAttr.disabled=scopeChoice.disabled=cadProvince.disabled=false;
+     if(byCadastre())cadControls();
      zoneSearch.disabled=zoneSelect.disabled=!zones;
      updateGenerate();
    }
@@ -475,11 +551,19 @@ function init(){
  function download(data,type,ext){
    const a=document.createElement("a");const blob=new Blob([data],{type});
    const url=URL.createObjectURL(blob);a.href=url;
-   a.download="Via_Eolica_polygon_statistics_"+new Date().toISOString().slice(0,10)+"."+ext;
+   a.download=(report?.mode==="cadastre-scope"?"Via_Eolica_cadastre_statistics_":"Via_Eolica_polygon_statistics_")+new Date().toISOString().slice(0,10)+"."+ext;
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
  }
  const uiText=v=>window.veI18n?.translate(v)??v;
- function summaryRows(r){if(r.mode==="layers")return r.summary.map(x=>({
+ function summaryRows(r){
+   if(r.mode==="cadastre-scope")return r.summary.map(x=>({
+     scope_level:r.scope.level,province:r.scope.province,municipality:r.scope.municipality||"",cadastral_area:r.scope.landName||"",ekatte:r.scope.land||"",
+     layer:uiText(x.layer),class_code:x.class_code,category:uiText(x.category),parcels:x.count,area_m2:x.area_m2,area_dka:x.area_m2/1000,area_ha:x.area_m2/10000,
+     percent_of_recorded_area:r.area_m2>0?x.area_m2/r.area_m2*100:null,percent_of_parcels:x.count/r.parcel_count*100,
+     parcels_without_positive_area:x.missing_area,total_scope_parcels:r.parcel_count,total_scope_recorded_area_m2:r.area_m2,total_scope_missing_area:r.missing_area_count,
+     method:uiText(r.method),dataset_commit:r.dataset_commit,generated_utc:r.generated
+   }));
+   if(r.mode==="layers")return r.summary.map(x=>({
    reference_layer:uiText(x.reference),reference_attribute:uiText(x.reference_attribute),reference_value:x.reference_category,
    layer:uiText(x.layer),attribute:uiText(x.attribute),attribute_value:x.category,intersected_pairs:x.count,
    area_m2:x.area_m2,area_dka:x.area_m2/1000,area_ha:x.area_m2/10000,reference_area_m2:x.reference_area_m2,
@@ -507,8 +591,13 @@ function init(){
    try{
      const X=await excelLib(),book=X.utils.book_new();
      X.utils.book_append_sheet(book,X.utils.json_to_sheet(summaryRows(current)),uiText("Обобщение"));
-     X.utils.book_append_sheet(book,X.utils.json_to_sheet(current.details.map(x=>({...x,layer:uiText(x.layer),attribute:uiText(x.attribute),method:uiText(x.method)}))),uiText("Пресичания"));
-     if(current.mode==="layers")X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
+     if(current.mode!=="cadastre-scope")X.utils.book_append_sheet(book,X.utils.json_to_sheet(current.details.map(x=>({...x,layer:uiText(x.layer),attribute:uiText(x.attribute),method:uiText(x.method)}))),uiText("Пресичания"));
+     if(current.mode==="cadastre-scope")X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
+       ["Поле","Стойност"],["Обхват",current.scope.level],["Област",current.scope.province],["Община",current.scope.municipality||""],["Землище",current.scope.landName||""],["ЕКАТТЕ",current.scope.land||""],
+       ["Брой имоти",current.parcel_count],["Площ (м²)",current.area_m2],["Без положителна площ",current.missing_area_count],
+       ["Метод",current.method],["Ревизия на кадастралните данни",current.dataset_commit],["Дата UTC",current.generated]
+     ].map(row=>row.map(uiText))),uiText("Методика"));
+     else if(current.mode==="layers")X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
        ["Поле","Стойност"],["Референтен слой (A)",uiText(current.reference)],["Референтни обекти",current.referenceCount],
        ["Обхват",current.scope?.join(",")||"Целият обхват на слой A"],["Дата UTC",current.generated],
        ["Метод","Пресичания по двойки геометрии: площ, дължина, точки и допирания. Площите са суми на двойки, не уникална обединена площ; припокриванията могат да надвишат 100%."],
@@ -522,7 +611,7 @@ function init(){
        ["Ограничения",current.warnings.join(" | ")],
        ["Забележка","Натура 2000 и защитените територии могат да са опростени. Припокриванията могат да надвишат 100%. Физическите блокове използват оригинални геометрии, разделени по територии и автоматично зареждани от GitHub. WMS не се изчисляват."]
      ].map(row=>row.map(uiText))),uiText("Методика"));
-     X.writeFile(book,"Via_Eolica_polygon_statistics_"+new Date().toISOString().slice(0,10)+".xlsx");
+     X.writeFile(book,(current.mode==="cadastre-scope"?"Via_Eolica_cadastre_statistics_":"Via_Eolica_polygon_statistics_")+new Date().toISOString().slice(0,10)+".xlsx");
    }catch(e){status.textContent="Експортът към Excel не успя: "+e.message;}
    finally{$("veStatsXLSX").disabled=busy||!report;}
  };

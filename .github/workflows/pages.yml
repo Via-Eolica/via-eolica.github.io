@@ -361,6 +361,17 @@ jobs:
           s=s.replace("</head>",'<link rel="stylesheet" href="statistics-charts.css?v=1">\n<script src="statistics-charts.js?v=1" defer></script>\n</head>',1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Install verified statistics for entire cadastral administrative scopes
+        run: |
+          set -euo pipefail
+          node tests/cadastre-scope-statistics.cjs
+          install -D -m 0644 data/cadastre-ne/scope-statistics.json _site/data/cadastre-ne/scope-statistics.json
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8").replace("regional-cadastre.js?v=ne20261226-5","regional-cadastre.js?v=ne20261227-6").replace("polygon-statistics.js?v=14","polygon-statistics.js?v=15").replace("statistics-charts.js?v=1","statistics-charts.js?v=2").replace("ve-language.js?v=3","ve-language.js?v=4")
+          p.write_text(s,encoding="utf-8")
+          PY
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py

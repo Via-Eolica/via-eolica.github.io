@@ -178,7 +178,69 @@ function layerFilter(codes,scopeCodes,field){
  return ["all",["in",["get","scope_ekatte"],["literal",scopeCodes]],["in",["to-string",["coalesce",["get",field],""]],["literal",codes]]];
 }
 function themeColor(field,values){return ["match",["to-string",["coalesce",["get",field],""]],...values.flatMap(x=>[x.code,x.color]),"#999999"];}
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox,labelMetrics,purposeGroup,purposeColor,NTP_GROUPS,NTP_FAMILIES};return;}
+// Whole-parcel administrative summaries are bound to the exact original manifest.
+const SCOPE_METHOD="Сума на записаните кадастрални площи (поле AREA)";
+const scopeEqual=(a,b)=>Math.abs(a-b)<=Math.max(.01,Math.max(Math.abs(a),Math.abs(b))*1e-10);
+const nonnegative=n=>Number.isFinite(n)&&n>=0;
+const numCount=n=>Number.isSafeInteger(n)&&n>=0;
+function validateScopeStatistics(data,manifest){
+ const fail=()=>{throw Error("Непълни или несъвместими кадастрални обобщения.");};
+ if(!data||data.schema!=="via-eolica-cadastre-scope-statistics-v1"||data.dataset_commit!==manifest.dataset_commit||data.area_basis!=="AREA_m2"||data.parcel_count!==manifest.parcel_count||data.part_count!==manifest.part_count||!nonnegative(data.area_m2)||!numCount(data.missing_area_count)||!data.lands||Object.keys(data.lands).length!==manifest.settlements.length)fail();
+ const totals={},expected={};
+ for(const theme of THEMES){
+  totals[theme.key]=new Map();expected[theme.key]=new Map();
+  for(const entry of manifest.classification[theme.key]){
+   const code=String(entry.code??"");expected[theme.key].set(code,(expected[theme.key].get(code)||0)+entry.count);
+  }
+ }
+ let count=0,area=0,missing=0;
+ for(const land of manifest.settlements){
+  const row=data.lands[land.code];
+  if(!row||row.n!==land.count||!nonnegative(row.a)||!numCount(row.missing)||row.missing>row.n)fail();
+  count+=row.n;area+=row.a;missing+=row.missing;
+  for(const theme of THEMES){
+   const key=theme.key,seen=new Set();let n=0,a=0,m=0;
+   if(!Array.isArray(row[key]))fail();
+   for(const cell of row[key]){
+    if(!Array.isArray(cell)||cell.length!==4)fail();
+    const [code,cn,ca,cm]=cell;
+    if(typeof code!=="string"||seen.has(code)||!expected[key].has(code)||!numCount(cn)||cn===0||!nonnegative(ca)||!numCount(cm)||cm>cn)fail();
+    seen.add(code);n+=cn;a+=ca;m+=cm;totals[key].set(code,(totals[key].get(code)||0)+cn);
+   }
+   if(n!==row.n||!scopeEqual(a,row.a)||m!==row.missing)fail();
+  }
+ }
+ if(count!==data.parcel_count||!scopeEqual(area,data.area_m2)||missing!==data.missing_area_count)fail();
+ for(const theme of THEMES)for(const [code,n] of expected[theme.key])if(totals[theme.key].get(code)!==n)fail();
+ return data;
+}
+function makeScopeReport(manifest,data,scope,themeIds){
+ const level=scope.level;
+ if(!["province","municipality","land"].includes(level)||!scope.province||(level!=="province"&&!scope.municipality)||(level==="land"&&!scope.land))throw Error("Избери пълен административен обхват.");
+ const filter={province:scope.province,municipality:level==="province"?"":scope.municipality,land:level==="land"?scope.land:""};
+ const lands=selection(manifest.settlements,filter);
+ if(!lands.length)throw Error("Няма кадастрални данни за избрания обхват.");
+ const themes=THEMES.filter(t=>themeIds.includes("cadastre-"+t.id));
+ if(!themes.length)throw Error("Избери поне един кадастрален слой.");
+ let totalArea=0,totalCount=0,missing=0;
+ for(const land of lands){const row=data.lands[land.code];totalArea+=row.a;totalCount+=row.n;missing+=row.missing;}
+ const summary=[];
+ for(const theme of themes){
+  const classes=palette(theme,manifest.classification[theme.key]),byClass=new Map(classes.map(x=>[x.code,x])),sums=new Map();
+  for(const land of lands)for(const [code,n,a,m] of data.lands[land.code][theme.key]){
+   const cell=sums.get(code)||[0,0,0];cell[0]+=n;cell[1]+=a;cell[2]+=m;sums.set(code,cell);
+  }
+  for(const item of classes){
+   const cell=sums.get(item.code);if(!cell)continue;
+   summary.push({layer:"Кадастър · "+theme.title,attribute:theme.title,category:item.label+(item.code?" ("+item.code+")":""),class_code:item.code,
+    count:cell[0],area_m2:cell[1],missing_area:cell[2],length_m:0,points:0,chartColor:byClass.get(item.code).color,method:SCOPE_METHOD});
+  }
+ }
+ const landName=level==="land"?lands[0].land:null;
+ return {mode:"cadastre-scope",scope:{...filter,level,landName},scope_name:landName||filter.municipality||filter.province,land_count:lands.length,parcel_count:totalCount,area_m2:totalArea,missing_area_count:missing,
+  summary,details:[],warnings:[],dataset_commit:manifest.dataset_commit,generated:new Date().toISOString(),method:SCOPE_METHOD};
+}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox,labelMetrics,purposeGroup,purposeColor,NTP_GROUPS,NTP_FAMILIES,validateScopeStatistics,makeScopeReport};return;}
 const blank=()=>({type:"FeatureCollection",features:[]});
 function loadPMTiles(){
  if(root.pmtiles?.Protocol)return Promise.resolve(root.pmtiles);
@@ -407,6 +469,17 @@ async function initialize(){
   statsCache={key,promise};
   try{return await promise;}catch(e){if(statsCache?.promise===promise)statsCache=null;throw e;}
  }
+ // Scope reports include all parcels in the selected original cadastral territories,
+ // independently of map zoom, theme visibility, and map class filters.
+ let scopeStatsPromise=null;
+ root.veCadastreScopeCatalog=()=>rows.map(({province,municipality,land,code})=>({province,municipality,land,code}));
+ root.veCadastreScopeReport=async(scope,themeIds)=>{
+  if(!scopeStatsPromise)scopeStatsPromise=fetch(new URL("scope-statistics.json?v="+manifest.dataset_commit,base)).then(r=>{
+   if(!r.ok)throw Error("Кадастралните обобщения не са достъпни.");
+   return r.json();
+  }).then(data=>validateScopeStatistics(data,manifest)).catch(e=>{scopeStatsPromise=null;throw e;});
+  return makeScopeReport(manifest,await scopeStatsPromise,scope,themeIds);
+ };
  root.veRegionalCadastreStatsSources=()=>states.map(s=>{
   const byClass=new Map(s.colors.map(x=>[x.code,x]));
   return {id:"cadastre-"+s.theme.id,name:"Кадастър · "+s.theme.title,selected:false,requiresScope:true,
