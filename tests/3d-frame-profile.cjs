@@ -7,11 +7,15 @@ const mode=process.env.PROFILE_MODE||"baseline";
  page.on("pageerror",e=>console.log("Browser:",e.message));
  if(mode==="candidate")await page.route("https://via-eolica.github.io/**",async route=>{
   const name=new URL(route.request().url()).pathname.slice(1);
-  if(["wind-projects.js","canopy-landscape-layer.js","turbine-shadows.js"].includes(name)){await route.fulfill({status:200,contentType:"application/javascript",body:fs.readFileSync(name,"utf8")});return;}
+  if(["wind-projects.js","canopy-landscape-layer.js","turbine-shadows.js","native-layer-controls.js","ve-language.js"].includes(name)){await route.fulfill({status:200,contentType:"application/javascript",body:fs.readFileSync(name,"utf8")});return;}
   if(name===""){const response=await route.fetch(),html=await response.text();const marker="(function(){\nif(!window.THREE)return;\nvar T=window.THREE, layer, ready=false, items=[]";
    const start=html.indexOf(marker),end=html.indexOf("function obsRefresh(){",start);
    assert.ok(start>=0&&end>start,"Original power hook not found");
-   await route.fulfill({response,body:html.slice(0,start)+fs.readFileSync("power-mesh-3d.js","utf8")+"\n"+html.slice(end)});return;}
+   let body=html.slice(0,start)+fs.readFileSync("power-mesh-3d.js","utf8")+"\n"+html.slice(end);
+   const modeHook="map.setLayoutProperty('buildings', 'visibility', (!d2 && bOn) ? 'visible' : 'none');",gridHook="if (map.getLayer('buildings')) map.setLayoutProperty('buildings', 'visibility', (OBS.on && window.wxMode === '3d') ? 'visible' : 'none');";
+   assert.ok(body.includes(modeHook)&&body.includes(gridHook),"Native buildings hooks not found");
+   body=body.replace(modeHook,"window.veSyncBuildings3D?.();").replace(gridHook,"window.veSyncBuildings3D?.();");
+   await route.fulfill({response,body});return;}
   await route.continue();
  });
  await page.goto("https://via-eolica.github.io/?3dprofile="+Date.now(),{waitUntil:"domcontentloaded",timeout:120000});
@@ -41,23 +45,30 @@ const mode=process.env.PROFILE_MODE||"baseline";
  async function measure(name){await page.evaluate(()=>window.veProfileStart());await page.waitForTimeout(5000);const result=await page.evaluate(()=>window.veProfileEnd());console.log("PROFILE",mode,name,JSON.stringify(result));assert.ok(result.frames>0&&result.layers["ve-wind-turbines-3d"]?.triangles_per_frame>0,"No actual rotating turbine draw");return result;}
  await measure("wind");
  await page.evaluate(()=>window.wxSetObs(true));await page.waitForFunction(()=>map.getLayer("via-power-mesh")&&OBS.busy===0,{},{timeout:90000}).catch(()=>{});
- await page.waitForTimeout(4500);await measure("wind+grid");
+ await page.waitForTimeout(4500);assert.equal(await page.evaluate(()=>map.getLayoutProperty("buildings","visibility")),"none","Grid must not enable buildings");await measure("wind+grid");
  await page.evaluate(()=>document.getElementById("veChmToggle").click());
  await page.waitForFunction(()=>map.getLayer("ve-chm-3d"),{},{timeout:90000});await page.waitForTimeout(18000);
  console.log("CHM",await page.locator("#veChmStatus").textContent());
  const all=await measure("wind+grid+canopy");
- if(process.env.DIAGNOSTIC==="1"){
-  await page.evaluate(()=>{for(const id of ["buildings","obs-3d"])if(map.getLayer(id))map.setPaintProperty(id,"fill-extrusion-opacity",1);});
-  await page.waitForTimeout(2000);await measure("opaque-extrusions");
-  await page.evaluate(()=>map.setLayoutProperty("buildings","visibility","none"));await page.waitForTimeout(2000);await measure("opaque-no-buildings");
-  await page.evaluate(()=>{map.setLayoutProperty("buildings","visibility","visible");if(map.getLayer("obs-3d"))map.setLayoutProperty("obs-3d","visibility","none");});
-  await page.waitForTimeout(2000);await measure("opaque-no-native-3d");
-  await page.evaluate(()=>{if(map.getLayer("obs-3d"))map.setLayoutProperty("obs-3d","visibility","visible");});
- }
+ // Building choice is independent of grid and canopy. Real layer must respond to its own checkbox.
+ await page.evaluate(()=>document.getElementById("veBuildings3dToggle").click());
+ await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="visible"&&OBS.on);
+ await page.evaluate(()=>window.wxSetObs(false));
+ await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="visible"&&!OBS.on);
+ await page.evaluate(()=>document.getElementById("veBuildings3dToggle").click());
+ await page.waitForFunction(()=>map.getLayoutProperty("buildings","visibility")==="none"&&!OBS.on);
+ await page.evaluate(()=>{if(!document.documentElement.lang.startsWith("en"))document.getElementById("langbtn").click();});
+ await page.waitForFunction(()=>document.querySelector("#veBuildings3dToggle+span")?.textContent==="3D buildings (OpenStreetMap)");
+ await page.evaluate(()=>{if(!document.documentElement.lang.startsWith("bg"))document.getElementById("langbtn").click();});
  await page.evaluate(()=>window.wxSetObs(false));await page.waitForTimeout(2500);await measure("wind+canopy");
  assert.ok(all.layers["via-power-mesh"]?.triangles_per_frame>0,"No real grid draw in combined test");
  assert.ok(all.layers["ve-chm-3d"]?.triangles_per_frame>0,"No real CHM draw in combined test");
  if(mode!=="baseline")assert.ok(all.layers["via-power-mesh"].triangles_per_frame<400000,"Grid workload not sufficiently reduced in real test scene");
- console.log("PASS real 3D layers measured together");
+ await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{window.wxSetObs(true);map.jumpTo({center:[27.58581,43.38313],zoom:16.5,pitch:61,bearing:12});});
+ await page.waitForTimeout(12000);
+ assert.equal(await page.evaluate(()=>map.getLayoutProperty("buildings","visibility")),"none");await measure("mobile-wind+grid+canopy");
+ await page.evaluate(()=>{window.wxSetMode("2d");});await page.waitForTimeout(750);
+ assert.equal(await page.evaluate(()=>map.getLayoutProperty("buildings","visibility")),"none");
+ console.log("PASS real 3D layers measured together, independent bilingual buildings switch, mobile and 2D cleanup");
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1);});

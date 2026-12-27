@@ -149,7 +149,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="native-layer-controls.js?v=1" defer></script>'
+          tag='<script src="native-layer-controls.js?v=2" defer></script>'
           if tag not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
@@ -383,7 +383,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=5")
+          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=6")
           assert "</head>" in s
           s=s.replace("</head>",'<script src="physical-scope-statistics.js?v=1" defer></script>\n</head>',1)
           p.write_text(s,encoding="utf-8")

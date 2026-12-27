@@ -346,6 +346,11 @@ with tempfile.TemporaryDirectory() as tmp:
     s=s.replace("</head>","<style>.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group{background:var(--glass-bg);border:1px solid var(--border);border-radius:19px;box-shadow:var(--shadow);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow:hidden}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button{width:36px;height:36px;background-color:transparent;border-radius:0}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button+button{border-top:1px solid var(--border)}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button:hover{background-color:var(--hover)}:root[data-theme=\"dark\"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group .maplibregl-ctrl-icon{filter:invert(1)}</style></head>",1)
     # True 3D power supports; retain upstream extrusion fallback if Three.js is unavailable.
     s=s.replace("</head>",'<script src="vendor/three-0.160.1.min.js"></script></head>',1)
+    # Decouple buildings from electrical network and 3D-mode switches.
+    building_mode = "map.setLayoutProperty('buildings', 'visibility', (!d2 && bOn) ? 'visible' : 'none');"
+    building_grid = "if (map.getLayer('buildings')) map.setLayoutProperty('buildings', 'visibility', (OBS.on && window.wxMode === '3d') ? 'visible' : 'none');"
+    assert building_mode in s and building_grid in s
+    s=s.replace(building_mode,"window.veSyncBuildings3D?.();",1).replace(building_grid,"window.veSyncBuildings3D?.();",1)
     obs_hook = "function obsRefresh(){"
     assert obs_hook in s
     subprocess.run(["node","--check","power-mesh-3d.js"],check=True)

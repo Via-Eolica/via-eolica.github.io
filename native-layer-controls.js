@@ -4,7 +4,7 @@
 "use strict";
 const DEFINITIONS=[
  {id:"veGridPanel",chip:"cbObs",title:"ЕП И ЕР МРЕЖА",label:"Електропреносна и електроразпределителна мрежа",
-  note:"Електропроводи, стълбове, мачти и други съоръжения. В 3D се показват и сградите."},
+  note:"Електропроводи, стълбове, мачти и други съоръжения."},
  {id:"veNaturaPanel",chip:"cbNat",title:"НАТУРА 2000",label:"Зони от Натура 2000",
   note:"Зони за птиците (SPA, A/C) и зони за местообитанията (SCI, B)."},
  {id:"veProtectedPanel",chip:"cbZzt",title:"ЗАЩИТЕНИ ТЕРИТОРИИ",label:"Защитени територии",
@@ -38,6 +38,14 @@ function section(def){
    root.classList.toggle("ve-layer-loading",original.classList.contains("loading"));
  });
  observer.observe(original,{attributes:true,attributeFilter:["class"]});
+ if(def.chip==="cbObs"){
+   const buildings=document.createElement("label");buildings.className="ve-native-label";
+   const toggle=document.createElement("input");toggle.type="checkbox";toggle.id="veBuildings3dToggle";
+   toggle.checked=window.veBuildings3DEnabled?.()===true;
+   const title=document.createElement("span");title.textContent="3D сгради (OpenStreetMap)";
+   buildings.append(toggle,title);details.insertBefore(buildings,text);
+   toggle.addEventListener("change",()=>window.veSetBuildings3D?.(toggle.checked));
+ }
  if(def.chip==="cbNat"){
     
    label.remove();text.remove();

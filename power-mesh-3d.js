@@ -31,6 +31,19 @@ function cellKey(x,y,chunk){return Math.floor(x/chunk)+"/"+Math.floor(y/chunk);}
 // screen-space multiplier at high pitch, and retain every original subdivision close up.
 function sagSegments(sag,zoom,pitch){if(zoom>=17)return 24;const pixelsPerMercator=512*2**Math.ceil(zoom),perspective=pitch>65?8:4;return Math.min(24,Math.max(4,Math.ceil(Math.sqrt(sag*pixelsPerMercator*perspective/.20))));}
 if(typeof module==="object"&&module.exports){module.exports={appendWire,cellKey,sagSegments};return;}
+// Buildings are independent of the electrical infrastructure. They were previously
+// enabled implicitly by the grid switch, adding a large native-rendering workload.
+let buildingsEnabled=false;
+try{buildingsEnabled=localStorage.getItem("veBuildings3D")==="1";}catch(_){}
+window.veBuildings3DEnabled=()=>buildingsEnabled;
+window.veSyncBuildings3D=()=>{
+ if(!map.getLayer("buildings"))return;
+ const visibility=buildingsEnabled&&window.wxMode==="3d"?"visible":"none";
+ if(map.getLayoutProperty("buildings","visibility")!==visibility)map.setLayoutProperty("buildings","visibility",visibility);
+};
+window.veSetBuildings3D=enabled=>{buildingsEnabled=!!enabled;try{localStorage.setItem("veBuildings3D",buildingsEnabled?"1":"0");}catch(_){}window.veSyncBuildings3D();};
+map.on("style.load",window.veSyncBuildings3D);
+map.on("load",window.veSyncBuildings3D);
 if(!window.THREE)return;
 var T=window.THREE, layer, ready=false, items=[], scene, renderer, camera, meshes=[], origin, rebuildTimer=0, chunk=0;
 var projectionOffset=new T.Matrix4(),wireMaterial=new T.MeshBasicMaterial({color:0x808080});

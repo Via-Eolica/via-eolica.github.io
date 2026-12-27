@@ -974,6 +974,7 @@ Object.assign(dictionary,{
  "Невалиден идентификатор": "Invalid identifier",
  "Физически блокове (2025)": "Physical blocks (2025)"
 });
+Object.assign(dictionary,{"3D сгради (OpenStreetMap)":"3D buildings (OpenStreetMap)","Електропроводи, стълбове, мачти и други съоръжения.":"Power lines, poles, masts and other infrastructure."});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");
