@@ -233,7 +233,7 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="physical-blocks-statistics.js?v=11" defer></script>\n<script src="spatial-statistics-core.js?v=1" defer></script>\n<script src="spatial-statistics-sources.js?v=1" defer></script>\n<script src="viewshed-zonal-core.js?v=1" defer></script>\n<script src="viewshed-zonal-statistics.js?v=1" defer></script>\n<script src="polygon-statistics.js?v=13" defer></script>'
+          tag='<script src="physical-blocks-statistics.js?v=11" defer></script>\n<script src="spatial-statistics-core.js?v=1" defer></script>\n<script src="spatial-statistics-sources.js?v=1" defer></script>\n<script src="viewshed-zonal-core.js?v=2" defer></script>\n<script src="viewshed-zonal-statistics.js?v=2" defer></script>\n<script src="polygon-statistics.js?v=13" defer></script>'
           if tag not in s:
               s=s.replace("</body>",tag+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
@@ -386,7 +386,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
-          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=7").replace("polygon-statistics.js?v=16","polygon-statistics.js?v=17").replace("regional-cadastre.js?v=ne20261227-6","regional-cadastre.js?v=ne20261227-7").replace("viewshed.js?v=8","viewshed.js?v=9")
+          s=p.read_text(encoding="utf-8").replace("polygon-statistics.js?v=15","polygon-statistics.js?v=16").replace("statistics-charts.js?v=2","statistics-charts.js?v=3").replace("ve-language.js?v=4","ve-language.js?v=7").replace("polygon-statistics.js?v=16","polygon-statistics.js?v=18").replace("regional-cadastre.js?v=ne20261227-6","regional-cadastre.js?v=ne20261227-7").replace("viewshed.js?v=8","viewshed.js?v=9")
           assert "</head>" in s
           s=s.replace("</head>",'<script src="physical-scope-statistics.js?v=1" defer></script>\n</head>',1)
           p.write_text(s,encoding="utf-8")

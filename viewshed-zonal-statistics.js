@@ -64,6 +64,65 @@ function mount(host,onChange){
  };
 }
 function place(r){return tr(r.name,r.en||r.name)+(r.ekatte?" ("+r.ekatte+")":"");}
+// Keep exact number of visible turbines, not the coarser display palette bins.
+function bandLabel(b){return b.uncertain?"≥ "+fmt(b.visible_turbines)+" "+tr("(несигурно)","(uncertain)"):fmt(b.visible_turbines);}
+function bandColor(b,max){
+ const C=root.VeViewshedCore;
+ if(b.uncertain)return C?.UNKNOWN?"rgb("+C.UNKNOWN.join(",")+")":"#999";
+ if(!b.visible_turbines)return "#b8bec4";
+ const bins=C?.bins(max)||[];
+ const color=bins.find(x=>b.visible_turbines>=x.min&&b.visible_turbines<=x.max)?.color;
+ return color?"rgb("+color.join(",")+")":"#176b73";
+}
+function exportBands(report){
+ const scopes=new Map(report.rows.map(r=>[r.key,r]));
+ return report.bands.slice().sort((a,b)=>a.scope.localeCompare(b.scope)||a.visible_turbines-b.visible_turbines||Number(a.uncertain)-Number(b.uncertain)).map(b=>{
+  const r=scopes.get(b.scope),m=report.metadata;
+  return {source:report.source,scope_level:report.level,scope_code:r.key,scope_name:r.name,province:r.province,municipality:r.municipality,ekatte:r.ekatte,
+   visible_turbines_confirmed:b.visible_turbines,count_is_exact:!b.uncertain,area_geometry_m2:b.area_m2,area_dka:b.area_m2/1000,area_ha:b.area_m2/10000,area_basis_m2:b.basis_m2,
+   area_basis:report.basis,percent_of_scope_layer:r.total_area_m2>0?100*b.basis_m2/r.total_area_m2:null,percent_within_radius:r.radius_m2>0?100*b.area_m2/r.radius_m2:null,
+   total_scope_layer_m2:r.total_area_m2,scope_radius_geometry_m2:r.radius_m2,wind_farms:m.park,radius_km:m.radius,actual_cell_m:m.cell,turbines_in_scenario:m.n,target:m.target,include_canopy:m.includeCanopy,generated_utc:report.generated};
+ });
+}
+function downloadBands(report){
+ const rows=exportBands(report),keys=Object.keys(rows[0]||{visible_turbines_confirmed:0,area_dka:0});
+ function csv(v){if(typeof v==="number")return Number.isFinite(v)?String(v):"";let s=String(v??"");if(/^[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
+ const raw=[keys.map(csv).join(";"),...rows.map(r=>keys.map(k=>csv(r[k])).join(";"))].join("\r\n");
+ const url=URL.createObjectURL(new Blob(["\uFEFF"+raw],{type:"text/csv;charset=utf-8"}));
+ const a=node("a");a.href=url;a.download="Via_Eolica_visible_turbine_count_"+new Date().toISOString().slice(0,10)+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function renderBands(host,report){
+ const section=node("section");section.id="veStatsViewshedCountSection";section.style.cssText="display:grid;gap:8px;min-width:0;margin:8px 0";
+ section.append(node("h3",tr("Площ по брой видими ВГ","Area by number of visible turbines")),
+  node("small",tr("Всяка площ се отчита еднократно според броя видими ВГ в изчислителната клетка. ≥ означава потвърден минимум, когато има неизвестни линии на видимост. Извън радиуса не се класифицира като нула.","Each area is counted once by the visible turbine count in the calculation cell. ≥ denotes a confirmed minimum where some sight lines are unknown. Outside the radius is not classified as zero.")));
+ const label=node("label",tr("Административна единица","Administrative unit")),select=node("select");select.id="veStatsViewshedCountScope";select.setAttribute("aria-label",label.textContent);label.htmlFor=select.id;
+ select.append(new Option(tr("Всички обхванати единици","All covered units"),""));
+ for(const r of report.rows){const opt=new Option(place(r),r.key);opt.dataset.vePlace="";opt.dataset.vePlaceEn=r.en?r.en+(r.ekatte?" ("+r.ekatte+")":""):"";select.append(opt);}
+ const actions=node("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:6px;align-items:center";
+ const csv=node("button",tr("CSV по брой ВГ","CSV by turbine count"));csv.type="button";csv.id="veStatsViewshedBandsCSV";csv.onclick=()=>downloadBands(report);actions.append(label,select,csv);section.append(actions);
+ const scroll=node("div");scroll.style.cssText="overflow:auto;max-height:420px;min-width:0";
+ const table=node("table"),thead=node("thead"),trh=node("tr"),body=node("tbody");table.id="veStatsViewshedCountTable";
+ for(const title of [tr("Видими ВГ","Visible turbines"),tr("Площ (дка)","Area (daa)"),tr("Дял от слоя (%)","Share of layer (%)"),tr("Дял в радиуса (%)","Share in radius (%)")])trh.append(node("th",title));
+ thead.append(trh);table.append(thead,body);scroll.append(table);section.append(scroll);host.append(section);
+ function paint(){
+  const key=select.value,scopes=key?report.rows.filter(x=>x.key===key):report.rows;
+  const radius=scopes.reduce((a,r)=>a+r.radius_m2,0),total=scopes.reduce((a,r)=>a+r.total_area_m2,0),group=new Map();
+  for(const band of report.bands){if(key&&band.scope!==key)continue;const code=band.visible_turbines+":"+Number(band.uncertain);let r=group.get(code);if(!r){r={...band,area_m2:0,basis_m2:0};group.set(code,r);}r.area_m2+=band.area_m2;r.basis_m2+=band.basis_m2;}
+  const values=[...group.values()].sort((a,b)=>a.visible_turbines-b.visible_turbines||Number(a.uncertain)-Number(b.uncertain));body.replaceChildren();
+  for(const b of values){
+   const row=node("tr"),cell=node("td"),sw=node("span");
+   sw.style.cssText="display:inline-block;width:10px;height:10px;border:1px solid #999;margin-right:5px;border-radius:2px;background:"+bandColor(b,report.metadata.n);
+   cell.append(sw,document.createTextNode(bandLabel(b)));row.append(cell);
+   const area=node("td",fmt(b.area_m2/1000));
+   const bar=node("div");bar.style.cssText="height:4px;margin-top:3px;background:"+bandColor(b,report.metadata.n)+";width:"+(radius>0?100*b.area_m2/radius:0)+"%;min-width:0;border-radius:2px";
+   area.append(bar);row.append(area,node("td",fmt(total>0?100*b.basis_m2/total:null)),node("td",fmt(radius>0?100*b.area_m2/radius:null)));
+   body.append(row);
+  }
+  const totalRow=node("tr");for(const v of [tr("Общо в радиуса","Total in radius"),fmt(radius/1000),fmt(total>0?100*values.reduce((a,b)=>a+b.basis_m2,0)/total:null),fmt(radius>0?100:null)])totalRow.append(node("td",v));totalRow.style.fontWeight="bold";body.append(totalRow);
+ }
+ select.onchange=paint;paint();
+ return key=>{select.value=key;paint();section.scrollIntoView({block:"nearest",behavior:"smooth"});};
+}
 function render(host,report){
  const isCad=report.source==="cadastre",meta=report.metadata;
  const head=node("p",nameSource(report.source)+" · "+levelName(report.level)+" · "+meta.park+" · "+meta.radius+" km · "+meta.cell+" m");
@@ -75,8 +134,9 @@ function render(host,report){
   const b=node("div");b.style.cssText="border:1px solid var(--border,#bbb);border-radius:8px;padding:8px";b.append(node("small",label),node("strong",value));b.lastChild.style.display="block";summary.append(b);
  }
  host.append(summary);
+ const showCountScope=renderBands(host,report);
  const table=node("table"),thead=node("thead"),trh=node("tr"),body=node("tbody"),dka=tr("дка","daa");
- const labels=[levelName(report.level),tr("Обща площ на слоя","Total layer area")+" ("+dka+")",tr("Площ в радиуса","Area in radius")+" ("+dka+")",tr("Видима площ","Visible area")+" ("+dka+")",tr("Дял от слоя (%)","Share of layer (%)"),tr("Дял в радиуса (%)","Share in radius (%)"),tr("Без видимост","Not visible")+" ("+dka+")",tr("Несигурна площ","Uncertain area")+" ("+dka+")",isCad?tr("Видими / всички имоти","Visible / all parcels"):tr("Видими / всички ФБ","Visible / all blocks")];
+ const labels=[levelName(report.level),tr("Обща площ на слоя","Total layer area")+" ("+dka+")",tr("Площ в радиуса","Area in radius")+" ("+dka+")",tr("Видима площ","Visible area")+" ("+dka+")",tr("Дял от слоя (%)","Share of layer (%)"),tr("Дял в радиуса (%)","Share in radius (%)"),tr("Макс. потвърдени ВГ","Max confirmed turbines"),tr("Без видимост","Not visible")+" ("+dka+")",tr("Несигурна площ","Uncertain area")+" ("+dka+")",isCad?tr("Видими / всички имоти","Visible / all parcels"):tr("Видими / всички ФБ","Visible / all blocks")];
  if(report.level==="land")labels.splice(1,0,tr("Община / област","Municipality / province"));
  for(const label of labels){const th=node("th",label);trh.append(th);}thead.append(trh);table.append(thead,body);host.append(table);
  const filter=node("input");filter.type="search";filter.placeholder=tr("Търси административна единица","Search administrative unit");filter.setAttribute("aria-label",filter.placeholder);host.insertBefore(filter,table);
@@ -85,9 +145,9 @@ function render(host,report){
   const q=filter.value.trim().toLocaleLowerCase(),matching=report.rows.filter(r=>[r.name,r.en,r.ekatte,r.municipality,r.province].join(" ").toLocaleLowerCase().includes(q));
   body.replaceChildren();count.textContent=tr("Показани: ","Shown: ")+Math.min(matching.length,200)+"/"+matching.length+tr(" · Експортът съдържа всички."," · Export includes all rows.");
   for(const r of matching.slice(0,200)){
-   const trr=node("tr"),values=[place(r),fmt(r.total_area_m2/1000),fmt(r.radius_m2/1000),fmt(r.visible_m2/1000),fmt(r.visible_percent),fmt(r.visible_in_radius_percent),fmt(r.screened_m2/1000),fmt(r.unknown_m2/1000),fmt(r.visible_count)+" / "+fmt(r.total_count)];
+   const trr=node("tr"),values=[place(r),fmt(r.total_area_m2/1000),fmt(r.radius_m2/1000),fmt(r.visible_m2/1000),fmt(r.visible_percent),fmt(r.visible_in_radius_percent),fmt(r.max_visible_turbines),fmt(r.screened_m2/1000),fmt(r.unknown_m2/1000),fmt(r.visible_count)+" / "+fmt(r.total_count)];
    if(report.level==="land")values.splice(1,0,r.municipality+" / "+r.province);
-   for(const v of values)trr.append(node("td",v));body.append(trr);
+   for(const [i,v] of values.entries()){const td=node("td");if(i===0){const b=node("button",v);b.type="button";b.style.cssText="text-align:left;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;padding:0";b.onclick=()=>showCountScope(r.key);td.append(b);}else td.textContent=v;trr.append(td);}body.append(trr);
   }
  }
  filter.oninput=rows;rows();
@@ -110,9 +170,10 @@ function exportRows(report){
  return report.rows.map(r=>({source:report.source,scope_level:report.level,scope_code:r.key,scope_name:r.name,province:r.province,municipality:r.municipality,ekatte:r.ekatte,
   land_count:r.land_count,total_features:r.total_count,total_scope_layer_area_m2:r.total_area_m2,area_basis:report.basis,features_without_recorded_area:r.missing_area,
   features_in_radius:r.in_radius_count,visible_features:r.visible_count,features_with_uncertain_area:r.unknown_count,visible_features_percent:r.total_count?100*r.visible_count/r.total_count:null,
+  max_confirmed_visible_turbines:r.max_visible_turbines,mean_confirmed_visible_turbines:r.mean_confirmed_turbines,area_with_uncertain_turbine_count_m2:r.uncertain_count_m2,
   radius_geometry_m2:r.radius_m2,visible_geometry_m2:r.visible_m2,visible_geometry_dka:r.visible_m2/1000,visible_geometry_ha:r.visible_m2/10000,screened_geometry_m2:r.screened_m2,uncertain_geometry_m2:r.unknown_m2,
   radius_basis_m2:r.radius_basis_m2,visible_basis_m2:r.visible_basis_m2,uncertain_basis_m2:r.unknown_basis_m2,visible_percent_of_scope_layer:r.visible_percent,percent_of_scope_layer_in_radius:r.radius_percent,visible_percent_within_radius:r.visible_in_radius_percent,uncertain_percent_of_scope_layer:r.unknown_percent,
   wind_farms:m.park,radius_km:m.radius,actual_cell_m:m.cell,turbines:m.n,observer_height_m:m.eyeHeight,target:m.target,include_canopy:m.includeCanopy,source_revision:report.revision,generated_utc:report.generated}));
 }
-root.VeViewshedZonalUI={mount,render,exportRows,method};
+root.VeViewshedZonalUI={mount,render,exportRows,exportBands,method};
 })(window);

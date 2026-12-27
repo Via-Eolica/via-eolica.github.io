@@ -12,7 +12,7 @@ const scripts=[...newScripts,"viewshed.js","polygon-statistics.js","physical-blo
    const name=new URL(route.request().url()).pathname.slice(1);
    if(scripts.includes(name)){await route.fulfill({status:200,contentType:"application/javascript",body:fs.readFileSync(name,"utf8")});return;}
    if(name===""){const response=await route.fetch(),html=await response.text();const marker=html.match(/<script src="polygon-statistics\.js\?v=[^"]+" defer><\/script>/)?.[0];assert.ok(marker);
-    const body=html.replace(marker,newScripts.map(s=>'<script src="'+s+'?v=1" defer></script>').join("\n")+"\n"+marker);
+    const body=newScripts.every(s=>html.includes(s+"?"))?html:html.replace(marker,newScripts.map(s=>'<script src="'+s+'?v=1" defer></script>').join("\n")+"\n"+marker);
     await route.fulfill({response,body});return;}
    await route.continue();
   });
@@ -43,16 +43,28 @@ const scripts=[...newScripts,"viewshed.js","polygon-statistics.js","physical-blo
     assert.ok(+r.visible_features<=+r.features_in_radius&&+r.features_in_radius<=+r.total_features);
     assert.ok(Math.abs(+r.radius_geometry_m2-(+r.visible_geometry_m2+ +r.screened_geometry_m2+ +r.uncertain_geometry_m2))<.1);
    }
+   const bandsPromise=page.waitForEvent("download");await page.locator("#veStatsViewshedBandsCSV").click();const bandsFile=await bandsPromise;const bands=parseCSV(fs.readFileSync(await bandsFile.path(),"utf8"));
+   assert.ok(bands.length>rows.length,"Expected multiple distinct turbine counts");
+   const byScope=new Map(),byCount=new Map();
+   for(const b of bands){
+     assert.ok(Number.isInteger(+b.visible_turbines_confirmed)&&+b.visible_turbines_confirmed>=0&&+b.visible_turbines_confirmed<=metadata.n);
+     assert.ok(+b.area_geometry_m2>0);assert.ok(["true","false"].includes(b.count_is_exact));
+     let a=byScope.get(b.scope_code);if(!a){a={total:0,visible:0,max:0};byScope.set(b.scope_code,a);}a.total+=+b.area_geometry_m2;if(+b.visible_turbines_confirmed>0)a.visible+=+b.area_geometry_m2;a.max=Math.max(a.max,+b.visible_turbines_confirmed);
+     const k=b.visible_turbines_confirmed+":"+b.count_is_exact;byCount.set(k,(byCount.get(k)||0)+ +b.area_geometry_m2);
+   }
+   for(const r of rows){const a=byScope.get(r.scope_code);assert.ok(a);assert.ok(Math.abs(a.total- +r.radius_geometry_m2)<.1);assert.ok(Math.abs(a.visible- +r.visible_geometry_m2)<.1);assert.equal(a.max,+r.max_confirmed_visible_turbines);}
+   assert.ok(byCount.size>2,"Actual analysis should have several distinct visible turbine counts");
+   console.log("COUNT DISTRIBUTION",source,level,JSON.stringify({bands:bands.length,distinctCounts:byCount.size,max:Math.max(...bands.map(b=>+b.visible_turbines_confirmed))}));
    const visible=rows.reduce((a,r)=>a+ +r.visible_geometry_m2,0),radius=rows.reduce((a,r)=>a+ +r.radius_geometry_m2,0),count=rows.reduce((a,r)=>a+ +r.visible_features,0);
-   assert.ok(visible>0&&count>0);console.log("MEASURE",source,level,JSON.stringify({rows:rows.length,visible_m2:visible,radius_m2:radius,visible_features:count}));return {rows,visible,radius,count};
+   assert.ok(visible>0&&count>0);console.log("MEASURE",source,level,JSON.stringify({rows:rows.length,visible_m2:visible,radius_m2:radius,visible_features:count}));return {rows,visible,radius,count,byCount};
   }
-  const eq=(a,b)=>{assert.ok(Math.abs(a.visible-b.visible)<.1);assert.ok(Math.abs(a.radius-b.radius)<.1);assert.equal(a.count,b.count);};
+  const eq=(a,b)=>{assert.ok(Math.abs(a.visible-b.visible)<.1);assert.ok(Math.abs(a.radius-b.radius)<.1);assert.equal(a.count,b.count);assert.equal(a.byCount.size,b.byCount.size);for(const [k,v] of a.byCount)assert.ok(Math.abs(v-b.byCount.get(k))<.1,k);};
   const fb=await report("physical","land");eq(fb,await report("physical","municipality"));eq(fb,await report("physical","province"));
   const cad=await report("cadastre","land");eq(cad,await report("cadastre","municipality"));eq(cad,await report("cadastre","province"));
   assert.equal(await page.locator("#veStatsResults .ve-chart-ring").count()>0,true);
   await page.evaluate(()=>{if(!document.documentElement.lang.startsWith("en"))document.getElementById("langbtn").click();});
   await page.waitForFunction(()=>document.querySelector("#veStatsViewshedSource option:checked")?.textContent.includes("Cadastre"));
-  await page.setViewportSize({width:390,height:844});assert.equal(await page.locator("#veStatsResults table").count(),1);
-  console.log("PASS real computed radius, original FB and cadastre geometries, reconciliation across all three administrative levels, CSV, charts, bilingual controls and mobile layout.");
+  await page.setViewportSize({width:390,height:844});assert.equal(await page.locator("#veStatsViewshedCountTable").count(),1);assert.ok(await page.locator("#veStatsViewshedCountTable tbody tr").count()>3);
+  console.log("PASS real count-by-area distributions, original FB and cadastre, identical count bins across all three levels, CSV, charts, bilingual controls and mobile layout.");
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

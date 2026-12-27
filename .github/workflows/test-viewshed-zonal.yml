@@ -1,7 +1,7 @@
 name: Test viewshed administrative intersections
 on:
   push:
-    branches: [feature/viewshed-zonal-20261227, test/viewshed-zonal-live-20261227]
+    branches: [feature/viewshed-turbine-count-20261227, test/viewshed-turbine-count-live-20261227]
     paths:
       - 'viewshed*.js'
       - 'polygon-statistics.js'
@@ -36,7 +36,7 @@ jobs:
           node tests/viewshed-zonal.cjs
           npm install --no-save --no-audit --no-fund playwright-core@1.58.2
       - name: Wait for publicly deployed assets
-        if: github.ref_name == 'test/viewshed-zonal-live-20261227'
+        if: github.ref_name == 'test/viewshed-turbine-count-live-20261227'
         run: |
           set -euo pipefail
           for i in $(seq 1 80); do
@@ -51,4 +51,4 @@ jobs:
       - name: Run real viewshed and original polygon intersections
         run: |
           export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
-          if [ "${{ github.ref_name }}" = "test/viewshed-zonal-live-20261227" ]; then PROFILE_MODE=live node tests/viewshed-zonal-live.cjs; else PROFILE_MODE=candidate node tests/viewshed-zonal-live.cjs; fi
+          if [ "${{ github.ref_name }}" = "test/viewshed-turbine-count-live-20261227" ]; then PROFILE_MODE=live node tests/viewshed-zonal-live.cjs; else PROFILE_MODE=candidate node tests/viewshed-zonal-live.cjs; fi

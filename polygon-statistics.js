@@ -697,6 +697,7 @@ function init(){
      X.utils.book_append_sheet(book,X.utils.json_to_sheet(summaryRows(current)),uiText("Обобщение"));
      if(!["cadastre-scope","physical-scope","viewshed-zonal"].includes(current.mode))X.utils.book_append_sheet(book,X.utils.json_to_sheet(current.details.map(x=>({...x,layer:uiText(x.layer),attribute:uiText(x.attribute),method:uiText(x.method)}))),uiText("Пресичания"));
      if(current.mode==="viewshed-zonal"){
+       X.utils.book_append_sheet(book,X.utils.json_to_sheet(window.VeViewshedZonalUI.exportBands(current)),tView("Брой видими ВГ","Visible turbine count"));
        X.utils.book_append_sheet(book,X.utils.json_to_sheet(current.classes.map(c=>({scope_code:c.scope,category:uiText(c.category),visible_area_m2:c.visible_m2,visible_features:c.count,legend_color:c.color}))),tView("Класове","Classes"));
        X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([[tView("Методика","Method"),window.VeViewshedZonalUI.method(current.source)],["Radius (km)",current.metadata.radius],["Cell (m)",current.metadata.cell],["Source revision",current.revision],["Generated UTC",current.generated]]),uiText("Методика"));
      }else if(current.mode==="physical-scope")X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([
