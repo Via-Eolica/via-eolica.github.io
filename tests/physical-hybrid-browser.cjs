@@ -71,7 +71,9 @@ const oldRequests=[];
   await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="overview"&&map.getLayoutProperty("ve-physical-2025-detail-fill","visibility")==="none"&&map.getLayoutProperty("ve-physical-2025-fill","visibility")==="visible",{},{timeout:60000});
   // Verify the visible, cascading administrative controls against the same checked index.
   await page.waitForFunction(()=>window.vePhysicalMapScopeState?.().ready,{},{timeout:120000});
-  await page.evaluate(()=>{const b=document.getElementById("veThemeAccordion-land");if(b?.getAttribute("aria-expanded")==="false")b.click();});
+  if(!await page.locator("#panel").isVisible())await page.locator("#menubtn").click();
+  const landTab=page.locator("#veThemeAccordion-land");await landTab.waitFor();if(await landTab.getAttribute("aria-expanded")==="false")await landTab.click();
+  await page.locator("#vePhysicalScope").waitFor({state:"visible",timeout:15000});
   assert.ok(await page.locator("#vePhysicalScope").isVisible(),"Administrative controls must be visible in Land use");
   const province=page.locator("#vePhysicalProvince"),municipality=page.locator("#vePhysicalMunicipality"),land=page.locator("#vePhysicalLand");
   assert.equal(await province.locator("option").count(),29);
