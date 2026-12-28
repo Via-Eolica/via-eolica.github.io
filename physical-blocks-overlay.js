@@ -241,14 +241,13 @@ function start(){
  function onClick(e){
    if(window.veCadastreOwnsClick?.(e))return;
    const f=e.features?.[0];if(!f)return;
+   let properties;
+   try{properties=window.VePhysicalDetail.correctProperties(f.properties);}
+   catch(error){console.error("Physical block attributes:",error);return;}
    const box=document.createElement("div");
    const title=document.createElement("strong");title.textContent="Физически блок (МЗХ, 2025)";box.append(title);
-   const usage=document.createElement("div");usage.textContent="USAGEBUL: "+String(f.properties?.USAGEBUL??"Няма данни");
-   usage.style.cssText="font-weight:600;margin:5px 0";box.append(usage);
-   const code=String(f.properties?.PHBIDENT??"").match(/^(\d{5})-/)?.[1];
-   if(code){const verified=document.createElement("div");verified.textContent="ЕКАТТЕ (PHBIDENT): "+code;box.append(verified);}
-   Object.entries(f.properties||{}).slice(0,24).forEach(([k,v])=>{
-     const row=document.createElement("div");row.textContent=k+": "+String(v);box.append(row);
+   Object.entries(properties).slice(0,24).forEach(([k,v])=>{
+     const row=document.createElement("div");row.textContent=k+": "+String(v);if(k==="USAGEBUL")row.style.cssText="font-weight:600;margin:5px 0";box.append(row);
    });
    new maplibregl.Popup({maxWidth:"360px"}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);
  }

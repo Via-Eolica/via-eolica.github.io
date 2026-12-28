@@ -33,10 +33,15 @@ const oldRequests=[];
   await page.evaluate(()=>{map.jumpTo({center:[28.25,43.42],zoom:10,pitch:0,bearing:0});const d=document.getElementById("vePhysicalPanel").querySelector("details");if(d)d.open=true;document.getElementById("vePhysicalEnabled").checked=true;document.getElementById("vePhysicalEnabled").dispatchEvent(new Event("change"));});
   await page.waitForFunction(()=>map.getLayer("ve-physical-2025-fill")&&map.isSourceLoaded("ve-physical-2025")&&window.vePhysicalDetailState().mode==="overview"&&map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-fill"]}).length>0,{},{timeout:120000});
   console.log("PASS overview zoom 10",await page.evaluate(()=>map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-fill"]}).length));
+  // Click a real overview polygon: the sole EKATTE row must be the PHBIDENT prefix.
+  const click=await page.evaluate(()=>{const r=map.getCanvas().getBoundingClientRect();for(let x=420;x<=580;x+=12)for(let y=270;y<=430;y+=12){const f=map.queryRenderedFeatures([x,y],{layers:["ve-physical-2025-fill"]})[0];if(f?.properties?.PHBIDENT&&String(f.properties.PHBIDENT).slice(0,5)!=="87374")return {x:r.left+x,y:r.top+y,code:String(f.properties.PHBIDENT).slice(0,5)};}return null;});
+  assert.ok(click,"A real overview block with different EKATTE exists");await page.mouse.click(click.x,click.y);
+  await page.waitForFunction(code=>[...document.querySelectorAll(".maplibregl-popup-content")].some(el=>{const rows=[...el.querySelectorAll("div")].filter(r=>r.childElementCount===0);return rows.filter(r=>r.textContent.startsWith("EKATTE:")).length===1&&rows.some(r=>r.textContent==="EKATTE: "+code)&&!el.textContent.includes("ЕКАТТЕ (PHBIDENT)")&&!el.textContent.includes("EKATTE: 87374");}),click.code,{timeout:20000});
+  await page.evaluate(()=>document.querySelectorAll(".maplibregl-popup-close-button").forEach(b=>b.click()));console.log("PASS real overview popup has a single corrected EKATTE",click.code);
   await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:12.5,pitch:0,bearing:0}));
   await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="detail"&&window.vePhysicalDetailState().count>0&&map.isSourceLoaded("ve-physical-2025-detail")&&map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-detail-fill"]}).length>0,{},{timeout:120000});
   let state=await page.evaluate(()=>({state:window.vePhysicalDetailState(),overview:map.getLayoutProperty("ve-physical-2025-fill","visibility"),detail:map.getLayoutProperty("ve-physical-2025-detail-fill","visibility"),sample:map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-detail-fill"]})[0].properties}));
-  console.log("PASS original detail",JSON.stringify(state));assert.equal(state.overview,"none");assert.equal(state.detail,"visible");assert.ok(/^\d{5}-\d+$/.test(state.sample.PHBIDENT));assert.equal(String(state.sample.EKATTE),"87374");
+  console.log("PASS original detail",JSON.stringify(state));assert.equal(state.overview,"none");assert.equal(state.detail,"visible");assert.ok(/^\d{5}-\d+$/.test(state.sample.PHBIDENT));assert.equal(String(state.sample.EKATTE),String(state.sample.PHBIDENT).slice(0,5));
   await page.evaluate(()=>{const b=[...document.querySelectorAll("#vePhysicalPanel button")].find(x=>x.textContent==="Нито един"||x.textContent==="None");if(!b)throw Error("Missing class-clear button: "+document.getElementById("vePhysicalPanel").innerText);b.click();});
   assert.ok(JSON.stringify(await page.evaluate(()=>map.getFilter("ve-physical-2025-detail-fill"))).includes("__VE_NO_USAGES_SELECTED__"));
   await page.evaluate(()=>[...document.querySelectorAll("#vePhysicalPanel button")].find(x=>x.textContent==="Всички"||x.textContent==="All").click());
@@ -62,9 +67,13 @@ const oldRequests=[];
     const same=previous.size===current.size&&[...previous].every(([id,line])=>current.get(id)===line);
     const polygon=t.bboxPolygon(bounds),expected=new Map(),actual=new Map();
     for(const [id,line] of previous){const cut=t.intersect(polygon,JSON.parse(line));if(cut){const a=t.area(cut);if(a>0)expected.set(id,a);}}
-    await window.vePhysicalStatsSource({includeHidden:true,allClasses:true}).processPolygon(polygon,t,x=>actual.set(x.props.PHBIDENT,x.area),()=>{});
+    const source=window.vePhysicalStatsSource({includeHidden:true,allClasses:true});
+    await source.processPolygon(polygon,t,x=>{if(x.props.EKATTE!==String(x.props.PHBIDENT).slice(0,5))throw Error("Uncorrected EKATTE in polygon analysis");actual.set(x.props.PHBIDENT,x.area);},()=>{});
+    const operational=await source.fetchData({bbox:bounds,t});
+    for(const f of operational.features){const original=JSON.parse(previous.get(f.properties.PHBIDENT));if(f.properties.EKATTE!==String(f.properties.PHBIDENT).slice(0,5)||JSON.stringify(f.geometry)!==JSON.stringify(original.geometry)||JSON.stringify(f.properties)!==JSON.stringify({...original.properties,EKATTE:String(original.properties.PHBIDENT).slice(0,5)}))throw Error("EKATTE correction changed other attributes or geometry");}
+    if(operational.features.length!==previous.size)throw Error("Corrected operational feature count mismatch");
     let maxDelta=0;for(const [id,a] of expected){if(!actual.has(id))throw Error("Missing polygon intersection "+id);maxDelta=Math.max(maxDelta,Math.abs(a-actual.get(id)));}
-    return {previous:previous.size,current:current.size,same,expected:expected.size,actual:actual.size,maxDelta};
+    return {previous:previous.size,current:current.size,same,expected:expected.size,actual:actual.size,maxDelta,corrected:operational.features.length};
   });
   console.log("PASS original source and polygon audit",JSON.stringify(comparison));assert.equal(comparison.same,true);assert.ok(comparison.previous>0&&comparison.expected>0);assert.equal(comparison.expected,comparison.actual);assert.ok(comparison.maxDelta<0.00001);
   await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:11,pitch:0,bearing:0}));

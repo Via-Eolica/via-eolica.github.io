@@ -1,7 +1,7 @@
 name: Verify physical hybrid map and exact original statistics
 on:
   push:
-    branches: [feature/physical-hybrid-20261228, feature/physical-scope-ui-20261228]
+    branches: [feature/physical-hybrid-20261228, feature/physical-scope-ui-20261228, feature/physical-ekatte-20261228]
     paths: ['physical-blocks-overlay.js','physical-detail-core.js','physical-blocks-statistics.js','data/physical-original-manifest.json','tests/physical-hybrid-browser.cjs','.github/workflows/verify-physical-hybrid.yml']
   workflow_dispatch:
     inputs:

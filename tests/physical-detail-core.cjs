@@ -19,7 +19,12 @@ const files=[{name:"one",ekatte:"10135",province:"AAA",municipality:"AAA01",coun
  assert.throws(()=>P.scopeCatalog(admin,{...registry,lands:{...registry.lands,72624:{name:"Wrong",province:"AAA",municipality:"AAA01"}}}),/registry\/index mismatch/);
  const calls=[];const l=P.createLoader(async f=>{calls.push(f.name);return (f.name==="one"?[one,two]:[three]).map(x=>JSON.stringify(x));});
  const r=await l.view(s,bounds);assert.equal(r.features.length,1);
- assert.deepEqual(r.features[0],{...one,id:one.properties.PHBIDENT});
+ assert.deepEqual(r.features[0],{...one,properties:{...one.properties,EKATTE:"10135"},id:one.properties.PHBIDENT});
+ assert.deepEqual(r.features[0].geometry,one.geometry);assert.equal(one.properties.EKATTE,"87374");
+ assert.deepEqual(Object.keys(r.features[0].properties),Object.keys(one.properties));
+ assert.deepEqual(P.correctProperties({PHBIDENT:"00084-27",EKATTE:"87374",other:null}),{PHBIDENT:"00084-27",EKATTE:"00084",other:null});
+ assert.throws(()=>P.correctProperties({PHBIDENT:"00084-27"},"10135"),/Invalid physical block PHBIDENT\/EKATTE/);
+ assert.throws(()=>P.correctProperties({PHBIDENT:"bad"}),/Invalid physical block PHBIDENT\/EKATTE/);
  await l.view(s,bounds);assert.deepEqual(calls,["one"]);
  assert.equal(P.contains(P.pad(bounds),bounds),true);
  assert.equal(P.select({files:[{...files[0],count:125001}]},bounds).within,false);

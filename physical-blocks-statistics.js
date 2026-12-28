@@ -92,6 +92,9 @@ async function fetchFeatures(file,signal){
 }
 window.vePhysicalOriginalIndex=manifest;
 window.vePhysicalOriginalRead=fetchFeatures;
+// The raw source reader remains byte-for-byte verifiable; every operational feature
+// is corrected on parsing, so analysis/export never consumes the incorrect EKATTE.
+function corrected(line,shard){return window.VePhysicalDetail.correctFeature(JSON.parse(line),shard.ekatte);}
 // Bounded prefetch: use the same intact originals, without a nationwide download.
 async function* originalBatches(files,signal){
  for(let j=0;j<files.length;j+=4){
@@ -118,7 +121,7 @@ window.vePhysicalZonalSource=async()=>{
        progress?.({phase:"loading",done:j,total:shards.length});
        for(let i=0;i<lines.length;i++){
          if(i%300===0){await new Promise(r=>setTimeout(r,0));if(signal?.aborted)throw new DOMException("Aborted","AbortError");}
-         const f=JSON.parse(lines[i]);
+         const f=corrected(lines[i],shard);
          if(!f.geometry||!["Polygon","MultiPolygon"].includes(f.geometry.type))throw Error("Невалидна геометрия на физически блок: "+shard.name);
          const b=t.bbox(f);if(boxesOverlap(b,bbox))await consume(f,b);
        }
@@ -142,7 +145,7 @@ window.vePhysicalStatsSource=function({includeHidden=false,allClasses=false}={})
      progress?.("МЗХ - оригинални геометрии: "+(j+1)+"/"+shards.length);
      for(let i=0;i<lines.length;i++){
        if(i%300===0)await new Promise(r=>setTimeout(r,0));
-       const f=JSON.parse(lines[i]);if(!f.geometry||filterByUsage&&!selected.has(String(f.properties?.USAGEBUL??"")))continue;
+       const f=corrected(lines[i],shard);if(!f.geometry||filterByUsage&&!selected.has(String(f.properties?.USAGEBUL??"")))continue;
        if(boxesOverlap(bbox,t.bbox(f)))features.push({...f,id:shard.name+":"+(f.id??i)});
      }
    }
@@ -165,7 +168,7 @@ window.vePhysicalStatsSource=function({includeHidden=false,allClasses=false}={})
        analyzed++;
        if(!fullZone&&analyzed>60000)throw Error("Над 60 000 кандидат-обекта. Намали обхвата на полигона.");
        if(analyzed%300===0)await new Promise(r=>setTimeout(r,0));
-       const feature=JSON.parse(lines[i]);
+       const feature=corrected(lines[i],shard);
        const props=feature.properties||{};
        if(filterByUsage&&!selected.has(String(props.USAGEBUL??"")))continue;
        if(!feature.geometry||!["Polygon","MultiPolygon"].includes(feature.geometry.type))continue;

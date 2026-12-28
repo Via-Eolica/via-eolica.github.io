@@ -5,6 +5,14 @@ const DETAIL_ZOOM=12, MAX_FEATURES=125000, MAX_RAW_BYTES=96*1024*1024, CACHE_RAW
 const overlaps=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
 const contains=(a,b)=>a&&a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
 const pad=b=>{const x=(b[2]-b[0])*.08,y=(b[3]-b[1])*.08;return [b[0]-x,b[1]-y,b[2]+x,b[3]+y];};
+// Normalize the operational attributes only after the immutable source has been verified.
+// EKATTE is a five-character identifier, not a number (leading zeroes matter).
+function correctProperties(properties,expected){
+ const match=String(properties?.PHBIDENT??"").trim().match(/^(\d{5})-\d+$/);
+ if(!match||(expected&&match[1]!==expected))throw Error("Invalid physical block PHBIDENT/EKATTE");
+ return {...properties,EKATTE:match[1]};
+}
+function correctFeature(feature,expected){return {...feature,properties:correctProperties(feature.properties,expected)};}
 const matchesScope=(f,s={})=>(!s.province||f.province===s.province)&&(!s.municipality||f.municipality===s.municipality)&&(!s.land||(f.ekatte||f.code)===s.land);
 function extent(rows){
  if(!rows.length)return null;
@@ -63,8 +71,8 @@ function createLoader(read){
    const f=JSON.parse(lines[i]),id=String(f.properties?.PHBIDENT||"").trim();
    if(f.type!=="Feature"||!["Polygon","MultiPolygon"].includes(f.geometry?.type)||!id.startsWith(file.ekatte+"-"))
     throw Error("Invalid original administrative feature "+file.name);
-   // No clipping, simplification, attribute removal or coordinate rounding.
-   items.push({feature:{...f,id},bbox:featureBox(f.geometry)});
+   // Correct EKATTE only; geometry and all other source properties are unchanged.
+   items.push({feature:{...correctFeature(f,file.ekatte),id},bbox:featureBox(f.geometry)});
   }
   if(file.raw_bytes<=CACHE_RAW_BYTES){
    while(cache.size&&cacheBytes+file.raw_bytes>CACHE_RAW_BYTES){const [key,item]=cache.entries().next().value;cache.delete(key);cacheBytes-=item.bytes;}
@@ -92,5 +100,5 @@ function createLoader(read){
  }
  return {view,clear(){cache.clear();cacheBytes=0;}};
 }
-return {DETAIL_ZOOM,MAX_FEATURES,MAX_RAW_BYTES,overlaps,contains,pad,select,featureBox,createLoader,matchesScope,scopeCatalog,scopeSelection,scopeFilter};
+return {DETAIL_ZOOM,MAX_FEATURES,MAX_RAW_BYTES,overlaps,contains,pad,select,featureBox,createLoader,matchesScope,scopeCatalog,scopeSelection,scopeFilter,correctProperties,correctFeature};
 });
