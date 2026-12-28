@@ -1014,6 +1014,17 @@ Object.assign(dictionary,{
   "Тиха нощ с полски щурци": "Quiet night with common field crickets"
 });
 Object.assign(dictionary,{"Всички 28 области":"All 28 provinces","Блокове в обхвата:":"Blocks in scope:","Зареждане на административните обхвати…":"Loading administrative scopes…","Административният обхват временно не е достъпен.":"The administrative scope is temporarily unavailable.","Повтори":"Retry"});
+Object.assign(dictionary,{
+  "Природни звуци и звук от вятърен парк в 3D": "Nature and wind farm sounds in 3D",
+  "Ден: поле с полски чучулиги (Alauda arvensis) и тих шум от вятърни турбини. Нощ: полски щурци (Gryllus campestris) и по-тих шум от турбини. Стереофонният звуков фон е илюстративен микс от автентични записи, а не теренен запис от наблюдаваната точка, доказателство за присъствие на вида или модел на акустичното въздействие.": "Day: field with Eurasian skylarks (Alauda arvensis) and quiet wind turbine sound. Night: common field crickets (Gryllus campestris) and quieter turbine sound. The stereo ambience is an illustrative mix of authentic recordings, not a field recording from the location being viewed, proof of species presence or a model of acoustic impact.",
+  "Чучулига и вятърни турбини": "Skylark and wind turbines",
+  "Andy_Gardner, чучулига, Whitelee Windfarm, 2015.": "Andy_Gardner, skylark, Whitelee Windfarm, 2015.",
+  "Предоставен вариант от Pixabay": "Supplied Pixabay version",
+  "Andy_Gardner, шум от лопатите на турбина, Whitelee Windfarm, 2011.": "Andy_Gardner, wind turbine blade sound, Whitelee Windfarm, 2011.",
+  "Промени: потискане на нискочестотния шум от записа на чучулигата и умерено спектрално обезшумяване, плавно циклично наслагване на отместени откъси от същия запис, стереопанорама, настройка на силата и смесване с реалния запис на турбината. Съществуващият нощен микс на щурците е запазен и допълнен с по-тих шум от вятърния парк. Миксовете са под лиценз": "Changes: low-frequency noise suppression and moderate spectral denoising of the skylark recording, smooth looping of offset excerpts from the same recording, stereo panning, loudness adjustment and mixing with the authentic turbine recording. The existing nighttime cricket mix is retained and complemented with quieter wind farm sound. The mixes are licensed under",
+  "Поле с полски чучулиги и вятърен парк": "Field with Eurasian skylarks and wind farm",
+  "Тиха нощ с полски щурци и вятърен парк": "Quiet night with common field crickets and wind farm"
+});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");
