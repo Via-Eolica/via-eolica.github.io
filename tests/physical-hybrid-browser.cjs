@@ -5,8 +5,11 @@ const oldRequests=[];
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
  try{
-  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const page=await browser.newPage({viewport:{width:1000,height:700}});
   page.on("pageerror",e=>console.log("BROWSER",e.message));
+  page.on("crash",()=>console.log("BROWSER CRASH"));
+  page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("NAVIGATION",f.url());});
+  page.on("console",m=>{if(m.type()==="error")console.log("CONSOLE",m.text().slice(0,350));});
   page.on("request",r=>{if(new URL(r.url()).pathname==="/data/physical_blocks_2025.pmtiles")oldRequests.push(r.url());});
   if(!live){
    const fileSize=fs.statSync(overview).size,fd=fs.openSync(overview,"r");
@@ -27,14 +30,14 @@ const oldRequests=[];
   }
   await page.goto("https://via-eolica.github.io/?physical-hybrid-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:120000});
   await page.waitForFunction(()=>window.VePhysicalDetail&&window.vePhysicalDetailState&&window.vePhysicalOriginalIndex&&typeof map!=="undefined"&&document.getElementById("vePhysicalEnabled"),{},{timeout:120000});
-  await page.evaluate(()=>{map.jumpTo({center:[28.25,43.42],zoom:8,pitch:0,bearing:0});const d=document.getElementById("vePhysicalPanel").querySelector("details");if(d)d.open=true;document.getElementById("vePhysicalEnabled").checked=true;document.getElementById("vePhysicalEnabled").dispatchEvent(new Event("change"));});
-  await page.waitForFunction(()=>map.getLayer("ve-physical-2025-fill")&&map.isSourceLoaded("ve-physical-2025")&&window.vePhysicalDetailState().mode==="overview"&&map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length>0,{},{timeout:120000});
-  console.log("PASS overview zoom 8",await page.evaluate(()=>map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length));
+  await page.evaluate(()=>{map.jumpTo({center:[28.25,43.42],zoom:10,pitch:0,bearing:0});const d=document.getElementById("vePhysicalPanel").querySelector("details");if(d)d.open=true;document.getElementById("vePhysicalEnabled").checked=true;document.getElementById("vePhysicalEnabled").dispatchEvent(new Event("change"));});
+  await page.waitForFunction(()=>map.getLayer("ve-physical-2025-fill")&&map.isSourceLoaded("ve-physical-2025")&&window.vePhysicalDetailState().mode==="overview"&&map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-fill"]}).length>0,{},{timeout:120000});
+  console.log("PASS overview zoom 10",await page.evaluate(()=>map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-fill"]}).length));
   await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:12.5,pitch:0,bearing:0}));
-  await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="detail"&&window.vePhysicalDetailState().count>0&&map.isSourceLoaded("ve-physical-2025-detail")&&map.queryRenderedFeatures({layers:["ve-physical-2025-detail-fill"]}).length>0,{},{timeout:120000});
-  let state=await page.evaluate(()=>({state:window.vePhysicalDetailState(),overview:map.getLayoutProperty("ve-physical-2025-fill","visibility"),detail:map.getLayoutProperty("ve-physical-2025-detail-fill","visibility"),sample:map.queryRenderedFeatures({layers:["ve-physical-2025-detail-fill"]})[0].properties}));
-  console.log("PASS original detail",JSON.stringify(state));assert.equal(state.overview,"none");assert.equal(state.detail,"visible");assert.ok(/^\d{5}-\d+$/.test(state.sample.PHBIDENT));assert.equal(state.sample.EKATTE,"87374");
-  await page.evaluate(()=>{const b=[...document.querySelectorAll("#vePhysicalPanel button")].find(x=>x.textContent==="Нито един"||x.textContent==="None");b.click();});
+  await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="detail"&&window.vePhysicalDetailState().count>0&&map.isSourceLoaded("ve-physical-2025-detail")&&map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-detail-fill"]}).length>0,{},{timeout:120000});
+  let state=await page.evaluate(()=>({state:window.vePhysicalDetailState(),overview:map.getLayoutProperty("ve-physical-2025-fill","visibility"),detail:map.getLayoutProperty("ve-physical-2025-detail-fill","visibility"),sample:map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-detail-fill"]})[0].properties}));
+  console.log("PASS original detail",JSON.stringify(state));assert.equal(state.overview,"none");assert.equal(state.detail,"visible");assert.ok(/^\d{5}-\d+$/.test(state.sample.PHBIDENT));assert.equal(String(state.sample.EKATTE),"87374");
+  await page.evaluate(()=>{const b=[...document.querySelectorAll("#vePhysicalPanel button")].find(x=>x.textContent==="Нито един"||x.textContent==="None");if(!b)throw Error("Missing class-clear button: "+document.getElementById("vePhysicalPanel").innerText);b.click();});
   assert.ok(JSON.stringify(await page.evaluate(()=>map.getFilter("ve-physical-2025-detail-fill"))).includes("__VE_NO_USAGES_SELECTED__"));
   await page.evaluate(()=>[...document.querySelectorAll("#vePhysicalPanel button")].find(x=>x.textContent==="Всички"||x.textContent==="All").click());
   await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="detail"&&map.getLayoutProperty("ve-physical-2025-detail-fill","visibility")==="visible",{},{timeout:120000});
@@ -64,7 +67,7 @@ const oldRequests=[];
     return {previous:previous.size,current:current.size,same,expected:expected.size,actual:actual.size,maxDelta};
   });
   console.log("PASS original source and polygon audit",JSON.stringify(comparison));assert.equal(comparison.same,true);assert.ok(comparison.previous>0&&comparison.expected>0);assert.equal(comparison.expected,comparison.actual);assert.ok(comparison.maxDelta<0.00001);
-  await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:10,pitch:0,bearing:0}));
+  await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:11,pitch:0,bearing:0}));
   await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="overview"&&map.getLayoutProperty("ve-physical-2025-detail-fill","visibility")==="none"&&map.getLayoutProperty("ve-physical-2025-fill","visibility")==="visible",{},{timeout:60000});
   assert.equal(oldRequests.length,0);
   console.log("PASS zoom transitions, class filters, opacity, original byte equality, polygon-area equality, no old full archive requests");

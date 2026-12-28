@@ -4,14 +4,26 @@ on:
     branches: [feature/physical-hybrid-20261228]
     paths: ['physical-blocks-overlay.js','physical-detail-core.js','physical-blocks-statistics.js','data/physical-original-manifest.json','tests/physical-hybrid-browser.cjs','.github/workflows/verify-physical-hybrid.yml']
   workflow_dispatch:
+    inputs:
+      live:
+        description: Test deployed production map
+        type: boolean
+        default: false
+  workflow_run:
+    workflows: ['Publish Via Eolica GIS']
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
 jobs:
   verify:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: |
           set -euo pipefail
           node --check physical-blocks-overlay.js
@@ -19,6 +31,7 @@ jobs:
           node tests/physical-detail-core.cjs
           node tests/physical-scope-statistics.cjs
       - name: Fetch verified overview for browser preflight
+        if: github.event_name != 'workflow_run' && !inputs.live
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -27,7 +40,14 @@ jobs:
           gh release download physical-blocks-2025-hybrid-overview-v1 --pattern physical_blocks_2025_overview.pmtiles --pattern SHA256SUMS.txt --dir /tmp/physical-overview
           (cd /tmp/physical-overview && sha256sum --check SHA256SUMS.txt)
       - name: Verify the staged implementation in Chromium without deploying it
+        if: github.event_name != 'workflow_run' && !inputs.live
         run: |
           set -euo pipefail
           npm install --no-save playwright-core@1.58.2
           CHROME_PATH="$(command -v google-chrome || command -v chromium)" OVERVIEW_PATH=/tmp/physical-overview/physical_blocks_2025_overview.pmtiles node tests/physical-hybrid-browser.cjs
+      - name: Verify the deployed production map and exact source
+        if: github.event_name == 'workflow_run' || inputs.live
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core@1.58.2
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" LIVE=1 node tests/physical-hybrid-browser.cjs
