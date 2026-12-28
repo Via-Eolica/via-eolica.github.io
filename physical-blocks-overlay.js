@@ -3,9 +3,10 @@
 
 (function(){
 "use strict";
-const ARCHIVE_URL=new window.URL("data/physical_blocks_2025.pmtiles",document.baseURI).href;
+const ARCHIVE_URL=new window.URL("data/physical_blocks_2025_overview.pmtiles",document.baseURI).href;
 const SID="ve-physical-2025",FILL=SID+"-fill",LINE=SID+"-line";
-const EXPECTED_SIZE=637656916;
+const EXPECTED_SIZE=246595029;
+const DETAIL=SID+"-detail",DFILL=DETAIL+"-fill",DLINE=DETAIL+"-line";
 const USAGE_PALETTE=[["Земеделски земи",[["Обработваеми земи","#E5C65B"],["Оранжерийни площи","#B3CB69"],["Оризища","#78C2C5"],["Лозови насаждения","#9A80BC"],["Овощни насаждения","#E5A964"],["Други трайни насаждения","#D4B77F"],["Пасища, мери и ливади","#B6D87D"],["Cмесено земеползване","#CDBF87"],["Дворни места","#D9AC8D"]]],["Гори и природни територии",[["Горски територии","#32784D"],["Храсти и затревени територии","#8BB56D"],["Дерета, оврази и промойни","#A38E7C"],["Области с бедна растителност","#D5C6A0"],["Голи и ерозирали терени","#BC9A7E"]]],["Води и водни съоръжения",[["Водни площи и влажни зони","#429DCB"],["Реки и речни корита","#1F78B4"],["Воднотехнически съоръжения","#4EB7C9"]]],["Селища и инфраструктура",[["Застроени площи","#CA7772"],["Транспортна инфраструктура","#7D8695"],["Полски пътища, прокари и просеки","#C2AE93"],["Енергийна и комуникационна инфраструктура","#9F7FA9"],["Зони за спорт и отдих","#7EBB83"],["Гробищни паркове","#8F899E"],["Археологически обекти, паметници, могили","#95735A"]]],["Други и нарушени терени",[["Нарушени терени","#BF6958"],["Площ с друго /неземеделско/ предназначение","#B7B0A5"]]]];
 const CATEGORIES=USAGE_PALETTE.flatMap(group=>group[1]);
 const COLOR_EXPR=["match",["get","USAGEBUL"],...CATEGORIES.flat(),"#8F9397"];
@@ -42,7 +43,7 @@ function start(){
  opacityBox.append(opacityText,opacity,opacityValue);
  opacity.addEventListener("input",()=>{
    opacityValue.textContent=opacity.value+"%";
-   if(m.getLayer(FILL))m.setPaintProperty(FILL,"fill-opacity",Number(opacity.value)/100);
+   for(const id of [FILL,DFILL])if(m.getLayer(id))m.setPaintProperty(id,"fill-opacity",Number(opacity.value)/100);
  });
 
  const filterHeading=document.createElement("div");
@@ -82,9 +83,25 @@ function start(){
  if(jica)jica.insertAdjacentElement("afterend",section);
  else panel.append(section);
 
- let protocol=null,loading=false,errorBound=false,clickBound=false,archive=null,failed=false, generation=0;
+ let protocol=null,loading=false,errorBound=false,clickBound=false,archive=null,failed=false,generation=0;
+ let mode="overview",detailLoading=false,detailError=false,detailAbort=null,detailSerial=0,detailTimer=null,loadedBox=null,detailCount=0,detailFiles=0,detailLoader=null,limited=false;
+ const blank=()=>({type:"FeatureCollection",features:[]});
+ const allLayers=[FILL,LINE,DFILL,DLINE];
+ function bounds(){const b=m.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];}
+ function applyVisibility(){
+   for(const id of allLayers)if(m.getLayer(id))m.setLayoutProperty(id,"visibility",checkbox.checked&&((id===DFILL||id===DLINE)===(mode==="detail"))?"visible":"none");
+ }
+ function overview(){mode="overview";applyVisibility();}
+ function abortDetail(){
+   detailSerial++;if(detailTimer!==null){clearTimeout(detailTimer);detailTimer=null;}
+   detailAbort?.abort();detailAbort=null;detailLoading=false;
+ }
+ function queueDetail(){
+   if(detailTimer!==null)clearTimeout(detailTimer);
+   detailTimer=setTimeout(()=>{detailTimer=null;refreshDetail();},120);
+ }
  const progress=window.veLayerLoading?.create({id:"physical",map:m,labels:["Физически блокове","Physical blocks"],
-   active:()=>checkbox.checked&&chosenValues().length>0&&m.getZoom()>=5,tileSource:()=>SID,retry:retryPhysical});
+   active:()=>checkbox.checked&&chosenValues().length>0&&m.getZoom()>=5,tileSource:()=>mode==="detail"?null:SID,retry:retryPhysical});
  function showStatus(text,visible=false,error=false){
    status.textContent=text;
    if(error){progress?.fail(text,retryPhysical);return;}
@@ -96,15 +113,66 @@ function start(){
    if(!checkbox.checked){showStatus("");return;}
    if(failed)return;
    if(!chosenValues().length){showStatus("Няма избрани класове.");return;}
-   if(loading||!m.getSource(SID)){showStatus("Зареждане на физическите блокове…",true);return;}
    if(m.getZoom()<5){showStatus("Приближете картата за физическите блокове.");return;}
-   if(!m.isSourceLoaded(SID)){showStatus("Зареждане на физическите блокове…",true);return;}
+   if(detailLoading){const p=progress?.snapshot();status.textContent="Оригинални физически блокове…"+(p?.state==="parts"?" · "+p.percent+"%":"");return;}
+   if(detailError||limited)return;
+   if(mode==="detail"){
+     status.textContent="Оригинални геометрии · "+detailCount.toLocaleString("bg-BG")+" блока.";
+     progress?.check();return;
+   }
+   if(loading||!m.getSource(SID)||!m.isSourceLoaded(SID)){showStatus("Зареждане на физическите блокове…",true);return;}
    showStatus("Активен · "+chosenValues().length+" класа.");
  }
  function fail(e){failed=true;showStatus("Неуспешно зареждане на физическите блокове.",true,true);console.error(e);}
- function retryPhysical(){if(loading)return;failed=false;archive=null;for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SID))m.removeSource(SID);progress?.beginTiles(true);toggle();}
- m.on("sourcedata",e=>{if(e.sourceId===SID)refreshStatus();});
- m.on("idle",refreshStatus);m.on("zoomend",refreshStatus);
+ function retryPhysical(){
+   if(loading)return;
+   if(detailError){detailError=false;limited=false;progress?.cancel();queueDetail();return;}
+   abortDetail();failed=false;archive=null;loadedBox=null;overview();
+   for(const id of allLayers)if(m.getLayer(id))m.removeLayer(id);
+   for(const id of [SID,DETAIL])if(m.getSource(id))m.removeSource(id);
+   progress?.beginTiles(true);toggle();
+ }
+ async function refreshDetail(){
+   const core=window.VePhysicalDetail;
+   if(!checkbox.checked||!archive||!m.getSource(DETAIL))return;
+   if(!chosenValues().length||m.getZoom()<12){
+     abortDetail();detailError=false;limited=false;overview();progress?.cancel();
+     if(checkbox.checked&&chosenValues().length&&m.getZoom()>=5)progress?.beginTiles();
+     refreshStatus();return;
+   }
+   if(!core||!window.vePhysicalOriginalIndex||!window.vePhysicalOriginalRead){
+     detailError=true;overview();status.textContent="Оригиналните геометрии временно не са достъпни.";progress?.fail(status.textContent,retryPhysical);return;
+   }
+   const b=bounds();
+   if(core.contains(loadedBox,b)&&m.getSource(DETAIL)&&!detailError&&!limited){
+     abortDetail();mode="detail";applyVisibility();progress?.cancel();refreshStatus();return;
+   }
+   abortDetail();const token=++detailSerial,controller=new AbortController();detailAbort=controller;
+   detailLoading=true;detailError=false;limited=false;overview();status.textContent="Зареждане на оригиналните геометрии…";
+   try{
+     const index=await window.vePhysicalOriginalIndex();
+     if(token!==detailSerial||controller.signal.aborted)return;
+     const padded=core.pad(b),selected=core.select(index,padded);
+     if(!selected.within){
+       limited=true;status.textContent="Обзорна геометрия · приближете за оригиналните граници.";progress?.cancel();progress?.beginTiles();return;
+     }
+     if(!detailLoader)detailLoader=core.createLoader((f,signal)=>window.vePhysicalOriginalRead(f,signal));
+     progress?.beginParts(selected.bytes,token);
+     const data=await detailLoader.view(selected,padded,{signal:controller.signal,progress:n=>progress?.advanceParts(token,n)});
+     if(token!==detailSerial||controller.signal.aborted||!checkbox.checked||m.getZoom()<12||!core.contains(padded,bounds()))return;
+     const source=m.getSource(DETAIL);if(!source)return;
+     source.setData(data);loadedBox=padded;detailCount=data.features.length;detailFiles=selected.files.length;mode="detail";applyFilter();applyVisibility();progress?.finishParts(token,DETAIL);
+   }catch(e){
+     if(token!==detailSerial||controller.signal.aborted||e.name==="AbortError")return;
+     detailError=true;overview();status.textContent="Обзорна геометрия · оригиналните граници временно не са достъпни.";progress?.fail(status.textContent,retryPhysical);console.error("Physical detail:",e);
+   }finally{
+     if(token===detailSerial){detailAbort=null;detailLoading=false;refreshStatus();}
+   }
+ }
+ m.on("sourcedata",e=>{if(e.sourceId===SID||e.sourceId===DETAIL)refreshStatus();});
+ m.on("idle",refreshStatus);
+ m.on("moveend",queueDetail);
+ m.on("zoomend",()=>{if(m.getZoom()<12&&mode==="detail"){abortDetail();overview();}queueDetail();refreshStatus();});
  function chosenValues(){return [...classInputs].filter(([,input])=>input.checked).map(([v])=>v);}
  function updateCount(){
    const selected=chosenValues().length;
@@ -118,14 +186,14 @@ function start(){
    const expr=selected.length?
      ["in",["get","USAGEBUL"],["literal",selected]]:
      ["==",["get","USAGEBUL"],"__VE_NO_USAGES_SELECTED__"];
-   for(const id of [FILL,LINE])if(m.getLayer(id))m.setFilter(id,expr);
+   for(const id of allLayers)if(m.getLayer(id))m.setFilter(id,expr);
  }
- classInputs.forEach(input=>input.addEventListener("change",applyFilter));
+ classInputs.forEach(input=>input.addEventListener("change",()=>{applyFilter();queueDetail();}));
  allBtn.addEventListener("click",()=>{
-   classInputs.forEach(input=>{input.checked=true;});applyFilter();
+   classInputs.forEach(input=>{input.checked=true;});applyFilter();queueDetail();
  });
  noneBtn.addEventListener("click",()=>{
-   classInputs.forEach(input=>{input.checked=false;});applyFilter();
+   classInputs.forEach(input=>{input.checked=false;});applyFilter();queueDetail();
  });
  function onClick(e){
    if(window.veCadastreOwnsClick?.(e))return;
@@ -134,6 +202,8 @@ function start(){
    const title=document.createElement("strong");title.textContent="Физически блок (МЗХ, 2025)";box.append(title);
    const usage=document.createElement("div");usage.textContent="USAGEBUL: "+String(f.properties?.USAGEBUL??"Няма данни");
    usage.style.cssText="font-weight:600;margin:5px 0";box.append(usage);
+   const code=String(f.properties?.PHBIDENT??"").match(/^(\d{5})-/)?.[1];
+   if(code){const verified=document.createElement("div");verified.textContent="ЕКАТТЕ (PHBIDENT): "+code;box.append(verified);}
    Object.entries(f.properties||{}).slice(0,24).forEach(([k,v])=>{
      const row=document.createElement("div");row.textContent=k+": "+String(v);box.append(row);
    });
@@ -153,17 +223,28 @@ function start(){
      minzoom:5,paint:{"fill-color":COLOR_EXPR,"fill-opacity":Number(opacity.value)/100}},anchor?.id);
    if(!m.getLayer(LINE))m.addLayer({id:LINE,type:"line",source:SID,"source-layer":"physical_blocks",
      minzoom:5,paint:{"line-color":"#5D665F","line-width":["interpolate",["linear"],["zoom"],5,0.1,10,0.45,14,0.85],"line-opacity":0.6}},anchor?.id);
-   if(!clickBound){m.on("click",FILL,onClick);clickBound=true;}
+   if(!m.getSource(DETAIL)){
+     loadedBox=null;detailCount=detailFiles=0;mode="overview";
+     m.addSource(DETAIL,{type:"geojson",data:blank(),buffer:64,maxzoom:18,tolerance:0,attribution:"МЗХ · оригинални геометрии, кампания 2025"});
+   }
+   if(!m.getLayer(DFILL))m.addLayer({id:DFILL,type:"fill",source:DETAIL,minzoom:12,layout:{visibility:"none"},
+     paint:{"fill-color":COLOR_EXPR,"fill-opacity":Number(opacity.value)/100}},anchor?.id);
+   if(!m.getLayer(DLINE))m.addLayer({id:DLINE,type:"line",source:DETAIL,minzoom:12,layout:{visibility:"none"},
+     paint:{"line-color":"#5D665F","line-width":["interpolate",["linear"],["zoom"],5,0.1,10,0.45,14,0.85],"line-opacity":0.6}},anchor?.id);
+   if(!clickBound){m.on("click",FILL,onClick);m.on("click",DFILL,onClick);clickBound=true;}
    if(!errorBound){m.on("error",event=>{
      if(checkbox.checked&&(event.sourceId===SID||String(event.error?.message||"").includes(ARCHIVE_URL)))
        fail(event.error);
+     if(checkbox.checked&&event.sourceId===DETAIL&&mode==="detail"){
+       loadedBox=null;detailError=true;overview();status.textContent="Оригиналните граници временно не са достъпни.";progress?.fail(status.textContent,retryPhysical);
+     }
    });errorBound=true;}
    applyFilter();
-   for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility",checkbox.checked?"visible":"none");
+   applyVisibility();
  }
  async function toggle(){
    if(!checkbox.checked){
-     for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
+     abortDetail();detailError=false;limited=false;applyVisibility();
      generation++;failed=false;showStatus("Слоят е скрит.");return;
    }
    if(loading)return;
@@ -172,26 +253,22 @@ function start(){
      if(!archive){
        archive=new window.pmtiles.PMTiles(ARCHIVE_URL);
        const header=await archive.getHeader();
-       if(!header||header.tileType!==1)throw Error("Невалиден архив с векторни плочки.");
+       if(!header||header.tileType!==1||header.minZoom!==5||header.maxZoom!==11||
+          header.tileDataOffset+header.tileDataLength!==EXPECTED_SIZE)throw Error("Невалиден обзорен архив с векторни плочки.");
      }
      if(!checkbox.checked||token!==generation)return;
-     ensure();
+     ensure();queueDetail();
    }catch(e){archive=null;if(checkbox.checked&&token===generation)fail(e);}
    finally{loading=false;if(checkbox.checked&&token!==generation)toggle();else refreshStatus();}
  }
  checkbox.addEventListener("change",toggle);
- m.on("style.load",()=>{if(checkbox.checked&&archive)try{progress?.beginTiles(true);ensure();}catch(e){fail(e);}});
+ m.on("style.load",()=>{if(checkbox.checked&&archive)try{abortDetail();progress?.beginTiles(true);ensure();queueDetail();}catch(e){fail(e);}});
  updateCount();
   
  checkbox.checked=false;
- for(const id of [FILL,LINE])
-   if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
- window.veResetPhysicalBlocks=function(){
-   checkbox.checked=false;
-   for(const id of [FILL,LINE])
-     if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");
-   generation++;failed=false;showStatus("");
- };
+ applyVisibility();
+ window.veResetPhysicalBlocks=function(){checkbox.checked=false;abortDetail();detailError=false;limited=false;applyVisibility();generation++;failed=false;showStatus("");};
+ window.vePhysicalDetailState=()=>({mode,detailLoading,count:detailCount,files:detailFiles,loadedBox,limited,error:detailError||failed});
 
 
 }
@@ -203,5 +280,3 @@ function loadLib(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",loadLib);else loadLib();
 })();
-
-

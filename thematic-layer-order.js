@@ -62,7 +62,7 @@ function orderMap(){
   
   
   
- const physical=ids.filter(id=>/^ve-physical-2025-(fill|line)$/.test(id));
+ const physical=ids.filter(id=>/^ve-physical-2025-(?:detail-)?(fill|line)$/.test(id));
  const jica=ids.filter(id=>/^ve-jica-/.test(id));
  const priority=ids.filter(id=>/^mosv-priority-(fill|line)$/.test(id));
  const nature=ids.filter(id=>/^wxnat-(?:t-|birdhatch|fill|hatch|line)/.test(id));
@@ -125,4 +125,3 @@ function init(){
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);
 else init();
 })();
-

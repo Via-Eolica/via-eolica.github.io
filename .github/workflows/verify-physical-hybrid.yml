@@ -1,0 +1,33 @@
+name: Verify physical hybrid map and exact original statistics
+on:
+  push:
+    branches: [feature/physical-hybrid-20261228]
+    paths: ['physical-blocks-overlay.js','physical-detail-core.js','physical-blocks-statistics.js','data/physical-original-manifest.json','tests/physical-hybrid-browser.cjs','.github/workflows/verify-physical-hybrid.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          node --check physical-blocks-overlay.js
+          node --check physical-blocks-statistics.js
+          node tests/physical-detail-core.cjs
+          node tests/physical-scope-statistics.cjs
+      - name: Fetch verified overview for browser preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/physical-overview
+          gh release download physical-blocks-2025-hybrid-overview-v1 --pattern physical_blocks_2025_overview.pmtiles --pattern SHA256SUMS.txt --dir /tmp/physical-overview
+          (cd /tmp/physical-overview && sha256sum --check SHA256SUMS.txt)
+      - name: Verify the staged implementation in Chromium without deploying it
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core@1.58.2
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" OVERVIEW_PATH=/tmp/physical-overview/physical_blocks_2025_overview.pmtiles node tests/physical-hybrid-browser.cjs

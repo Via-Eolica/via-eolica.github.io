@@ -1,0 +1,72 @@
+const {chromium}=require("playwright-core"),fs=require("node:fs"),assert=require("node:assert/strict");
+const live=process.env.LIVE==="1",overview=process.env.OVERVIEW_PATH;
+const files=["physical-blocks-overlay.js","physical-blocks-statistics.js","physical-detail-core.js","thematic-layer-order.js","gis-layer-loading.js","data/physical-original-manifest.json"];
+const oldRequests=[];
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+ try{
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  page.on("pageerror",e=>console.log("BROWSER",e.message));
+  page.on("request",r=>{if(new URL(r.url()).pathname==="/data/physical_blocks_2025.pmtiles")oldRequests.push(r.url());});
+  if(!live){
+   const fileSize=fs.statSync(overview).size,fd=fs.openSync(overview,"r");
+   await page.route("https://via-eolica.github.io/**",async route=>{
+    const name=new URL(route.request().url()).pathname.slice(1);
+    if(files.includes(name)){await route.fulfill({status:200,contentType:name.endsWith(".json")?"application/json":"application/javascript",body:fs.readFileSync(name,"utf8")});return;}
+    if(name==="data/physical_blocks_2025_overview.pmtiles"){
+     const range=route.request().headers().range;
+     if(!range||!/^bytes=\d+-\d+$/.test(range))throw Error("Expected bounded PMTiles range request: "+range);
+     const [a,b]=range.slice(6).split("-").map(Number),end=Math.min(b,fileSize-1);
+     if(a>end){await route.fulfill({status:416,headers:{"Content-Range":"bytes */"+fileSize}});return;}
+     const data=Buffer.alloc(end-a+1);assert.equal(fs.readSync(fd,data,0,data.length,a),data.length);
+     await route.fulfill({status:206,headers:{"Content-Range":`bytes ${a}-${end}/${fileSize}`,"Content-Length":String(data.length),"Accept-Ranges":"bytes","Content-Type":"application/octet-stream"},body:data});return;
+    }
+    if(!name){const response=await route.fetch();const html=(await response.text()).replace("</head>",'<script src="physical-detail-core.js?v=1" defer></script></head>');await route.fulfill({response,body:html});return;}
+    await route.continue();
+   });
+  }
+  await page.goto("https://via-eolica.github.io/?physical-hybrid-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:120000});
+  await page.waitForFunction(()=>window.VePhysicalDetail&&window.vePhysicalDetailState&&window.vePhysicalOriginalIndex&&typeof map!=="undefined"&&document.getElementById("vePhysicalEnabled"),{},{timeout:120000});
+  await page.evaluate(()=>{map.jumpTo({center:[28.25,43.42],zoom:8,pitch:0,bearing:0});document.getElementById("vePhysicalPanel").querySelector("details").open=true;document.getElementById("vePhysicalEnabled").checked=true;document.getElementById("vePhysicalEnabled").dispatchEvent(new Event("change"));});
+  await page.waitForFunction(()=>map.getLayer("ve-physical-2025-fill")&&map.isSourceLoaded("ve-physical-2025")&&window.vePhysicalDetailState().mode==="overview"&&map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length>0,{},{timeout:120000});
+  console.log("PASS overview zoom 8",await page.evaluate(()=>map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length));
+  await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:12.5,pitch:0,bearing:0}));
+  await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="detail"&&window.vePhysicalDetailState().count>0&&map.isSourceLoaded("ve-physical-2025-detail")&&map.queryRenderedFeatures({layers:["ve-physical-2025-detail-fill"]}).length>0,{},{timeout:120000});
+  let state=await page.evaluate(()=>({state:window.vePhysicalDetailState(),overview:map.getLayoutProperty("ve-physical-2025-fill","visibility"),detail:map.getLayoutProperty("ve-physical-2025-detail-fill","visibility"),sample:map.queryRenderedFeatures({layers:["ve-physical-2025-detail-fill"]})[0].properties}));
+  console.log("PASS original detail",JSON.stringify(state));assert.equal(state.overview,"none");assert.equal(state.detail,"visible");assert.ok(/^\d{5}-\d+$/.test(state.sample.PHBIDENT));assert.equal(state.sample.EKATTE,"87374");
+  await page.evaluate(()=>{const b=[...document.querySelectorAll("#vePhysicalPanel button")].find(x=>x.textContent==="Нито един"||x.textContent==="None");b.click();});
+  assert.ok(JSON.stringify(await page.evaluate(()=>map.getFilter("ve-physical-2025-detail-fill"))).includes("__VE_NO_USAGES_SELECTED__"));
+  await page.evaluate(()=>[...document.querySelectorAll("#vePhysicalPanel button")].find(x=>x.textContent==="Всички"||x.textContent==="All").click());
+  await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="detail"&&map.getLayoutProperty("ve-physical-2025-detail-fill","visibility")==="visible",{},{timeout:120000});
+  await page.evaluate(()=>{const i=document.querySelector("#vePhysicalPanel input[type=range]");i.value=43;i.dispatchEvent(new Event("input"));});
+  assert.equal(await page.evaluate(()=>map.getPaintProperty("ve-physical-2025-detail-fill","fill-opacity")),0.43);
+  assert.equal(await page.evaluate(()=>map.getPaintProperty("ve-physical-2025-fill","fill-opacity")),0.43);
+  // Compare exact original records and polygon statistics against the previous production source.
+  if(!(await page.evaluate(()=>!!window.turf)))await page.addScriptTag({url:"https://via-eolica.github.io/vendor/turf.min.js"});
+  const comparison=await page.evaluate(async()=>{
+    const bounds=[28.24,43.40,28.27,43.42],t=window.turf;
+    const overlap=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+    const oldBase="https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/18e1a37f3cfcbe4f2b7c3d41b03ee262dcfc30c9/";
+    const old=await(await fetch(oldBase+"manifest.json")).json(),next=await window.vePhysicalOriginalIndex();
+    const previous=new Map(),current=new Map();
+    const accept=(line,dest)=>{const f=JSON.parse(line);if(overlap(t.bbox(f),bounds))dest.set(f.properties.PHBIDENT,line);};
+    for(const file of old.files.filter(f=>overlap(f.bbox,bounds))){
+      const response=await fetch(oldBase+file.name);if(!response.ok)throw Error("Old source HTTP "+response.status);
+      const z=await response.arrayBuffer();const txt=await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+      for(const line of txt.trimEnd().split("\n"))accept(line,previous);
+    }
+    for(const file of next.files.filter(f=>overlap(f.bbox,bounds)))for(const line of await window.vePhysicalOriginalRead(file))accept(line,current);
+    const same=previous.size===current.size&&[...previous].every(([id,line])=>current.get(id)===line);
+    const polygon=t.bboxPolygon(bounds),expected=new Map(),actual=new Map();
+    for(const [id,line] of previous){const cut=t.intersect(polygon,JSON.parse(line));if(cut){const a=t.area(cut);if(a>0)expected.set(id,a);}}
+    await window.vePhysicalStatsSource({includeHidden:true,allClasses:true}).processPolygon(polygon,t,x=>actual.set(x.props.PHBIDENT,x.area),()=>{});
+    let maxDelta=0;for(const [id,a] of expected){if(!actual.has(id))throw Error("Missing polygon intersection "+id);maxDelta=Math.max(maxDelta,Math.abs(a-actual.get(id)));}
+    return {previous:previous.size,current:current.size,same,expected:expected.size,actual:actual.size,maxDelta};
+  });
+  console.log("PASS original source and polygon audit",JSON.stringify(comparison));assert.equal(comparison.same,true);assert.ok(comparison.previous>0&&comparison.expected>0);assert.equal(comparison.expected,comparison.actual);assert.ok(comparison.maxDelta<0.00001);
+  await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:10,pitch:0,bearing:0}));
+  await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="overview"&&map.getLayoutProperty("ve-physical-2025-detail-fill","visibility")==="none"&&map.getLayoutProperty("ve-physical-2025-fill","visibility")==="visible",{},{timeout:60000});
+  assert.equal(oldRequests.length,0);
+  console.log("PASS zoom transitions, class filters, opacity, original byte equality, polygon-area equality, no old full archive requests");
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

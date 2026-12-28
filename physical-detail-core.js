@@ -1,0 +1,69 @@
+/* Original physical blocks: bounded administrative-shard selection and exact geometry loading. */
+(function(root,factory){const api=factory();if(typeof module==="object"&&module.exports)module.exports=api;else root.VePhysicalDetail=api;})(typeof globalThis!=="undefined"?globalThis:this,function(){
+"use strict";
+const DETAIL_ZOOM=12, MAX_FEATURES=125000, MAX_RAW_BYTES=96*1024*1024, CACHE_RAW_BYTES=32*1024*1024;
+const overlaps=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+const contains=(a,b)=>a&&a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
+const pad=b=>{const x=(b[2]-b[0])*.08,y=(b[3]-b[1])*.08;return [b[0]-x,b[1]-y,b[2]+x,b[3]+y];};
+function select(index,b){
+ const files=index.files.filter(f=>overlaps(f.bbox,b));
+ const count=files.reduce((n,f)=>n+f.count,0),raw=files.reduce((n,f)=>n+f.raw_bytes,0),bytes=files.reduce((n,f)=>n+f.bytes,0);
+ return {files,count,raw,bytes,within:count<=MAX_FEATURES&&raw<=MAX_RAW_BYTES};
+}
+function featureBox(g){
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ const stack=[g.coordinates];
+ while(stack.length){const p=stack.pop();if(!Array.isArray(p)||!p.length)continue;
+  if(typeof p[0]==="number"){const x=p[0],y=p[1];if(!Number.isFinite(x)||!Number.isFinite(y))throw Error("Invalid original geometry coordinate");
+   minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+  }else for(let i=0;i<p.length;i++)stack.push(p[i]);
+ }
+ if(![minX,minY,maxX,maxY].every(Number.isFinite))throw Error("Invalid original geometry bounds");
+ return [minX,minY,maxX,maxY];
+}
+function createLoader(read){
+ const cache=new Map();let cacheBytes=0;
+ const pause=()=>new Promise(r=>setTimeout(r,0));
+ function check(signal){if(signal?.aborted)throw new DOMException("Aborted","AbortError");}
+ async function fileFeatures(file,signal){
+  check(signal);
+  if(cache.has(file.name)){const item=cache.get(file.name);cache.delete(file.name);cache.set(file.name,item);return item.items;}
+  const lines=await read(file,signal);check(signal);
+  if(lines.length!==file.count)throw Error("Original feature count mismatch");
+  const items=[];
+  for(let i=0;i<lines.length;i++){
+   if(i%300===0){await pause();check(signal);}
+   const f=JSON.parse(lines[i]),id=String(f.properties?.PHBIDENT||"").trim();
+   if(f.type!=="Feature"||!["Polygon","MultiPolygon"].includes(f.geometry?.type)||!id.startsWith(file.ekatte+"-"))
+    throw Error("Invalid original administrative feature "+file.name);
+   // No clipping, simplification, attribute removal or coordinate rounding.
+   items.push({feature:{...f,id},bbox:featureBox(f.geometry)});
+  }
+  if(file.raw_bytes<=CACHE_RAW_BYTES){
+   while(cache.size&&cacheBytes+file.raw_bytes>CACHE_RAW_BYTES){const [key,item]=cache.entries().next().value;cache.delete(key);cacheBytes-=item.bytes;}
+   if(!cache.has(file.name)){cache.set(file.name,{items,bytes:file.raw_bytes});cacheBytes+=file.raw_bytes;}
+  }
+  return items;
+ }
+ async function view(selected,bounds,{signal,progress}={}){
+  if(!selected.within)throw Error("Administrative detail candidate limit exceeded");
+  const features=[],ids=new Set();
+  for(let j=0;j<selected.files.length;j+=4){
+   check(signal);
+   const batch=selected.files.slice(j,j+4);
+   const values=await Promise.all(batch.map(file=>fileFeatures(file,signal)));check(signal);
+   for(let i=0;i<batch.length;i++){
+    for(const entry of values[i])if(overlaps(entry.bbox,bounds)){
+     if(ids.has(entry.feature.id))throw Error("Duplicate original physical block "+entry.feature.id);
+     ids.add(entry.feature.id);features.push(entry.feature);
+    }
+    progress?.(batch[i].bytes);
+   }
+   await pause();
+  }
+  return {type:"FeatureCollection",features};
+ }
+ return {view,clear(){cache.clear();cacheBytes=0;}};
+}
+return {DETAIL_ZOOM,MAX_FEATURES,MAX_RAW_BYTES,overlaps,contains,pad,select,featureBox,createLoader};
+});

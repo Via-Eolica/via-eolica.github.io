@@ -1,0 +1,20 @@
+const assert=require("node:assert/strict"),P=require("../physical-detail-core.js");
+const f=(id,x)=>({type:"Feature",properties:{PHBIDENT:id,EKATTE:"87374",USAGEBUL:"Горски територии",other:null},geometry:{type:"Polygon",coordinates:[[[x,43],[x+.01,43],[x+.01,43.01],[x,43]]]}});
+const one=f("10135-1",27.8),two=f("10135-2",27.9),three=f("72624-3",28);
+const files=[{name:"one",ekatte:"10135",count:2,bbox:[27.8,43,27.91,43.01],raw_bytes:1000,bytes:100},{name:"two",ekatte:"72624",count:1,bbox:[28,43,28.01,43.01],raw_bytes:500,bytes:50}];
+(async()=>{
+ const index={files},bounds=[27.79,42.99,27.82,43.02],s=P.select(index,bounds);
+ assert.equal(s.files.length,1);assert.equal(s.count,2);assert.equal(s.within,true);
+ const calls=[];const l=P.createLoader(async f=>{calls.push(f.name);return (f.name==="one"?[one,two]:[three]).map(x=>JSON.stringify(x));});
+ const r=await l.view(s,bounds);assert.equal(r.features.length,1);
+ assert.deepEqual(r.features[0],{...one,id:one.properties.PHBIDENT});
+ await l.view(s,bounds);assert.deepEqual(calls,["one"]);
+ assert.equal(P.contains(P.pad(bounds),bounds),true);
+ assert.equal(P.select({files:[{...files[0],count:125001}]},bounds).within,false);
+ assert.equal(P.select({files:[{...files[0],raw_bytes:P.MAX_RAW_BYTES+1}]},bounds).within,false);
+ const controller=new AbortController();controller.abort();await assert.rejects(l.view(s,bounds,{signal:controller.signal}),/Aborted/);
+ const broken=P.createLoader(async()=>[JSON.stringify({...one,properties:{...one.properties,PHBIDENT:"72624-1"}}),JSON.stringify(two)]);
+ await assert.rejects(broken.view(s,bounds),/Invalid original administrative feature/);
+ const dup=P.createLoader(async()=>[JSON.stringify(one),JSON.stringify(one)]);await assert.rejects(dup.view(s,bounds),/Duplicate/);
+ console.log("PASS exact geometry and attributes, administrative selection, viewport filtering, bounded cache, limits, cancellation and duplicate protection");
+})().catch(e=>{console.error(e);process.exit(1)});

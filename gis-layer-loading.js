@@ -37,7 +37,7 @@ function create(spec){
    bar.hidden=false;
    let pct=0,subtitle="";
    if(finished){pct=100;subtitle=tr("Текущият изглед е зареден","Current view loaded");}
-   else if(state==="parts"){pct=percent(partsDone,partsTotal);subtitle=finishing?tr("Обработка на геометрията…","Processing geometry…"):tr("Проверени кадастрални файлове","Verified cadastral files");}
+   else if(state==="parts"){pct=percent(partsDone,partsTotal);subtitle=finishing?tr("Обработка на геометрията…","Processing geometry…"):(id==="physical"?tr("Проверени физически блокове","Verified physical-block files"):tr("Проверени кадастрални файлове","Verified cadastral files"));}
    else if(state==="work"){pct=percent(workDone,workTotal);subtitle=tr(workDone+" / "+workTotal+" 3D участъка",workDone+" / "+workTotal+" 3D tiles");}
    else if(state==="tiles"){const {done,total}=counts();pct=percent(done,total);subtitle=total?tr(done+" / "+total+" плочки",done+" / "+total+" tiles"):tr("Подготовка на плочките…","Preparing tiles…");}
    number.textContent=pct+"%";bar.setAttribute("aria-label",name);bar.setAttribute("aria-valuenow",String(pct));fill.style.width=pct+"%";note.textContent=subtitle;

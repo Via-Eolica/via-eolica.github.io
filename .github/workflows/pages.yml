@@ -29,47 +29,27 @@ jobs:
           sudo apt-get install -y --no-install-recommends gdal-bin
       - name: Build full-resolution JICA historical water GeoJSON overlays
         run: python3 scripts/build_jica_web.py
-      - name: Fetch and permanently retain verified physical blocks PMTiles
+      - name: Stage lossless physical-block overview, keeping originals off GitHub Pages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p _site/data
-          FILE=physical_blocks_2025.pmtiles
-          EXPECTED_OLD=3eb3b5e36249d175250be520dfb16b7dbf1ca8da91386c01f7baabe13e6a505d
-          if gh release view physical-blocks-2025-complete >/dev/null 2>&1; then
-            echo "Using newly rebuilt, complete-feature PMTiles from versioned release"
-            mkdir -p /tmp/physical-complete
-            gh release download physical-blocks-2025-complete \
-              --pattern physical_blocks_2025_complete.pmtiles \
-              --pattern PMTILES_SHA256SUM.txt \
-              --dir /tmp/physical-complete --clobber
-            (cd /tmp/physical-complete && sha256sum --check PMTILES_SHA256SUM.txt)
-            mv /tmp/physical-complete/physical_blocks_2025_complete.pmtiles "_site/data/$FILE"
-            echo "Full-feature archive verified."
-          else
-            echo "Complete-feature version not yet built; keeping original archive."
-            if gh release view physical-blocks-2025 >/dev/null 2>&1; then
-              gh release download physical-blocks-2025 --pattern "$FILE" --dir _site/data --clobber
-            else
-              curl --fail --location --retry 4 --retry-delay 4 \
-                -H "Authorization: Bearer $GH_TOKEN" \
-                -H "Accept: application/vnd.github+json" \
-                "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/16673846012/zip" \
-                -o /tmp/physical-blocks-2025-artifact.zip
-              unzip -p /tmp/physical-blocks-2025-artifact.zip "$FILE" > "_site/data/$FILE"
-              gh release create physical-blocks-2025 "_site/data/$FILE" \
-                --title "Physical blocks of Bulgaria — 2025 (PMTiles)" \
-                --notes "Historical MZH 2025 physical blocks. Previous version."
-            fi
-            echo "$EXPECTED_OLD  _site/data/$FILE" | sha256sum --check
-            test "$(stat -c %s _site/data/$FILE)" -eq 637656916
-          fi
-          echo "Verified hosted PMTiles: $(du -h _site/data/$FILE)"
+          mkdir -p _site/data /tmp/physical-overview
+          gh release download physical-blocks-2025-hybrid-overview-v1 --pattern physical_blocks_2025_overview.pmtiles --pattern SHA256SUMS.txt --pattern overview-report.json --dir /tmp/physical-overview --clobber
+          (cd /tmp/physical-overview && sha256sum --check SHA256SUMS.txt)
+          FILE=/tmp/physical-overview/physical_blocks_2025_overview.pmtiles
+          test "$(stat -c %s "$FILE")" -eq 246595029
+          echo "475ae5eea923ca0a523b88a325b14976000c86600b96f39c3c176486470d1ce2  $FILE" | sha256sum --check
+          install -m 0644 "$FILE" _site/data/physical_blocks_2025_overview.pmtiles
+          test ! -e _site/data/physical_blocks_2025.pmtiles
+          echo "Verified overview: $(du -h _site/data/physical_blocks_2025_overview.pmtiles)"
       - name: Connect physical blocks layer to the main map
         run: |
           set -euo pipefail
-          cp physical-blocks-overlay.js _site/physical-blocks-overlay.js
+          node --check physical-detail-core.js
+          node --check physical-blocks-overlay.js
+          node tests/physical-detail-core.cjs
+          cp physical-blocks-overlay.js physical-detail-core.js _site/
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
@@ -405,6 +385,25 @@ jobs:
           s=s.replace("</body>",'<script src="map-legend.js?v=2" defer></script>\n</body>',1)
           p.write_text(s,encoding="utf-8")
           PY
+      - name: Version hybrid physical source and retain only the small overview
+        run: |
+          set -euo pipefail
+          node --check physical-blocks-statistics.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          s=re.sub(r'physical-blocks-overlay\.js\?v=[^"\s]+','physical-blocks-overlay.js?v=hybrid-1',s)
+          s=re.sub(r'physical-blocks-statistics\.js\?v=[^"\s]+','physical-blocks-statistics.js?v=12',s)
+          s=re.sub(r'gis-layer-loading\.js\?v=[^"\s]+','gis-layer-loading.js?v=3',s)
+          s=re.sub(r'thematic-layer-order\.js\?v=[^"\s]+','thematic-layer-order.js?v=physical-hybrid-1',s)
+          assert "physical-blocks-overlay.js?v=hybrid-1" in s and "physical-blocks-statistics.js?v=12" in s
+          s=s.replace("</head>",'<script src="physical-detail-core.js?v=1" defer></script>\n</head>',1)
+          p.write_text(s,encoding="utf-8")
+          PY
+          test ! -e _site/data/physical_blocks_2025.pmtiles
+          du -sh _site
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py
@@ -421,4 +420,3 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
-

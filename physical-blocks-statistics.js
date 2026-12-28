@@ -7,7 +7,7 @@
 "use strict";
 const MANIFEST="data/physical-original-manifest.json";
 const VERSION="via-eolica-original-geometry-v1";
-const SHARD_VERSION="via-eolica-original-geometry-partitioned-v1";
+const SHARD_VERSION="via-eolica-original-geometry-admin-v1";
 let promise=null,loaded=null,lastError=null;
 
 function boxesOverlap(a,b){
@@ -21,31 +21,38 @@ async function loadManifest(){
    throw Error(p.reason||"Пълните оригинални геометрии все още не са публикувани.");
  if(p.method!=="partitioned-geojsonl-gzip"||!p.index_url)
    throw Error("Неподдържан формат на източника за точните статистики.");
- const u=new URL(p.index_url);
- if(u.origin!=="https://raw.githubusercontent.com"||
-    !u.pathname.startsWith("/Via-Eolica/via-eolica.github.io/dataset-physical-2025/"))
+ const u=new URL(p.index_url),commit=p.dataset_commit;
+ if(!/^[a-f0-9]{40}$/.test(commit)||u.href!=="https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/"+commit+"/manifest.json"||
+    !/^[a-f0-9]{64}$/.test(p.index_sha256)||!Number.isSafeInteger(p.index_bytes))
    throw Error("Недостоверен адрес на оригиналните геометрии.");
- const indexResponse=await fetch(u.href,{cache:"no-store"});
+ const indexResponse=await fetch(u.href,{cache:"force-cache"});
  if(!indexResponse.ok)throw Error("Географският индекс не може да бъде зареден (HTTP "+indexResponse.status+").");
- const index=await indexResponse.json();
- if(index.schema!==SHARD_VERSION||index.simplified!==false||
+ const indexBytes=await indexResponse.arrayBuffer();
+ if(indexBytes.byteLength!==p.index_bytes||await sha256(indexBytes)!==p.index_sha256)
+   throw Error("Контролната сума на административния индекс не съвпада.");
+ const index=JSON.parse(new TextDecoder().decode(indexBytes));
+ if(index.schema!==SHARD_VERSION||index.simplified!==false||index.source_ekatte_preserved!==true||
     index.attribute!=="USAGEBUL"||index.crs!=="EPSG:4326"||
     index.total_features!==1511442||index.total_features!==p.total_features||
     index.source_original_flatgeobuf_sha256!==p.source_original_flatgeobuf_sha256||
+    index.province_count!==28||index.municipality_count!==265||index.land_count!==4618||
     !Array.isArray(index.files)||!index.files.length)
    throw Error("Непълен или непроверен географски индекс.");
- let sum=0;
+ let sum=0;const paths=new Set(),lands=new Set();
  for(const file of index.files){
-   if(!/^g\d{4}_\d{4}\.geojsonl\.gz$/.test(file.name)||
-      !Number.isInteger(file.count)||file.count<1||
+   if(!/^[A-Z]{3}$/.test(file.province)||!new RegExp("^"+file.province+"\\d{2}$").test(file.municipality)||
+      !/^\d{5}$/.test(file.ekatte)||!new RegExp("^parts/"+file.province+"/"+file.municipality+"/"+file.ekatte+"/p\\d{4}\\.geojsonl\\.gz$").test(file.name)||
+      paths.has(file.name)||!Number.isInteger(file.count)||file.count<1||
       !Number.isInteger(file.bytes)||file.bytes<1||file.bytes>90*1024*1024||
+      !Number.isSafeInteger(file.raw_bytes)||file.raw_bytes<1||
       !Array.isArray(file.bbox)||file.bbox.length!==4||
-      !file.bbox.every(Number.isFinite)||!(/^[a-f0-9]{64}$/).test(file.sha256))
+      !file.bbox.every(Number.isFinite)||file.bbox[0]>file.bbox[2]||file.bbox[1]>file.bbox[3]||
+      !(/^[a-f0-9]{64}$/).test(file.sha256)||!(/^[a-f0-9]{64}$/).test(file.source_lines_sha256))
      throw Error("Невалиден индекс на оригиналните геометрии.");
-   file.url=new URL(file.name,u).href;
-   sum+=file.count;
+   paths.add(file.name);lands.add(file.ekatte);
+   file.url=new URL(file.name,u).href;sum+=file.count;
  }
- if(sum!==index.total_features)throw Error("Непълен брой оригинални обекти.");
+ if(sum!==index.total_features||lands.size!==index.land_count)throw Error("Непълен брой оригинални обекти.");
  loaded=index;
  lastError=null;
  return index;
@@ -62,25 +69,37 @@ window.vePhysicalStatsSourceState=()=>({
 });
 manifest().catch(()=>{});
 
+async function sha256(bytes){
+ if(!crypto?.subtle?.digest)throw Error("Не е налична проверка SHA-256 в браузъра.");
+ return [...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(n=>n.toString(16).padStart(2,"0")).join("");
+}
 async function fetchFeatures(file,signal){
  if(typeof DecompressionStream!=="function")
    throw Error("Този браузър не поддържа gzip декомпресия. Използвай актуален браузър.");
  const response=await fetch(file.url,{cache:"force-cache",signal});
  if(!response.ok)throw Error("Не може да се зареди територията "+file.name+": HTTP "+response.status);
  const compressed=await response.arrayBuffer();
- if(compressed.byteLength!==file.bytes)
-   throw Error("Непълен териториален файл "+file.name+": размерът не съвпада.");
- if(!crypto?.subtle?.digest)throw Error("Не е налична проверка SHA-256 в браузъра.");
- const digest=await crypto.subtle.digest("SHA-256",compressed);
- const sum=[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,"0")).join("");
- if(sum!==file.sha256)
-   throw Error("Неуспешна проверка SHA-256 на оригиналните геометрии: "+file.name);
+ if(compressed.byteLength!==file.bytes||await sha256(compressed)!==file.sha256)
+   throw Error("Непълен или повреден териториален файл "+file.name+".");
  const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
- const text=await new Response(stream).text();
- const lines=text.trimEnd().split("\n");
+ const raw=await new Response(stream).arrayBuffer();
+ if(raw.byteLength!==file.raw_bytes||await sha256(raw)!==file.source_lines_sha256)
+   throw Error("Несъвпадение на оригиналните записи: "+file.name);
+ const lines=new TextDecoder().decode(raw).trimEnd().split("\n");
  if(lines.length!==file.count)throw Error("Непълен териториален файл "+file.name+
     " ("+lines.length+" вместо "+file.count+" обекта).");
  return lines;
+}
+window.vePhysicalOriginalIndex=manifest;
+window.vePhysicalOriginalRead=fetchFeatures;
+// Bounded prefetch: use the same intact originals, without a nationwide download.
+async function* originalBatches(files,signal){
+ for(let j=0;j<files.length;j+=4){
+   if(signal?.aborted)throw new DOMException("Aborted","AbortError");
+   const batch=files.slice(j,j+4);
+   const lines=await Promise.all(batch.map(file=>fetchFeatures(file,signal)));
+   for(let i=0;i<batch.length;i++)yield {shard:batch[i],lines:lines[i],j:j+i};
+ }
 }
 // Zonal visibility reads each original shard once, independently of map filters.
 window.vePhysicalZonalSource=async()=>{
@@ -94,10 +113,9 @@ window.vePhysicalZonalSource=async()=>{
    category:p=>({label:String(p.USAGEBUL??"Неуточнено"),color:window.vePhysicalLegendColor?.(p)||null}),
    async scan({bbox,t,signal,progress,consume}){
      const shards=index.files.filter(f=>boxesOverlap(bbox,f.bbox));
-     for(let j=0;j<shards.length;j++){
+     for await(const {shard,lines,j} of originalBatches(shards,signal)){
        if(signal?.aborted)throw new DOMException("Aborted","AbortError");
-       const shard=shards[j];progress?.({phase:"loading",done:j,total:shards.length});
-       const lines=await fetchFeatures(shard,signal);
+       progress?.({phase:"loading",done:j,total:shards.length});
        for(let i=0;i<lines.length;i++){
          if(i%300===0){await new Promise(r=>setTimeout(r,0));if(signal?.aborted)throw new DOMException("Aborted","AbortError");}
          const f=JSON.parse(lines[i]);
@@ -120,9 +138,8 @@ window.vePhysicalStatsSource=function({includeHidden=false,allClasses=false}={})
    const index=await manifest(),shards=index.files.filter(f=>boxesOverlap(bbox,f.bbox));
    if(shards.reduce((sum,f)=>sum+f.count,0)>60000)throw Error("Над 60 000 кандидат-обекта. Намали текущия изглед.");
    const features=[];
-   for(let j=0;j<shards.length;j++){
-     const shard=shards[j];progress?.("МЗХ - оригинални геометрии: "+(j+1)+"/"+shards.length);
-     const lines=await fetchFeatures(shard);
+   for await(const {shard,lines,j} of originalBatches(shards)){
+     progress?.("МЗХ - оригинални геометрии: "+(j+1)+"/"+shards.length);
      for(let i=0;i<lines.length;i++){
        if(i%300===0)await new Promise(r=>setTimeout(r,0));
        const f=JSON.parse(lines[i]);if(!f.geometry||filterByUsage&&!selected.has(String(f.properties?.USAGEBUL??"")))continue;
@@ -137,15 +154,12 @@ window.vePhysicalStatsSource=function({includeHidden=false,allClasses=false}={})
    const shards=index.files.filter(f=>boxesOverlap(bbox,f.bbox));
    let fetched=0,analyzed=0,intersected=0;
    if(filterByUsage&&!selected.size)return {warning:"Не са избрани класове USAGEBUL."};
-   for(let j=0;j<shards.length;j++){
-     const shard=shards[j];
-      
+   for await(const {shard,lines,j} of originalBatches(shards)){
      const region=fullZone?t.intersect(polygon,t.bboxPolygon(shard.bbox)):polygon;
      if(!region)continue;
      const regionBox=fullZone?t.bbox(region):bbox;
      progress?.("МЗХ · оригинални геометрии: "+(j+1)+"/"+shards.length+
         " територии; проверени "+analyzed+" обекта.");
-     const lines=await fetchFeatures(shard);
      fetched++;
      for(let i=0;i<lines.length;i++){
        analyzed++;
@@ -181,4 +195,3 @@ window.vePhysicalStatsSource=function({includeHidden=false,allClasses=false}={})
    processPolygon,fetchData,requiresScope:true,approximate:false};
 };
 })();
-
