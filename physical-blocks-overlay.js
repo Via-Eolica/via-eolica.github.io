@@ -32,9 +32,17 @@ function start(){
  const small=document.createElement("div");small.textContent="Оцветяване и филтриране по USAGEBUL · 26 класа. Изборът на класове се запазва при скриване на слоя.";
  small.style.cssText="font-size:11px;color:#526960;margin-bottom:6px";
  const status=document.createElement("div");status.setAttribute("role","status");status.style.cssText="font-size:11px;color:#375a48;margin:6px 0";
- const zoomBtn=document.createElement("button");zoomBtn.type="button";zoomBtn.textContent="Приближи до блоковете";
+ const scopeBox=document.createElement("div");scopeBox.id="vePhysicalScope";scopeBox.style.cssText="display:grid;gap:5px;margin:6px 0;";
+ const scopeProvince=document.createElement("select"),scopeMunicipality=document.createElement("select"),scopeLand=document.createElement("select");
+ for(const [select,id,caption] of [[scopeProvince,"vePhysicalProvince","Област"],[scopeMunicipality,"vePhysicalMunicipality","Община"],[scopeLand,"vePhysicalLand","Землище"]]){
+   select.id=id;select.disabled=true;select.style.cssText="width:100%;min-width:0;max-width:100%;";
+   const row=document.createElement("label"),name=document.createElement("span");name.textContent=caption;row.style.cssText="display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:5px;font-size:12px";row.append(name,select);scopeBox.append(row);
+ }
+ const scopeNote=document.createElement("small");scopeNote.id="vePhysicalScopeNote";scopeNote.setAttribute("role","status");scopeNote.textContent="Зареждане на административните обхвати…";
+ const scopeRetry=document.createElement("button");scopeRetry.type="button";scopeRetry.textContent="Повтори";scopeRetry.hidden=true;
+ const zoomBtn=document.createElement("button");zoomBtn.type="button";zoomBtn.id="vePhysicalFitScope";zoomBtn.textContent="Приближи до избрания обхват";
  zoomBtn.style.cssText="font-size:12px;padding:4px 8px;cursor:pointer;max-width:100%";
- zoomBtn.addEventListener("click",()=>m.easeTo({center:[25.2,42.6],zoom:8}));
+ scopeBox.append(scopeNote,scopeRetry,zoomBtn);
  const opacityBox=document.createElement("label");
  opacityBox.style.cssText="display:flex;align-items:center;gap:7px;margin:6px 0;font-size:12px";
  const opacityText=document.createElement("span");opacityText.textContent="Плътност";
@@ -76,7 +84,7 @@ function start(){
  }
  const sectionText=document.createElement("div");sectionText.style.cssText="font-size:11px;color:#526960;margin:5px 0";
  sectionText.textContent="Отметни само класовете, които искаш да виждаш. Цветовете съответстват на оригиналните категории USAGEBUL.";
- detail.append(summary,label,small,opacityBox,filterHeading,actions,groupArea,sectionText,status,zoomBtn);
+ detail.append(summary,label,scopeBox,small,opacityBox,filterHeading,actions,groupArea,sectionText,status);
  section.append(detail);
   
  const jica=panel.querySelector("#veJicaPanel");
@@ -85,6 +93,39 @@ function start(){
 
  let protocol=null,loading=false,errorBound=false,clickBound=false,archive=null,failed=false,generation=0;
  let mode="overview",detailLoading=false,detailError=false,detailAbort=null,detailSerial=0,detailTimer=null,loadedBox=null,detailCount=0,detailFiles=0,detailLoader=null,limited=false;
+ let scopeCatalog=null,scopeLoading=false,mapScope={province:"",municipality:"",land:""},selectedScope={codes:null,count:0,bbox:null};
+ function setOptions(select,rows,placeholder,withCode=false){
+   const old=select.value,first=new Option(placeholder,"");select.replaceChildren(first);
+   for(const r of rows){const suffix=withCode?` (${r.code})`:"",o=new Option(r.name+suffix,r.code);o.dataset.vePlace="1";if(r.en)o.dataset.vePlaceEn=r.en+suffix;select.append(o);}
+   select.value=rows.some(r=>r.code===old)?old:"";
+ }
+ setOptions(scopeProvince,[],"Всички 28 области");setOptions(scopeMunicipality,[],"Всички общини");setOptions(scopeLand,[],"Всички землища");
+ function landOptions(){const p=scopeProvince.value,c=scopeMunicipality.value;setOptions(scopeLand,p&&c?scopeCatalog.lands.filter(r=>r.province===p&&r.municipality===c):[],"Всички землища",true);scopeLand.disabled=!p||!c;}
+ function municipalityOptions(){const p=scopeProvince.value;setOptions(scopeMunicipality,p?scopeCatalog.municipalities.filter(r=>r.province===p):[],"Всички общини");scopeMunicipality.disabled=!p;landOptions();}
+ function changeScope(){
+   const next={province:scopeProvince.value,municipality:scopeMunicipality.value,land:scopeLand.value};
+   const changed=Object.keys(next).some(k=>next[k]!==mapScope[k]);mapScope=next;
+   selectedScope=window.VePhysicalDetail.scopeSelection(scopeCatalog,mapScope);
+   scopeNote.textContent="Блокове в обхвата: "+selectedScope.count.toLocaleString("bg-BG");
+   if(changed){abortDetail();loadedBox=null;detailCount=detailFiles=0;detailError=limited=false;mode="overview";applyFilter();applyVisibility();progress?.cancel();queueDetail();refreshStatus();}
+ }
+ scopeProvince.onchange=()=>{if(!scopeCatalog)return;scopeMunicipality.value="";scopeLand.value="";municipalityOptions();changeScope();};
+ scopeMunicipality.onchange=()=>{if(!scopeCatalog)return;scopeLand.value="";landOptions();changeScope();};
+ scopeLand.onchange=()=>{if(scopeCatalog)changeScope();};
+ zoomBtn.onclick=()=>{const b=selectedScope.bbox;if(b)m.fitBounds([[b[0],b[1]],[b[2],b[3]]],{padding:40,maxZoom:16});else m.easeTo({center:[25.2,42.6],zoom:8});};
+ async function loadScopeCatalog(){
+   if(scopeLoading||scopeCatalog)return;scopeLoading=true;scopeRetry.hidden=true;scopeNote.textContent="Зареждане на административните обхвати…";
+   try{
+     for(let i=0;i<80&&(!window.VePhysicalDetail||!window.vePhysicalOriginalIndex);i++)await new Promise(r=>setTimeout(r,100));
+     if(!window.VePhysicalDetail||!window.vePhysicalOriginalIndex)throw Error("Administrative source not ready");
+     const [index,registry]=await Promise.all([window.vePhysicalOriginalIndex(),fetch("data/ekatte-2025.json?v=20261227-1",{cache:"force-cache"}).then(r=>{if(!r.ok)throw Error("ЕКАТТЕ: HTTP "+r.status);return r.json();})]);
+     scopeCatalog=window.VePhysicalDetail.scopeCatalog(index,registry);
+     setOptions(scopeProvince,scopeCatalog.provinces,"Всички 28 области");scopeProvince.disabled=false;municipalityOptions();changeScope();
+   }catch(e){scopeCatalog=null;scopeNote.textContent="Административният обхват временно не е достъпен.";scopeRetry.hidden=false;console.error("Physical scope:",e);}
+   finally{scopeLoading=false;}
+ }
+ scopeRetry.onclick=loadScopeCatalog;
+ window.vePhysicalMapScopeState=()=>({ready:!!scopeCatalog,...mapScope,count:selectedScope.count,codes:selectedScope.codes,bbox:selectedScope.bbox});
  const blank=()=>({type:"FeatureCollection",features:[]});
  const allLayers=[FILL,LINE,DFILL,DLINE];
  function bounds(){const b=m.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];}
@@ -152,7 +193,7 @@ function start(){
    try{
      const index=await window.vePhysicalOriginalIndex();
      if(token!==detailSerial||controller.signal.aborted)return;
-     const padded=core.pad(b),selected=core.select(index,padded);
+     const padded=core.pad(b),selected=core.select(index,padded,mapScope);
      if(!selected.within){
        limited=true;status.textContent="Обзорна геометрия · приближете за оригиналните граници.";progress?.cancel();progress?.beginTiles();return;
      }
@@ -183,9 +224,11 @@ function start(){
  function applyFilter(){
    updateCount();
    const selected=chosenValues();
-   const expr=selected.length?
+   const usage=selected.length?
      ["in",["get","USAGEBUL"],["literal",selected]]:
      ["==",["get","USAGEBUL"],"__VE_NO_USAGES_SELECTED__"];
+   const administrative=window.VePhysicalDetail?.scopeFilter(selectedScope.codes);
+   const expr=administrative?["all",usage,administrative]:usage;
    for(const id of allLayers)if(m.getLayer(id))m.setFilter(id,expr);
  }
  classInputs.forEach(input=>input.addEventListener("change",()=>{applyFilter();queueDetail();}));
@@ -269,6 +312,7 @@ function start(){
  applyVisibility();
  window.veResetPhysicalBlocks=function(){checkbox.checked=false;abortDetail();detailError=false;limited=false;applyVisibility();generation++;failed=false;showStatus("");};
  window.vePhysicalDetailState=()=>({mode,detailLoading,count:detailCount,files:detailFiles,loadedBox,limited,error:detailError||failed});
+ loadScopeCatalog();
 
 
 }

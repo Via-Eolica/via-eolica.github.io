@@ -1,6 +1,6 @@
 const {chromium}=require("playwright-core"),fs=require("node:fs"),assert=require("node:assert/strict");
 const live=process.env.LIVE==="1",overview=process.env.OVERVIEW_PATH;
-const files=["physical-blocks-overlay.js","physical-blocks-statistics.js","physical-detail-core.js","thematic-layer-order.js","gis-layer-loading.js","data/physical-original-manifest.json"];
+const files=["physical-blocks-overlay.js","physical-blocks-statistics.js","physical-detail-core.js","thematic-layer-order.js","gis-layer-loading.js","ve-language.js","data/physical-original-manifest.json"];
 const oldRequests=[];
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
@@ -24,7 +24,7 @@ const oldRequests=[];
      const data=Buffer.alloc(end-a+1);assert.equal(fs.readSync(fd,data,0,data.length,a),data.length);
      await route.fulfill({status:206,headers:{"Content-Range":`bytes ${a}-${end}/${fileSize}`,"Content-Length":String(data.length),"Accept-Ranges":"bytes","Content-Type":"application/octet-stream"},body:data});return;
     }
-    if(!name){const response=await route.fetch();const html=(await response.text()).replace("</head>",'<script src="physical-detail-core.js?v=1" defer></script></head>');await route.fulfill({response,body:html});return;}
+    if(!name){const response=await route.fetch();let html=await response.text();if(!html.includes("physical-detail-core.js"))html=html.replace("</head>",'<script src="physical-detail-core.js?v=2" defer></script></head>');await route.fulfill({response,body:html});return;}
     await route.continue();
    });
   }
@@ -69,6 +69,51 @@ const oldRequests=[];
   console.log("PASS original source and polygon audit",JSON.stringify(comparison));assert.equal(comparison.same,true);assert.ok(comparison.previous>0&&comparison.expected>0);assert.equal(comparison.expected,comparison.actual);assert.ok(comparison.maxDelta<0.00001);
   await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:11,pitch:0,bearing:0}));
   await page.waitForFunction(()=>window.vePhysicalDetailState().mode==="overview"&&map.getLayoutProperty("ve-physical-2025-detail-fill","visibility")==="none"&&map.getLayoutProperty("ve-physical-2025-fill","visibility")==="visible",{},{timeout:60000});
+  // Verify the visible, cascading administrative controls against the same checked index.
+  await page.waitForFunction(()=>window.vePhysicalMapScopeState?.().ready,{},{timeout:120000});
+  await page.evaluate(()=>{const b=document.getElementById("veThemeAccordion-land");if(b?.getAttribute("aria-expanded")==="false")b.click();});
+  assert.ok(await page.locator("#vePhysicalScope").isVisible(),"Administrative controls must be visible in Land use");
+  const province=page.locator("#vePhysicalProvince"),municipality=page.locator("#vePhysicalMunicipality"),land=page.locator("#vePhysicalLand");
+  assert.equal(await province.locator("option").count(),29);
+  assert.ok(await municipality.isDisabled()&&await land.isDisabled());
+  const sample=await page.evaluate(async()=>{
+    const index=await window.vePhysicalOriginalIndex(),f=index.files.find(x=>x.ekatte==="72693");
+    if(!f)throw Error("Expected verified land 72693");
+    const municipalityCount=new Set(index.files.filter(r=>r.province===f.province).map(r=>r.municipality)).size;
+    const landCount=new Set(index.files.filter(r=>r.municipality===f.municipality).map(r=>r.ekatte)).size;
+    return {province:f.province,municipality:f.municipality,land:f.ekatte,bbox:f.bbox,municipalityCount,landCount};
+  });
+  async function checkScope(level){
+    const s=await page.evaluate(()=>window.vePhysicalMapScopeState());
+    const expected=await page.evaluate(async s=>{const i=await window.vePhysicalOriginalIndex();return i.files.filter(f=>(!s.province||f.province===s.province)&&(!s.municipality||f.municipality===s.municipality)&&(!s.land||f.ekatte===s.land)).reduce((n,f)=>n+f.count,0);},s);
+    assert.equal(s.count,expected);assert.ok(s.codes.length>0&&s.codes.includes(sample.land));
+    assert.ok(JSON.stringify(await page.evaluate(()=>map.getFilter("ve-physical-2025-fill"))).includes("PHBIDENT"));
+    await page.waitForFunction(codes=>{const f=map.queryRenderedFeatures([[420,270],[580,430]],{layers:["ve-physical-2025-fill"]});return f.length>0&&f.every(x=>codes.includes(String(x.properties.PHBIDENT).slice(0,5)));},s.codes,{timeout:60000});
+    console.log("PASS scope",level,"blocks",s.count,"lands",s.codes.length);
+  }
+  await page.evaluate(b=>map.jumpTo({center:[(b[0]+b[2])/2,(b[1]+b[3])/2],zoom:10,pitch:0,bearing:0}),sample.bbox);
+  await province.selectOption(sample.province);assert.equal(await municipality.locator("option").count(),sample.municipalityCount+1);assert.ok(await land.isDisabled());await checkScope("province");
+  await municipality.selectOption(sample.municipality);assert.equal(await land.locator("option").count(),sample.landCount+1);await checkScope("municipality");
+  await land.selectOption(sample.land);await checkScope("land");
+  await page.locator("#vePhysicalFitScope").click();
+  await page.waitForFunction(()=>!map.isMoving(),{},{timeout:30000});
+  const selected=await page.evaluate(()=>window.vePhysicalMapScopeState());assert.deepEqual(selected.codes,[sample.land]);
+  const fit=await page.evaluate(()=>{const b=map.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];});
+  assert.ok(fit[0]<=selected.bbox[0]+.001&&fit[1]<=selected.bbox[1]+.001&&fit[2]>=selected.bbox[2]-.001&&fit[3]>=selected.bbox[3]-.001,"Fit to selected land");
+  if(await page.evaluate(()=>map.getZoom())<12)await page.evaluate(b=>map.jumpTo({center:[(b[0]+b[2])/2,(b[1]+b[3])/2],zoom:13,pitch:0,bearing:0}),selected.bbox);
+  await page.waitForFunction(code=>window.vePhysicalDetailState().mode==="detail"&&window.vePhysicalDetailState().count>0&&map.isSourceLoaded("ve-physical-2025-detail")&&map.queryRenderedFeatures({layers:["ve-physical-2025-detail-fill"]}).length>0&&map.queryRenderedFeatures({layers:["ve-physical-2025-detail-fill"]}).every(f=>String(f.properties.PHBIDENT).startsWith(code+"-")),sample.land,{timeout:120000});
+  const limited=await page.evaluate(async()=>{const s=window.vePhysicalMapScopeState(),d=window.vePhysicalDetailState(),i=await window.vePhysicalOriginalIndex();return {loaded:d.files,expected:window.VePhysicalDetail.select(i,d.loadedBox,s).files.length,count:d.count};});
+  assert.equal(limited.loaded,limited.expected);assert.ok(limited.count<=selected.count);
+  const snapshot=await page.evaluate(()=>window.veShareSnapshot().controls.filter(([k])=>/^vePhysicalPanel\/i:vePhysical(Province|Municipality|Land)$/.test(k)));
+  assert.deepEqual(Object.fromEntries(snapshot),{"vePhysicalPanel/i:vePhysicalProvince":sample.province,"vePhysicalPanel/i:vePhysicalMunicipality":sample.municipality,"vePhysicalPanel/i:vePhysicalLand":sample.land});
+  await page.evaluate(()=>{if(!document.documentElement.lang.startsWith("en"))document.getElementById("langbtn").click();});
+  await page.waitForFunction(()=>document.documentElement.lang.startsWith("en")&&document.querySelector("#vePhysicalProvince option").textContent==="All 28 provinces",{},{timeout:10000});
+  assert.ok(!/[А-Яа-я]/.test(await land.locator("option:checked").textContent()));assert.equal(await land.inputValue(),sample.land);
+  await page.evaluate(()=>{if(document.documentElement.lang.startsWith("en"))document.getElementById("langbtn").click();});
+  await province.selectOption("");assert.ok(await municipality.isDisabled()&&await land.isDisabled());assert.equal(await municipality.inputValue(),"");assert.equal(await land.inputValue(),"");
+  assert.equal(await page.evaluate(()=>window.vePhysicalMapScopeState().count),1511442);
+  assert.ok(!JSON.stringify(await page.evaluate(()=>map.getFilter("ve-physical-2025-fill"))).includes("PHBIDENT"));
+  console.log("PASS visible cascading province/municipality/land, real overview and original scoped features, fit, shared view, bilingual labels, national reset",JSON.stringify(limited));
   assert.equal(oldRequests.length,0);
   console.log("PASS zoom transitions, class filters, opacity, original byte equality, polygon-area equality, no old full archive requests");
  }finally{await browser.close();}

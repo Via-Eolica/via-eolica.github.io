@@ -1,10 +1,22 @@
 const assert=require("node:assert/strict"),P=require("../physical-detail-core.js");
 const f=(id,x)=>({type:"Feature",properties:{PHBIDENT:id,EKATTE:"87374",USAGEBUL:"Горски територии",other:null},geometry:{type:"Polygon",coordinates:[[[x,43],[x+.01,43],[x+.01,43.01],[x,43]]]}});
 const one=f("10135-1",27.8),two=f("10135-2",27.9),three=f("72624-3",28);
-const files=[{name:"one",ekatte:"10135",count:2,bbox:[27.8,43,27.91,43.01],raw_bytes:1000,bytes:100},{name:"two",ekatte:"72624",count:1,bbox:[28,43,28.01,43.01],raw_bytes:500,bytes:50}];
+const files=[{name:"one",ekatte:"10135",province:"AAA",municipality:"AAA01",count:2,bbox:[27.8,43,27.91,43.01],raw_bytes:1000,bytes:100},{name:"two",ekatte:"72624",province:"BBB",municipality:"BBB01",count:1,bbox:[28,43,28.01,43.01],raw_bytes:500,bytes:50}];
 (async()=>{
  const index={files},bounds=[27.79,42.99,27.82,43.02],s=P.select(index,bounds);
  assert.equal(s.files.length,1);assert.equal(s.count,2);assert.equal(s.within,true);
+ // Synthetic fixture: verify the registry/index join and scoped source selection.
+ const admin={...index,land_count:2,province_count:2,municipality_count:2,total_features:3};
+ const registry={schema:"via-eolica-nsi-ekatte-v1",year:2025,provinces:{AAA:{name:"A"},BBB:{name:"B"}},municipalities:{AAA01:{name:"A1",province:"AAA"},BBB01:{name:"B1",province:"BBB"}},lands:{10135:{name:"A land",province:"AAA",municipality:"AAA01"},72624:{name:"B land",province:"BBB",municipality:"BBB01"}}};
+ const cat=P.scopeCatalog(admin,registry),wide=[27,42,29,44];
+ assert.deepEqual(P.scopeSelection(cat,{}),{codes:null,count:3,bbox:[27.8,43,28.01,43.01]});
+ assert.deepEqual(P.scopeSelection(cat,{province:"BBB"}),{codes:["72624"],count:1,bbox:files[1].bbox});
+ assert.deepEqual(P.select(admin,wide,{province:"AAA",municipality:"AAA01",land:"10135"}).files,[files[0]]);
+ assert.equal(P.select(admin,wide,{province:"BBB",municipality:"AAA01"}).count,0);
+ assert.deepEqual(P.scopeFilter(["72624"]),["in",["slice",["to-string",["get","PHBIDENT"]],0,5],["literal",["72624"]]]);
+ assert.equal(P.scopeFilter(null),null);
+ assert.throws(()=>P.scopeCatalog({...admin,land_count:3},registry),/Incomplete administrative catalog/);
+ assert.throws(()=>P.scopeCatalog(admin,{...registry,lands:{...registry.lands,72624:{name:"Wrong",province:"AAA",municipality:"AAA01"}}}),/registry\/index mismatch/);
  const calls=[];const l=P.createLoader(async f=>{calls.push(f.name);return (f.name==="one"?[one,two]:[three]).map(x=>JSON.stringify(x));});
  const r=await l.view(s,bounds);assert.equal(r.features.length,1);
  assert.deepEqual(r.features[0],{...one,id:one.properties.PHBIDENT});

@@ -1,7 +1,7 @@
 name: Verify physical hybrid map and exact original statistics
 on:
   push:
-    branches: [feature/physical-hybrid-20261228]
+    branches: [feature/physical-hybrid-20261228, feature/physical-scope-ui-20261228]
     paths: ['physical-blocks-overlay.js','physical-detail-core.js','physical-blocks-statistics.js','data/physical-original-manifest.json','tests/physical-hybrid-browser.cjs','.github/workflows/verify-physical-hybrid.yml']
   workflow_dispatch:
     inputs:
@@ -27,6 +27,8 @@ jobs:
       - run: |
           set -euo pipefail
           node --check physical-blocks-overlay.js
+          node --check physical-detail-core.js
+          node --check ve-language.js
           node --check physical-blocks-statistics.js
           node tests/physical-detail-core.cjs
           node tests/physical-scope-statistics.cjs

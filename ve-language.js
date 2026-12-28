@@ -1013,6 +1013,7 @@ Object.assign(dictionary,{
   "Поле с полски чучулиги": "Field with Eurasian skylarks",
   "Тиха нощ с полски щурци": "Quiet night with common field crickets"
 });
+Object.assign(dictionary,{"Всички 28 области":"All 28 provinces","Блокове в обхвата:":"Blocks in scope:","Зареждане на административните обхвати…":"Loading administrative scopes…","Административният обхват временно не е достъпен.":"The administrative scope is temporarily unavailable.","Повтори":"Retry"});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");
