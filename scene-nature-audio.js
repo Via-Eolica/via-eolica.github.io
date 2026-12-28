@@ -1,9 +1,9 @@
-/* Authentic species recordings: see about.html#nature-audio for sources and CC BY-SA 4.0. */
+/* Field recordings and wind-farm ambience: see about.html#nature-audio for sources and licenses. */
 (function(){
 "use strict";
 const tracks={
- day:{id:"alauda-arvensis-field",bg:"Поле с полски чучулиги",en:"Field with Eurasian skylarks",latin:"Alauda arvensis"},
- night:{id:"gryllus-campestris-field",bg:"Тиха нощ с полски щурци",en:"Quiet night with common field crickets",latin:"Gryllus campestris"}
+ day:{id:"alauda-arvensis-field",bg:"Поле с полски чучулиги и вятърен парк",en:"Field with Eurasian skylarks and wind farm",latin:"Alauda arvensis"},
+ night:{id:"gryllus-campestris-field",bg:"Тиха нощ с полски щурци и вятърен парк",en:"Quiet night with common field crickets and wind farm",latin:"Gryllus campestris"}
 };
 function modeOf(root){
  if(root.wxMode!=="3d"||!root.map||!root.veSolarScene)return null;
@@ -50,7 +50,7 @@ function mount(){
    stop();selected=mode;failed=false;
    const t=tracks[mode];
    // Both choices encode the same pre-rendered stereo field soundscape.
-   const candidates=[{url:`assets/nature-audio/${t.id}.mp3`,type:"audio/mpeg"},{url:`assets/nature-audio/${t.id}.ogg`,type:"audio/ogg"}];
+   const candidates=[{url:`assets/nature-audio/${t.id}.mp3?v=park-v1`,type:"audio/mpeg"},{url:`assets/nature-audio/${t.id}.ogg?v=park-v1`,type:"audio/ogg"}];
    audio.removeAttribute("src");audio.replaceChildren(...candidates.map((c,i)=>{const el=document.createElement("source");el.src=c.url;el.type=c.type;if(i===candidates.length-1)el.addEventListener("error",()=>{if(el.parentNode===audio&&!playing){stop();failed=true;activated=false;paint();}});return el;}));audio.load();
  }
  function sync(gesture=false){

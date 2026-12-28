@@ -1,0 +1,75 @@
+{
+  "alauda-arvensis-field": {
+    "seconds": 72,
+    "stereo": true,
+    "license": "CC BY-SA 4.0 (Via Eolica mix; original source recordings CC0)",
+    "sources": [
+      {
+        "title": "skylark.wav",
+        "recordist": "Andy_Gardner",
+        "url": "https://freesound.org/people/Andy_Gardner/sounds/277149/",
+        "supplied_upload": "https://pixabay.com/sound-effects/nature-skylark-57122/",
+        "license": "CC0 (original Freesound recording)",
+        "input_sha256": "bbc6323870ede7096a159701b7329bc8f82b115032fcc8189f11ad9996775a22"
+      },
+      {
+        "title": "wind turbine blades",
+        "recordist": "Andy_Gardner",
+        "url": "https://freesound.org/people/Andy_Gardner/sounds/132724/",
+        "supplied_upload": "https://pixabay.com/sound-effects/film-special-effects-wind-turbine-blades-34566/",
+        "license": "CC0 (original Freesound recording)",
+        "input_sha256": "e0f39ba695c3a79ed44b3f0005643b4ca617c6c774c70c7fcd42c7dbf9b333b4"
+      }
+    ],
+    "processing": "low-cut and moderate FFT noise reduction, offset copies, stereo mix, cosine loop seams",
+    "files": {
+      "mp3": {
+        "sha256": "72e8f6001f3b9061b9f9b6f6c32eced529c1467bf5df48a92adce4b6d2f2fa0e",
+        "bytes": 864908
+      },
+      "ogg": {
+        "sha256": "dbfde6485037f721fe3f0bbbdb58d66978da0971db5e115fdc9a0b8b30958bb2",
+        "bytes": 729253
+      }
+    }
+  },
+  "gryllus-campestris-field": {
+    "seconds": 72,
+    "stereo": true,
+    "license": "CC BY-SA 4.0",
+    "sources": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Gryllus_campestris_-_sound.ogg",
+        "sha1": "a4e0bff18a9ae4521b55bacfcb86d6d2fdd61759"
+      },
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/BioAcoustica_991_3_Gryllus_campestris_142r3.flac",
+        "sha1": "c27738205dc251b37581070d63ca834cda2af049"
+      },
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/3/3d/Gryllus_campestris_--_Feldgrille.webm",
+        "sha1": "051491ffb9d2f061498d87a55f5f24bad22ba889"
+      },
+      {
+        "title": "wind turbine blades",
+        "recordist": "Andy_Gardner",
+        "url": "https://freesound.org/people/Andy_Gardner/sounds/132724/",
+        "supplied_upload": "https://pixabay.com/sound-effects/film-special-effects-wind-turbine-blades-34566/",
+        "license": "CC0 (original Freesound recording)",
+        "input_sha256": "e0f39ba695c3a79ed44b3f0005643b4ca617c6c774c70c7fcd42c7dbf9b333b4"
+      }
+    ],
+    "previous_cricket_mix_sha256": "6d846850eac988810a891eebfce8797f9ad6673763decebb574b7f0499381f21",
+    "processing": "existing cricket mix retained, added quieter turbine background, cosine loop seams",
+    "files": {
+      "mp3": {
+        "sha256": "9a2e7f00d5dc6ce1ae6811fa7f69756e0044f42f712729dd0722d6896e4a83c5",
+        "bytes": 864908
+      },
+      "ogg": {
+        "sha256": "a1295f71ed195b36d42d66c64c482e5106d5581c6f60a6fa4f2fbe31154c3a9d",
+        "bytes": 651963
+      }
+    }
+  }
+}

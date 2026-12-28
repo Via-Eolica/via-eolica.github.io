@@ -436,7 +436,7 @@ with tempfile.TemporaryDirectory() as tmp:
     from scripts.stage_nature_audio import stage as stage_nature_audio
     stage_nature_audio(dest)
     shutil.copy2("scene-nature-audio.js",dest/"scene-nature-audio.js")
-    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=4" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=5" defer></script>\n</body>',1)
     subprocess.run(["node","tests/rotor-surface.cjs"],check=True)
     subprocess.run(["node","tests/wind-3d-scale.cjs"],check=True)
     subprocess.run(["node","--check","turbine-shadows.js"],check=True)
