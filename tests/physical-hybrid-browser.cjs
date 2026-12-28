@@ -27,7 +27,7 @@ const oldRequests=[];
   }
   await page.goto("https://via-eolica.github.io/?physical-hybrid-test="+Date.now(),{waitUntil:"domcontentloaded",timeout:120000});
   await page.waitForFunction(()=>window.VePhysicalDetail&&window.vePhysicalDetailState&&window.vePhysicalOriginalIndex&&typeof map!=="undefined"&&document.getElementById("vePhysicalEnabled"),{},{timeout:120000});
-  await page.evaluate(()=>{map.jumpTo({center:[28.25,43.42],zoom:8,pitch:0,bearing:0});document.getElementById("vePhysicalPanel").querySelector("details").open=true;document.getElementById("vePhysicalEnabled").checked=true;document.getElementById("vePhysicalEnabled").dispatchEvent(new Event("change"));});
+  await page.evaluate(()=>{map.jumpTo({center:[28.25,43.42],zoom:8,pitch:0,bearing:0});const d=document.getElementById("vePhysicalPanel").querySelector("details");if(d)d.open=true;document.getElementById("vePhysicalEnabled").checked=true;document.getElementById("vePhysicalEnabled").dispatchEvent(new Event("change"));});
   await page.waitForFunction(()=>map.getLayer("ve-physical-2025-fill")&&map.isSourceLoaded("ve-physical-2025")&&window.vePhysicalDetailState().mode==="overview"&&map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length>0,{},{timeout:120000});
   console.log("PASS overview zoom 8",await page.evaluate(()=>map.queryRenderedFeatures({layers:["ve-physical-2025-fill"]}).length));
   await page.evaluate(()=>map.jumpTo({center:[28.25,43.42],zoom:12.5,pitch:0,bearing:0}));
