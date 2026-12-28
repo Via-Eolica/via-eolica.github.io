@@ -1,9 +1,9 @@
-/* Field recordings and wind-farm ambience: see about.html#nature-audio for sources and licenses. */
+/* Field recordings and wind-farm ambience: see assets/nature-audio/sources.json for sources and licenses. */
 (function(){
 "use strict";
 const tracks={
- day:{id:"alauda-arvensis-field",bg:"Поле с полски чучулиги и вятърен парк",en:"Field with Eurasian skylarks and wind farm",latin:"Alauda arvensis"},
- night:{id:"gryllus-campestris-field",bg:"Тиха нощ с полски щурци и вятърен парк",en:"Quiet night with common field crickets and wind farm",latin:"Gryllus campestris"}
+ day:{id:"alauda-arvensis-field",version:"filtered-v2",bg:"Поле с полски чучулиги и вятърен парк",en:"Field with Eurasian skylarks and wind farm",latin:"Alauda arvensis"},
+ night:{id:"gryllus-campestris-field",version:"park-v1",bg:"Тиха нощ с полски щурци и вятърен парк",en:"Quiet night with common field crickets and wind farm",latin:"Gryllus campestris"}
 };
 function modeOf(root){
  if(root.wxMode!=="3d"||!root.map||!root.veSolarScene)return null;
@@ -43,14 +43,14 @@ function mount(){
    const scaleNote=closeScale()?"":(en?" · Available only below a 1 km map scale":" · Звук само при мащаб под 1 км");
    const error=failed?(en?" · Audio unavailable; tap to retry":" · Звукът не е достъпен; натисни за повторен опит"):"";
    btn.textContent=playing?"🔊":"🔇";btn.title=label+species+scaleNote+error;btn.setAttribute("aria-label",label+species+scaleNote+error);btn.setAttribute("aria-pressed",String(playing));
-   // License attribution stays in About → Nature audio.
+   // Attribution stays in the public audio source manifest.
  }
  function stop(){attempt++;trying=false;playing=false;audio.pause();}
  function select(mode){
    stop();selected=mode;failed=false;
    const t=tracks[mode];
    // Both choices encode the same pre-rendered stereo field soundscape.
-   const candidates=[{url:`assets/nature-audio/${t.id}.mp3?v=park-v1`,type:"audio/mpeg"},{url:`assets/nature-audio/${t.id}.ogg?v=park-v1`,type:"audio/ogg"}];
+   const candidates=[{url:`assets/nature-audio/${t.id}.mp3?v=${t.version}`,type:"audio/mpeg"},{url:`assets/nature-audio/${t.id}.ogg?v=${t.version}`,type:"audio/ogg"}];
    audio.removeAttribute("src");audio.replaceChildren(...candidates.map((c,i)=>{const el=document.createElement("source");el.src=c.url;el.type=c.type;if(i===candidates.length-1)el.addEventListener("error",()=>{if(el.parentNode===audio&&!playing){stop();failed=true;activated=false;paint();}});return el;}));audio.load();
  }
  function sync(gesture=false){

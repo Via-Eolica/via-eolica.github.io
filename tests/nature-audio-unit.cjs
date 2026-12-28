@@ -23,7 +23,7 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../scene-nature-audio
 (async()=>{
  const wrap=find(root,'veNatureAudio'),btn=find(root,'veNatureAudioButton'),audio=find(root,'veNatureAudioMedia');const tick=async()=>{await Promise.resolve();await Promise.resolve();};
  assert.equal(wrap.dataset.playing,'false');assert.equal(audio.children.length,0);
- window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.playing,'true');assert.match(audio.children[0].src,/alauda-arvensis-field\.mp3\?v=park-v1$/);
+ window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.playing,'true');assert.match(audio.children[0].src,/alauda-arvensis-field\.mp3\?v=filtered-v2$/);
  scale.dataset.meters='1000';move();assert.equal(wrap.dataset.playing,'false');assert.equal(audio.paused,true);
  scale.dataset.meters='999';move();await tick();assert.equal(wrap.dataset.playing,'true');
  scale.dataset.meters='2000';move();assert.equal(wrap.dataset.playing,'false');
@@ -33,7 +33,7 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../scene-nature-audio
  window.wxMode='2d';find(root,'to2d').fire('click');assert.equal(wrap.hidden,true);assert.equal(audio.paused,true);
  window.wxMode='3d';find(root,'to3d').fire('click');await tick();assert.equal(wrap.dataset.playing,'true');
  btn.fire('click');assert.equal(storage.veNatureAudioMuted,'1');assert.equal(audio.paused,true);night=false;window.fire('veSceneModeChanged');await tick();assert.equal(wrap.dataset.playing,'false');
- btn.fire('click');await tick();assert.equal(storage.veNatureAudioMuted,'0');assert.match(audio.children[0].src,/alauda-arvensis-field\.mp3\?v=park-v1$/);
+ btn.fire('click');await tick();assert.equal(storage.veNatureAudioMuted,'0');assert.match(audio.children[0].src,/alauda-arvensis-field\.mp3\?v=filtered-v2$/);
  document.hidden=true;document.fire('visibilitychange');assert.equal(audio.paused,true);document.hidden=false;document.fire('visibilitychange');await tick();assert.equal(wrap.dataset.playing,'true');
  window.wxMode='2d';find(root,'to2d').fire('click');audio.reject=true;window.wxMode='3d';find(root,'to3d').fire('click');await tick();assert.equal(wrap.dataset.playing,'false');audio.reject=false;btn.fire('click');await tick();assert.equal(wrap.dataset.playing,'true');
  console.log('Passed: two species, mode switches, mute persistence, BG/EN/BG, background pause, autoplay rejection and retry, strict 1 km threshold and automatic resume.');

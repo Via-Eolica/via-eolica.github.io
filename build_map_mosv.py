@@ -433,10 +433,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # Authentic species-specific field recordings for the 3D solar scene.
     subprocess.run(["node","--check","scene-nature-audio.js"],check=True)
     subprocess.run(["node","tests/nature-audio-unit.cjs"],check=True)
-    from scripts.stage_nature_audio import stage as stage_nature_audio
+    from scripts.stage_nature_audio import AUDIO_SCRIPT_VERSION, stage as stage_nature_audio
     stage_nature_audio(dest)
     shutil.copy2("scene-nature-audio.js",dest/"scene-nature-audio.js")
-    s=s.replace("</body>",'<script src="scene-nature-audio.js?v=5" defer></script>\n</body>',1)
+    s=s.replace("</body>",f'<script src="scene-nature-audio.js?v={AUDIO_SCRIPT_VERSION}" defer></script>\n</body>',1)
     subprocess.run(["node","tests/rotor-surface.cjs"],check=True)
     subprocess.run(["node","tests/wind-3d-scale.cjs"],check=True)
     subprocess.run(["node","--check","turbine-shadows.js"],check=True)

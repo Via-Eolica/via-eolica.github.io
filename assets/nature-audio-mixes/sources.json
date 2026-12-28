@@ -1,6 +1,6 @@
 {
   "alauda-arvensis-field": {
-    "seconds": 72,
+    "seconds": 60,
     "stereo": true,
     "license": "CC BY-SA 4.0 (Via Eolica mix; original source recordings CC0)",
     "sources": [
@@ -10,7 +10,8 @@
         "url": "https://freesound.org/people/Andy_Gardner/sounds/277149/",
         "supplied_upload": "https://pixabay.com/sound-effects/nature-skylark-57122/",
         "license": "CC0 (original Freesound recording)",
-        "input_sha256": "bbc6323870ede7096a159701b7329bc8f82b115032fcc8189f11ad9996775a22"
+        "input_sha256": "bbc6323870ede7096a159701b7329bc8f82b115032fcc8189f11ad9996775a22",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       {
         "title": "wind turbine blades",
@@ -18,20 +19,24 @@
         "url": "https://freesound.org/people/Andy_Gardner/sounds/132724/",
         "supplied_upload": "https://pixabay.com/sound-effects/film-special-effects-wind-turbine-blades-34566/",
         "license": "CC0 (original Freesound recording)",
-        "input_sha256": "e0f39ba695c3a79ed44b3f0005643b4ca617c6c774c70c7fcd42c7dbf9b333b4"
+        "input_sha256": "e0f39ba695c3a79ed44b3f0005643b4ca617c6c774c70c7fcd42c7dbf9b333b4",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
       }
     ],
-    "processing": "low-cut and moderate FFT noise reduction, offset copies, stereo mix, cosine loop seams",
+    "processing": "15-second selected skylark and turbine excerpts, filtered background noise and narrow ringing components, turbine foreground 6 LU louder, four seamless cosine-overlap repetitions",
     "files": {
       "mp3": {
-        "sha256": "72e8f6001f3b9061b9f9b6f6c32eced529c1467bf5df48a92adce4b6d2f2fa0e",
-        "bytes": 864908
+        "sha256": "7880778181a61c2d93a1994cc0269847964b43af49a05aa04e896d33d66af8be",
+        "bytes": 1201484
       },
       "ogg": {
-        "sha256": "dbfde6485037f721fe3f0bbbdb58d66978da0971db5e115fdc9a0b8b30958bb2",
-        "bytes": 729253
+        "sha256": "4ac10bcda5c20e620ed6c57fb6ca43914a6118d4af33b6fb56d2bbc8022ec76f",
+        "bytes": 508899
       }
-    }
+    },
+    "asset_version": "filtered-v2",
+    "notice": "Illustrative ambience, not a simultaneous field measurement or a model of acoustic impact.",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
   },
   "gryllus-campestris-field": {
     "seconds": 72,
@@ -40,15 +45,30 @@
     "sources": [
       {
         "url": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Gryllus_campestris_-_sound.ogg",
-        "sha1": "a4e0bff18a9ae4521b55bacfcb86d6d2fdd61759"
+        "sha1": "a4e0bff18a9ae4521b55bacfcb86d6d2fdd61759",
+        "recordist": "Baudewijn Odé",
+        "credit": "Veldgids Sprinkhanen en Krekels (2014), Wikimedia Commons (2016)",
+        "source_page": "https://commons.wikimedia.org/wiki/File:Gryllus_campestris_-_sound.ogg",
+        "license": "CC BY-SA 4.0",
+        "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
       },
       {
         "url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/BioAcoustica_991_3_Gryllus_campestris_142r3.flac",
-        "sha1": "c27738205dc251b37581070d63ca834cda2af049"
+        "sha1": "c27738205dc251b37581070d63ca834cda2af049",
+        "recordist": "Natural History Museum, London",
+        "credit": "BioAcoustica 991 3, 1975",
+        "source_page": "https://commons.wikimedia.org/wiki/File:BioAcoustica_991_3_Gryllus_campestris_142r3.flac",
+        "license": "CC BY 3.0",
+        "license_url": "https://creativecommons.org/licenses/by/3.0/"
       },
       {
         "url": "https://upload.wikimedia.org/wikipedia/commons/3/3d/Gryllus_campestris_--_Feldgrille.webm",
-        "sha1": "051491ffb9d2f061498d87a55f5f24bad22ba889"
+        "sha1": "051491ffb9d2f061498d87a55f5f24bad22ba889",
+        "recordist": "Wolfgang Forstmeier",
+        "credit": "Elsbethen, Austria, 2020",
+        "source_page": "https://commons.wikimedia.org/wiki/File:Gryllus_campestris_--_Feldgrille.webm",
+        "license": "CC BY 3.0",
+        "license_url": "https://creativecommons.org/licenses/by/3.0/"
       },
       {
         "title": "wind turbine blades",
@@ -56,7 +76,8 @@
         "url": "https://freesound.org/people/Andy_Gardner/sounds/132724/",
         "supplied_upload": "https://pixabay.com/sound-effects/film-special-effects-wind-turbine-blades-34566/",
         "license": "CC0 (original Freesound recording)",
-        "input_sha256": "e0f39ba695c3a79ed44b3f0005643b4ca617c6c774c70c7fcd42c7dbf9b333b4"
+        "input_sha256": "e0f39ba695c3a79ed44b3f0005643b4ca617c6c774c70c7fcd42c7dbf9b333b4",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
       }
     ],
     "previous_cricket_mix_sha256": "6d846850eac988810a891eebfce8797f9ad6673763decebb574b7f0499381f21",
@@ -70,6 +91,9 @@
         "sha256": "a1295f71ed195b36d42d66c64c482e5106d5581c6f60a6fa4f2fbe31154c3a9d",
         "bytes": 651963
       }
-    }
+    },
+    "asset_version": "park-v1",
+    "notice": "Illustrative ambience, not a simultaneous field measurement or a model of acoustic impact.",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
   }
 }

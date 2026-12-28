@@ -1,4 +1,7 @@
-"""Reproduce the two offline, seamless Via Eolica ambience mixes from local inputs.
+"""Historical 72-second day/night ambience generator from local inputs.
+
+The active 60-second filtered daytime preview supersedes its day output.
+Do not overwrite the approved active audio files with this legacy generator.
 
 Inputs: the two Andy_Gardner recordings supplied by the project owner and the
 previously published 72-second CC BY-SA cricket soundscape (OGG).

@@ -16,8 +16,48 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
-  build:
+  scope:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+      base_run: ${{ steps.scope.outputs.base_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Identify safe incremental publication
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/select_pages_scope.py
+  audio_patch:
+    needs: scope
+    if: needs.scope.outputs.mode == 'audio'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reuse the exact previously deployed Pages package
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: ${{ needs.scope.outputs.base_run }}
+          github-token: ${{ github.token }}
+          path: _base_pages
+      - name: Verify and replace only audio and information files
+        run: |
+          set -euo pipefail
+          node --check scene-nature-audio.js
+          node tests/nature-audio-unit.cjs
+          python3 scripts/patch_pages_audio.py _site --archive _base_pages/artifact.tar
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          retention-days: 3
+  build:
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -412,8 +452,10 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+          retention-days: 3
   deploy:
-    needs: build
+    needs: [build, audio_patch]
+    if: ${{ always() && ((needs.build.result == 'success' && needs.audio_patch.result == 'skipped') || (needs.audio_patch.result == 'success' && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
