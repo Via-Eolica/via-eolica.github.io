@@ -1,11 +1,14 @@
-/* Via Eolica: cadastral thematic layers for the Northeast planning region.
+/* Via Eolica: national cadastral thematic layers.
  * Source geometry is owner-provided KAIS; display reads the verified, immutable compressed GeoJSONL shards already hosted by Via Eolica.
  * No sharing of private original ZIPs, or address/owner name attributes.
  */
 (function(root){
 "use strict";
 const SOURCE="ve-ne-cadastre", OVERVIEW=SOURCE+"-overview", FAR=SOURCE+"-far", MIN_ZOOM=0, OVERVIEW_ZOOM=9, DETAIL_ZOOM=12, MAX_FEATURES=125000;
-const PROVINCES={"Варна":158,"Добрич":215,"Шумен":149,"Търговище":190};
+// Preserve the existing layer IDs and shared-view keys for older saved links.
+const NE_PROVINCES={"Варна":158,"Добрич":215,"Шумен":149,"Търговище":190};
+const NATIONAL_PROVINCES={"Благоевград":266,"Ловеч":110,"Добрич":215,"Сливен":110,"Кърджали":453,"Варна":158,"Габрово":326,"Бургас":248,"Пазарджик":116,"Видин":140,"Смолян":185,"Търговище":190,"София":261,"Велико Търново":322,"Силистра":118,"Стара Загора":205,"Хасково":260,"Шумен":149,"Ямбол":109,"София (столица)":38,"Враца":123,"Пловдив":212,"Перник":170,"Плевен":123,"Монтана":129,"Кюстендил":182,"Русе":83,"Разград":103};
+const NATIONAL_REVISION="296efca23147b49bfce72134bed9dbff382ee2f6";
 const COLORS={
  territory:{
   "1":"#a93700","2":"#b2b2b2","3":"#fdebb2","4":"#74b276",
@@ -78,8 +81,11 @@ const THEMES=[
 ];
 const collator=new Intl.Collator("bg");
 const unique=a=>[...new Set(a)].sort(collator.compare);
-function validateManifest(m){
- if(!m||m.schema!=="via-eolica-regional-cadastre-shards-v1"||!m.ready||m.crs!=="EPSG:4326"||m.archive_count!==712||m.expected_archives!==712||m.successful_archives!==712||!Array.isArray(m.settlements)||m.settlements.length!==712||m.errors?.length)throw Error("Непълен или непроверен кадастър за СИ район.");
+function validateManifest(m,requireNational=false){
+ const national=m?.schema==="via-eolica-national-cadastre-shards-v1",legacy=!requireNational&&m?.schema==="via-eolica-regional-cadastre-shards-v1";
+ const PROVINCES=national?NATIONAL_PROVINCES:NE_PROVINCES,total=national?5104:712;
+ if((!national&&!legacy)||!m.ready||m.crs!=="EPSG:4326"||m.archive_count!==total||m.expected_archives!==total||m.successful_archives!==total||!Array.isArray(m.settlements)||m.settlements.length!==total||m.errors?.length)throw Error("Непълен или непроверен кадастър.");
+ if(national&&(m.dataset_commit!==NATIONAL_REVISION||m.source_archive_count!==5127||m.bytes!==3428898337))throw Error("Несъответствие на националния кадастрален източник.");
  let count=0,partCount=0,bytes=0; const groups={},codes=new Set(),paths=new Set();
  if(!/^[a-f0-9]{40}$/.test(m.dataset_commit)||m.data_base!==`https://raw.githubusercontent.com/Via-Eolica/via-eolica.github.io/${m.dataset_commit}/`)throw Error("Невалиден източник на кадастрални данни.");
  for(const x of m.settlements){
@@ -94,7 +100,7 @@ function validateManifest(m){
    codes.add(x.code);groups[x.province]=(groups[x.province]||0)+1;count+=x.count;
  }
  for(const [p,n] of Object.entries(PROVINCES))if(groups[p]!==n)throw Error("Непълен обхват: "+p);
- if(count!==m.parcel_count||count!==1454509||partCount!==m.part_count||partCount!==972||bytes!==m.bytes)throw Error("Несъответствие на броя имоти.");
+ if(count!==m.parcel_count||count!==(national?14032789:1454509)||partCount!==m.part_count||partCount!==(national?8567:972)||bytes!==m.bytes)throw Error("Несъответствие на броя имоти.");
  if(!m.classification||!["purp","use","prop"].every(k=>Array.isArray(m.classification[k])&&m.classification[k].length&&m.classification[k].reduce((n,x)=>n+x.count,0)===count))throw Error("Липсва класификация.");
  return m;
 }
@@ -138,7 +144,7 @@ function labelMetrics(g,ident){
 }
 const permitted=["cadnum","oldident","ekatte","AREA","PERIM","purpcode","purptype","usecode","usetype","propcode","proptype","cattype"];
 function normalizeFeature(f,code){
- if(!f.geometry||!["Polygon","MultiPolygon"].includes(f.geometry.type)||String(f.properties?.ekatte??"").padStart(5,"0")!==code||!f.properties?.cadnum)throw Error("Невалиден имот в землище "+code);
+ if(!f.geometry||!["Polygon","MultiPolygon"].includes(f.geometry.type)||!String(f.properties?.cadnum??"").startsWith(code+"."))throw Error("Невалиден имот в землище "+code);
  const geomBox=geometryBBox(f.geometry);
  if(!geomBox.every(Number.isFinite)||geomBox[0]<19||geomBox[1]<40||geomBox[2]>30||geomBox[3]>45)throw Error("Невалидна геометрия: "+code);
  const properties={scope_ekatte:code};for(const k of permitted)if(f.properties[k]!==null&&f.properties[k]!==undefined)properties[k]=f.properties[k];
@@ -174,8 +180,9 @@ function palette(theme,entries){
    return {code,label,color,group:g?.id??null,family:g?.family??null};
  });
 }
+function scopeFilter(scopeCodes){return scopeCodes===null?["has","scope_ekatte"]:["in",["get","scope_ekatte"],["literal",scopeCodes]];}
 function layerFilter(codes,scopeCodes,field){
- return ["all",["in",["get","scope_ekatte"],["literal",scopeCodes]],["in",["to-string",["coalesce",["get",field],""]],["literal",codes]]];
+ return ["all",scopeFilter(scopeCodes),["in",["to-string",["coalesce",["get",field],""]],["literal",codes]]];
 }
 function themeColor(field,values){return ["match",["to-string",["coalesce",["get",field],""]],...values.flatMap(x=>[x.code,x.color]),"#999999"];}
 // Whole-parcel administrative summaries are bound to the exact original manifest.
@@ -240,7 +247,7 @@ function makeScopeReport(manifest,data,scope,themeIds){
  return {mode:"cadastre-scope",scope:{...filter,level,landName},scope_name:landName||filter.municipality||filter.province,land_count:lands.length,parcel_count:totalCount,area_m2:totalArea,missing_area_count:missing,
   summary,details:[],warnings:[],dataset_commit:manifest.dataset_commit,generated:new Date().toISOString(),method:SCOPE_METHOD};
 }
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox,labelMetrics,purposeGroup,purposeColor,NTP_GROUPS,NTP_FAMILIES,validateScopeStatistics,makeScopeReport};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,scopeFilter,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox,labelMetrics,purposeGroup,purposeColor,NTP_GROUPS,NTP_FAMILIES,validateScopeStatistics,makeScopeReport};return;}
 const blank=()=>({type:"FeatureCollection",features:[]});
 function loadPMTiles(){
  if(root.pmtiles?.Protocol)return Promise.resolve(root.pmtiles);
@@ -256,15 +263,15 @@ async function initialize(){
  const m=mapInstance(),host=document.getElementById("panel");if(!m||!host){setTimeout(initialize,300);return;}
  if(document.getElementById("veRegionalCadastrePanel"))return;
  const section=node("section");section.className="psec";section.id="veRegionalCadastrePanel";
- const details=node("details");details.append(node("summary","КАДАСТЪР · СИ РАЙОН"));
+ const details=node("details");details.append(node("summary","КАДАСТЪР · БЪЛГАРИЯ"));
  const status=node("div","Проверка на кадастралните данни…");status.setAttribute("role","status");details.append(status);section.append(details);host.append(section);
- const base=new URL(String(root.VIA_EOLICA_NE_CADASTRE_BASE||"data/cadastre-ne/").replace(/\/?$/,"/"),document.baseURI);
- let manifest;try{const r=await fetch(new URL("manifest.json",base));if(!r.ok)throw Error("HTTP "+r.status);manifest=validateManifest(await r.json());}catch(e){status.textContent="Регионалният кадастър не е наличен: "+e.message;return;}
+ const base=new URL(String(root.VIA_EOLICA_NATIONAL_CADASTRE_BASE||"data/cadastre-national/").replace(/\/?$/,"/"),document.baseURI);
+ let manifest;try{const r=await fetch(new URL("manifest.json",base));if(!r.ok)throw Error("HTTP "+r.status);manifest=validateManifest(await r.json(),true);}catch(e){status.textContent="Националният кадастър не е наличен: "+e.message;return;}
  const rows=manifest.settlements,byCode=new Map(rows.map(r=>[r.code,r]));
  const states=[];let serial=0,popup=null,busy=false,replay=false,queued=false,abort=null,mode="overview",protocol=null,overviewReady=false,overviewError=null;
  const bbox=()=>{const b=m.getBounds();return [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];};
  const selected=s=>selection(rows,{province:s.province.value,municipality:s.municipality.value,land:s.land.value});
- const currentCodes=s=>selected(s).map(x=>x.code);
+ const currentCodes=s=>!s.province.value&&!s.municipality.value&&!s.land.value?null:selected(s).map(x=>x.code);
  function setOptions(el,opts,first,keep=true){
   const old=el.value;el.replaceChildren();let def=node("option",first);def.value="";el.append(def);
   for(const [value,name] of opts){const option=node("option",name);option.value=value;option.dataset.vePlace="";el.append(option);}
@@ -273,7 +280,7 @@ async function initialize(){
  function labelled(container,label,element){
   const l=node("label");l.style.cssText="display:flex;flex-direction:column;gap:3px;margin:6px 0";l.append(node("span",label),element);container.append(l);
  }
- const headerText=node("div",manifest.parcel_count.toLocaleString("bg-BG")+" имота · 712 архива · Варна, Добрич, Шумен, Търговище");
+ const headerText=node("div",manifest.parcel_count.toLocaleString("bg-BG")+" имотни записа · 28 области · 5 104 землища");
  const credit=node("a","Източник: АГКК / КАИС — Отворени данни");credit.href="https://kais.cadastre.bg/bg/OpenData";credit.target="_blank";credit.rel="noopener noreferrer";credit.style.cssText="font-size:11px;display:block";details.insertBefore(credit,status);
  headerText.style.cssText="font-size:11px;margin:5px 0";details.insertBefore(headerText,status);
  const labelToggle=node("input");labelToggle.type="checkbox";labelToggle.checked=true;
@@ -290,7 +297,7 @@ async function initialize(){
  const scopeProvince=node("select"),scopeMunicipality=node("select"),scopeLand=node("select");
  scopeProvince.id="veCadastreProvince";scopeMunicipality.id="veCadastreMunicipality";scopeLand.id="veCadastreLand";
  for(const select of [scopeProvince,scopeMunicipality,scopeLand])select.style.cssText="width:100%;max-width:100%;";
- setOptions(scopeProvince,unique(rows.map(x=>x.province)).map(p=>[p,p]),"Всички 4 области",false);
+ setOptions(scopeProvince,unique(rows.map(x=>x.province)).map(p=>[p,p]),"Всички 28 области",false);
  labelled(scopeBlock,"Област",scopeProvince);labelled(scopeBlock,"Община",scopeMunicipality);labelled(scopeBlock,"Землище",scopeLand);
  function municipalityOpts(){const pool=scopeProvince.value?rows.filter(x=>x.province===scopeProvince.value):[];setOptions(scopeMunicipality,unique(pool.map(x=>x.municipality)).map(x=>[x,x]),"Всички общини");scopeMunicipality.disabled=!scopeProvince.value;landOpts();}
  function landOpts(){const pool=scopeProvince.value&&scopeMunicipality.value?rows.filter(x=>x.province===scopeProvince.value&&x.municipality===scopeMunicipality.value):[];setOptions(scopeLand,pool.slice().sort((a,b)=>collator.compare(a.land,b.land)).map(x=>[x.code,`${x.land} (${x.code})`]),"Всички землища");scopeLand.disabled=!scopeMunicipality.value;}
@@ -379,7 +386,7 @@ async function initialize(){
  const fillId=(s,kind="detail")=>sourceId(kind)+"-"+s.theme.id;
  const lineId=(s,kind="detail")=>fillId(s,kind)+"-line";
  const labelId=kind=>sourceId(kind)+"-labels";
- const pointId=s=>fillId(s,"far")+"-point";
+ const pointId=(s,kind="far")=>fillId(s,kind)+"-point";
  const enabledStates=()=>states.filter(s=>s.enabled.checked&&Number(s.opacity.value)>0&&(s.theme.outline||[...s.classes.values()].some(x=>x.checked)));
  const progress=root.veLayerLoading?.create({id:"cadastre",map:m,labels:["Кадастър","Cadastre"],
   active:()=>enabledStates().length>0,tileSource:()=>mode==="detail"?null:sourceId(mode),retry:()=>{progress?.cancel();refresh()}});
@@ -396,7 +403,7 @@ async function initialize(){
    }
    for(const [id,file] of [[OVERVIEW,"overview-axis.pmtiles"],[FAR,"overview-far.pmtiles"]]){
     if(m.getSource(id))continue;
-    const url=new URL("data/cadastre-ne/"+file,document.baseURI).href;
+    const url=new URL(file,base).href;
     protocol.add(new root.pmtiles.PMTiles(url));
     m.addSource(id,{type:"vector",url:"pmtiles://"+url,attribution:"АГКК / КАИС — Отворени данни; Via Eolica (обзорни векторни плочки)"});
    }
@@ -410,7 +417,7 @@ async function initialize(){
     const id=fillId(s,kind),line=lineId(s,kind);
     if(!m.getLayer(id))m.addLayer({id,type:"fill",...opts,layout:{visibility:"none"},paint:{"fill-color":s.theme.outline?"#303230":themeColor(s.theme.field,s.colors),"fill-opacity":0}},anchor);
     if(!m.getLayer(line))m.addLayer({id:line,type:"line",...opts,layout:{visibility:"none"},paint:{"line-color":"#303230","line-width":["interpolate",["linear"],["zoom"],0,0.03,5,0.15,9,0.3,12,0.55,17,0.9,21,1.15],"line-opacity":0.55}},anchor);
-    if(!s.theme.outline&&kind==="far"&&!m.getLayer(pointId(s)))m.addLayer({id:pointId(s),type:"circle",...opts,"source-layer":"scope_points",layout:{visibility:"none"},paint:{"circle-color":themeColor(s.theme.field,s.colors),"circle-radius":["interpolate",["linear"],["zoom"],0,1.0,5,1.7,8,2.1],"circle-opacity":0,"circle-stroke-width":0.4,"circle-stroke-color":"#56483f"}},anchor);
+    if(!s.theme.outline&&kind!=="detail"&&!m.getLayer(pointId(s,kind)))m.addLayer({id:pointId(s,kind),type:"circle",...opts,"source-layer":"scope_points",layout:{visibility:"none"},paint:{"circle-color":themeColor(s.theme.field,s.colors),"circle-radius":["interpolate",["linear"],["zoom"],0,1.0,5,1.7,8,2.1],"circle-opacity":0,"circle-stroke-width":0.4,"circle-stroke-color":"#56483f"}},anchor);
    }
    if(kind!=="far"&&!m.getLayer(labelId(kind)))m.addLayer({id:labelId(kind),type:"symbol",...opts,layout:{visibility:"none","text-field":["to-string",["coalesce",["get","cadnum"],""]],"text-size":["interpolate",["linear"],["zoom"],9,7.5,12,8.5,16,10,19,11,22,12],"text-rotation-alignment":"map","text-pitch-alignment":"map","text-rotate":["to-number",["get","label_angle"],0],"text-padding":2,"text-allow-overlap":false,"text-ignore-placement":false,"text-max-width":24,"symbol-sort-key":["-",["to-number",["get","AREA"],0]],"text-font":font||["Noto Sans Regular"]},paint:{"text-color":"#202020","text-halo-width":0}},anchor);
   }
@@ -420,7 +427,7 @@ async function initialize(){
   const activeFilters=[];
   for(const s of states){
    const classes=[...s.classes].filter(([,v])=>v.checked).map(([code])=>code),codes=currentCodes(s);
-   const filter=s.theme.outline?["in",["get","scope_ekatte"],["literal",codes]]:layerFilter(classes,codes,s.theme.field),visible=s.enabled.checked&&Number(s.opacity.value)>0&&(s.theme.outline||classes.length>0);
+   const filter=s.theme.outline?scopeFilter(codes):layerFilter(classes,codes,s.theme.field),visible=s.enabled.checked&&Number(s.opacity.value)>0&&(s.theme.outline||classes.length>0);
    if(visible)activeFilters.push(filter);
    for(const kind of ["far","overview","detail"]){
     if(!m.getLayer(fillId(s,kind)))continue;
@@ -428,8 +435,10 @@ async function initialize(){
     m.setPaintProperty(fillId(s,kind),"fill-opacity",s.theme.outline?0:Number(s.opacity.value)/100);
     m.setPaintProperty(lineId(s,kind),"line-opacity",s.theme.outline?Number(s.opacity.value)/100:Math.min(.6,Number(s.opacity.value)/100));
    }
-   const point=pointId(s);
-   if(m.getLayer(point)){m.setFilter(point,filter);m.setLayoutProperty(point,"visibility",visible&&mode==="far"?"visible":"none");m.setPaintProperty(point,"circle-opacity",Number(s.opacity.value)/100);}
+   for(const kind of ["far","overview"]){
+    const point=pointId(s,kind);
+    if(m.getLayer(point)){m.setFilter(point,filter);m.setLayoutProperty(point,"visibility",visible&&mode===kind?"visible":"none");m.setPaintProperty(point,"circle-opacity",Number(s.opacity.value)/100);}
+   }
    s.updateLegendCounts?.();
    s.note.textContent=visible?selected(s).reduce((a,b)=>a+b.count,0).toLocaleString("bg-BG")+" имота в обхвата":"";
   }
@@ -590,7 +599,7 @@ async function initialize(){
   const wind=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
   if(wind.length&&m.queryRenderedFeatures(e.point,{layers:wind}).length)return null;
   const grid=root.veGridFeatureAt?.(e.point);if(grid&&grid.source!=="native")return null;
-  const layers=enabledStates().flatMap(s=>mode==="far"?[pointId(s),fillId(s,mode)]:[fillId(s,mode)]).filter(id=>m.getLayer(id));
+  const layers=enabledStates().flatMap(s=>mode!=="detail"?[pointId(s,mode),fillId(s,mode)]:[fillId(s,mode)]).filter(id=>m.getLayer(id));
   return layers.length?m.queryRenderedFeatures(e.point,{layers})[0]||null:null;
  }
  const oldOwns=root.veCadastreOwnsClick,oldHandle=root.veCadastreHandleClick;

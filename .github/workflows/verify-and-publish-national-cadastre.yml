@@ -1,0 +1,69 @@
+name: Verify national cadastre integration and publish
+on:
+  push:
+    branches: [feature/national-cadastre-20261229]
+    paths:
+      - regional-cadastre.js
+      - ve-language.js
+      - tests/national-cadastre.cjs
+      - .github/workflows/pages.yml
+      - .github/workflows/verify-and-publish-national-cadastre.yml
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: national-cadastre-integration
+  cancel-in-progress: true
+jobs:
+  verify-and-promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '52483785196'
+      BUILD_COMMIT: 2ce5361bba29372d3aff6ba09ba777fca357a0a8
+      EXPECTED_MAIN: 3e51a2323ac5fe1667a06cf072c8143a57ac123b
+      RELEASE: national-cadastre-20261229-v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - name: Validate frontend syntax and unchanged Northeast compatibility
+        run: |
+          node --check regional-cadastre.js
+          node --check ve-language.js
+          node tests/regional-cadastre.cjs data/cadastre-ne/manifest.json
+          node tests/cadastre-scope-statistics.cjs
+      - name: Wait for checksummed national data release
+        run: |
+          set -euo pipefail
+          while true; do
+            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN")"
+            test "$(jq -r .head_sha <<< "$result")" = "$BUILD_COMMIT"
+            status="$(jq -r .status <<< "$result")"
+            if test "$status" = completed; then
+              test "$(jq -r .conclusion <<< "$result")" = success
+              break
+            fi
+            echo "National data build: $status; awaiting verification"
+            sleep 30
+          done
+      - name: Verify the actual release and national UI contract
+        run: |
+          mkdir -p /tmp/national
+          gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" --pattern manifest.json --pattern scope-statistics.json --pattern overview-axis.pmtiles --pattern overview-far.pmtiles --pattern SHA256SUMS.txt --dir /tmp/national
+          (cd /tmp/national && sha256sum --strict --check SHA256SUMS.txt)
+          node tests/national-cadastre.cjs /tmp/national/manifest.json /tmp/national/scope-statistics.json
+      - name: Promote verified integration only if the production branch is unchanged
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin main:refs/remotes/origin/main
+          actual="$(git rev-parse origin/main)"
+          if test "$actual" != "$EXPECTED_MAIN"; then
+            echo "::error::main changed during verification; review and merge explicitly instead of overwriting concurrent work."
+            exit 1
+          fi
+          git merge-base --is-ancestor "$EXPECTED_MAIN" "$GITHUB_SHA"
+          git push origin "$GITHUB_SHA:refs/heads/main"
+      - name: Start the normal gated Pages publication on main
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

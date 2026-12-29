@@ -269,21 +269,22 @@ jobs:
           s=p.read_text(encoding="utf-8").replace("jica-water-layers.js?v=stats2","jica-water-layers.js?v=allstats1").replace("geological-overlay.js?v=7","geological-overlay.js?v=cadastre8").replace("viewshed.js?v=6","viewshed.js?v=7").replace("ve-language.js?v=1","ve-language.js?v=2")
           p.write_text(s,encoding="utf-8")
           PYCODE
-      - name: Install verified Northeast regional cadastre controls and 5 km overview
+      - name: Install verified national cadastre controls, overview and administrative index
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           node --check regional-cadastre.js
           node tests/regional-cadastre.cjs data/cadastre-ne/manifest.json
-          install -D -m 0644 data/cadastre-ne/manifest.json _site/data/cadastre-ne/manifest.json
+          mkdir -p /tmp/national-cadastre _site/data/cadastre-national
+          gh release download national-cadastre-20261229-v1 --pattern manifest.json --pattern scope-statistics.json --pattern overview-axis.pmtiles --pattern overview-far.pmtiles --pattern SHA256SUMS.txt --dir /tmp/national-cadastre --clobber
+          (cd /tmp/national-cadastre && sha256sum --strict --check SHA256SUMS.txt)
+          node tests/national-cadastre.cjs /tmp/national-cadastre/manifest.json /tmp/national-cadastre/scope-statistics.json
+          test "$(stat -c %s /tmp/national-cadastre/overview-axis.pmtiles)" -lt 350000000
+          test "$(stat -c %s /tmp/national-cadastre/overview-far.pmtiles)" -lt 60000000
+          install -m 0644 /tmp/national-cadastre/{manifest.json,scope-statistics.json,overview-axis.pmtiles,overview-far.pmtiles} _site/data/cadastre-national/
           cp regional-cadastre.js _site/regional-cadastre.js
-          mkdir -p /tmp/ne-overview
-          gh release download ne-cadastre-overview-20261226-v2 --pattern ne-cadastre-overview.pmtiles --pattern SHA256SUMS.txt --dir /tmp/ne-overview --clobber
-          (cd /tmp/ne-overview && sha256sum --check SHA256SUMS.txt)
-          test "$(stat -c %s /tmp/ne-overview/ne-cadastre-overview.pmtiles)" -lt 130000000
-          install -m 0644 /tmp/ne-overview/ne-cadastre-overview.pmtiles _site/data/cadastre-ne/overview-axis.pmtiles
-          du -sh _site _site/data/cadastre-ne/overview-axis.pmtiles
+          du -sh _site _site/data/cadastre-national
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
@@ -329,16 +330,11 @@ jobs:
           if js not in s:s=s.replace("</body>",js+"\n</body>",1)
           p.write_text(s,encoding="utf-8")
           PY
-      - name: Install verified low-scale cadastre archive and independent GIS loading progress
+      - name: Install independent GIS loading progress
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p /tmp/ne-far
-          gh release download ne-cadastre-far-20261226-v2 --pattern ne-cadastre-far.pmtiles --pattern SHA256SUMS.txt --dir /tmp/ne-far --clobber
-          (cd /tmp/ne-far && sha256sum --check SHA256SUMS.txt)
-          test "$(stat -c %s /tmp/ne-far/ne-cadastre-far.pmtiles)" -lt 25000000
-          install -m 0644 /tmp/ne-far/ne-cadastre-far.pmtiles _site/data/cadastre-ne/overview-far.pmtiles
           node --check gis-layer-loading.js
           cp gis-layer-loading.js gis-layer-loading.css _site/
           python3 - <<'PY'
@@ -389,7 +385,6 @@ jobs:
         run: |
           set -euo pipefail
           node tests/cadastre-scope-statistics.cjs
-          install -D -m 0644 data/cadastre-ne/scope-statistics.json _site/data/cadastre-ne/scope-statistics.json
           python3 - <<'PY'
           from pathlib import Path
           p=Path("_site/index.html")
@@ -438,7 +433,10 @@ jobs:
           s=re.sub(r'physical-blocks-statistics\.js\?v=[^"\s]+','physical-blocks-statistics.js?v=13',s)
           s=re.sub(r'gis-layer-loading\.js\?v=[^"\s]+','gis-layer-loading.js?v=3',s)
           s=re.sub(r'thematic-layer-order\.js\?v=[^"\s]+','thematic-layer-order.js?v=physical-hybrid-1',s)
-          s=re.sub(r've-language\.js\?v=[^"\s]+','ve-language.js?v=physical-scope-1',s)
+          s=re.sub(r've-language\.js\?v=[^"\s]+','ve-language.js?v=national-cadastre-1',s)
+          s=re.sub(r'regional-cadastre\.js\?v=[^"\s]+','regional-cadastre.js?v=national-cadastre-1',s)
+          assert s.count('regional-cadastre.js?v=national-cadastre-1')==1
+          assert not Path('_site/data/cadastre-ne').exists()
           assert "physical-blocks-overlay.js?v=hybrid-ekatte-1" in s and "physical-blocks-statistics.js?v=13" in s
           s=s.replace("</head>",'<script src="physical-detail-core.js?v=3" defer></script>\n</head>',1)
           p.write_text(s,encoding="utf-8")
