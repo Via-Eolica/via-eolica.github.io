@@ -112,3 +112,5 @@ const service=remote(async(url,opts)=>{
  assert.throws(()=>validateHistoryEdits({schema_version:1,changes:{[id]:{notes:"",deleted:false,updated_at:date,feature:f}}}));
  console.log("PASS: archive attributes and coordinates immutable, manual point, notes, removal, validation and conflict detection.");
 }
+
+{const {investorColor}=require("../wind-parcels.js");assert.equal(investorColor("Test"),investorColor(" Test "));assert.notEqual(investorColor("Investor A"),investorColor("Investor B"));assert.equal(investorColor(null),"#8c929b");console.log("PASS: stable investor colours and explicit neutral missing value.");}

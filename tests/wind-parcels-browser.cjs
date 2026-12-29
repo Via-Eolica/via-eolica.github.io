@@ -7,7 +7,9 @@ const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"
 <script src="/wind-parcels.js"></script><script src="/ve-language.js"></script>
 <script>
 const sources=new Map(),layers=new Map(),handlers={};
-window.fakeMap={getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:()=>[]};
+window.maplibregl={Popup:class {constructor(){this.el=document.createElement("div");this.el.className="mock-history-popup";this.el.style.cssText="position:fixed;left:480px;top:15px;z-index:5000;background:white;max-width:350px";}setLngLat(xy){this.xy=xy;return this;}setDOMContent(el){this.el.replaceChildren(el);return this;}addTo(){document.body.append(this.el);return this;}on(event,fn){this.closed=fn;return this;}remove(){this.el.remove();this.closed?.();return this;}}};
+window.historyHit=null;
+window.fakeMap={getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:[]};
 window.synthetic={type:"Feature",geometry:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},properties:{cadnum:"12345.1.1",scope_ekatte:"12345",AREA:1234}};
 window.openParcel=(exact=true)=>{{const box=window.veWindParcels?.popupContent("12345.1.1",exact?synthetic:null,{province:"Тест",municipality:"Тест",land:"Тест"},"a".repeat(40));document.querySelector("#popup").replaceChildren(...(box?[box]:[]));}};
 const controller=window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
@@ -25,7 +27,7 @@ const server=http.createServer((req,res)=>{
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
  let data={type:"FeatureCollection",features:[]},sha="1".repeat(40),writes=0,reads=0,requests=0,publicReads=0,publicDownloads=0,failNextWrite=false;
- const historySeed=Array.from({length:4485},(_,i)=>{const id="WF2013-"+(i+1),xy=[25+i*0.00001,42];return {type:"Feature",id,geometry:{type:"Point",coordinates:xy},properties:{...Object.fromEntries(HISTORY_FIELDS.map(k=>[k,null])),record_id:id,longitude:xy[0],latitude:xy[1],Investor:"Synthetic archive",is_current:0}};});
+ const historySeed=Array.from({length:4485},(_,i)=>{const id="WF2013-"+(i+1),xy=[25+i*0.00001,42];return {type:"Feature",id,geometry:{type:"Point",coordinates:xy},properties:{...Object.fromEntries(HISTORY_FIELDS.map(k=>[k,null])),record_id:id,longitude:xy[0],latitude:xy[1],Investor:i===1?"Second investor":"Synthetic archive",is_current:0}};});
  const historyFiles={};const historyShards=[];
  for(let i=0;i<historySeed.length;i+=300){const path="points-"+String(i/300+1).padStart(2,"0")+".geojson",features=historySeed.slice(i,i+300);historyShards.push({path,count:features.length});historyFiles[path]={type:"FeatureCollection",features};}
  historyFiles["manifest.json"]={schema_version:1,initial_point_count:4485,fields:HISTORY_FIELDS,shards:historyShards};
@@ -77,7 +79,7 @@ const server=http.createServer((req,res)=>{
    await page.goto("http://127.0.0.1:"+server.address().port+(privateMode?"/?private=1":"/"));return page;
   }
   async function assertLocked(page){
-   assert.equal(await page.locator("#veWindParcelsPanel,#veHistoryPrivatePanel").count(),0);
+   assert.equal(await page.locator("#veWindParcelsPanel,#veHistoryPrivatePanel,.mock-history-popup").count(),0);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-private-history-2013")),false);
    assert.equal(await page.locator("#veWindBoxOverlay,#veWindBoxResult,#veWindBoxSelect").count(),0);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels-selection")),false);
@@ -182,8 +184,13 @@ const server=http.createServer((req,res)=>{
   await p.locator("#veHistoryPrivatePanel summary").first().click();
   await p.locator("#veHistoryPrivateToggle").check();
   await p.waitForFunction(()=>fakeMap.getSource("ve-private-history-2013")?.data.features.length===4485);
+  const colors=await p.evaluate(()=>fakeMap.getSource("ve-private-history-2013").data.features.slice(0,3).map(f=>f.properties.investor_color));
+  assert.equal(colors[0],colors[2]);assert.notEqual(colors[0],colors[1]);
   await p.locator("#veHistoryPrivateSearch").fill("WF2013-1");
-  await p.locator("#veHistoryPrivateResults").selectOption("WF2013-1");
+  await p.evaluate(()=>window.historyHit="WF2013-1");const hitbox=await p.locator("#canvas").boundingBox();await p.mouse.click(hitbox.x+25,hitbox.y+25);await p.evaluate(()=>window.historyHit=null);
+  await p.locator(".mock-history-popup #veHistoryPrivateNotes").waitFor();
+  assert.ok((await p.locator(".mock-history-popup").innerText()).includes("Synthetic archive"));
+  assert.equal(await p.locator(".mock-history-popup details[open]").count(),1);
   await p.locator("#veHistoryPrivateNotes").fill("Synthetic note");
   await p.evaluate(()=>document.documentElement.lang="en");
   await p.getByText("Private historical points (2013)",{exact:true}).waitFor();assert.equal(await p.locator("#veHistoryPrivateNotes").inputValue(),"Synthetic note");

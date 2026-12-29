@@ -146,6 +146,14 @@ function publicReader(fetcher){
  const HIST_ID=/^(?:WF2013-[0-9]+|USER-[a-f0-9-]{36})$/;
  const isPoint=g=>g?.type==="Point"&&Array.isArray(g.coordinates)&&g.coordinates.length===2&&g.coordinates.every(Number.isFinite)&&g.coordinates[0]>=19&&g.coordinates[0]<=30&&g.coordinates[1]>=40&&g.coordinates[1]<=45;
  const histSig=v=>JSON.stringify(v??null);
+ const investorKey=v=>typeof v==="string"?v.trim():"";
+ // Stable colour from the exact investor string, independent of filters or edits.
+ function investorColor(value){
+  const key=investorKey(value);if(!key)return "#8c929b";
+  let hash=2166136261;for(const c of key){hash^=c.codePointAt(0);hash=Math.imul(hash,16777619);}
+  const h=(hash>>>0)%360,s=63+((hash>>>9)%24),l=40+((hash>>>17)%19);
+  return `hsl(${h}, ${s}%, ${l}%)`;
+ }
  const archiveId=id=>typeof id==="string"&&/^WF2013-[0-9]+$/.test(id);
  const manualId=id=>typeof id==="string"&&/^USER-[a-f0-9-]{36}$/.test(id);
  function validHistoryFeature(f,id=f?.id){
@@ -254,7 +262,7 @@ function publicReader(fetcher){
  function mountPrivateHistory(m,parent,auth,openMenu,onExpired,onBusy){
   const abort=new AbortController();
   const service=historyRemote((url,options)=>root.fetch(url,{...options,signal:abort.signal}));
-  let seed=[],journal={schema_version:1,changes:{}},items=new Map(),loaded=false,loading=false,saving=false,disposed=false,adding=false,generation=0,selectedId=null;
+  let seed=[],journal={schema_version:1,changes:{}},items=new Map(),loaded=false,loading=false,saving=false,disposed=false,adding=false,generation=0,selectedId=null,popup=null;
   const bindings=new Map(),lang=()=>document.documentElement.lang.toLowerCase().startsWith("en"),tx=(bg,en)=>lang()?en:bg;
   function local(el,bg,en){bindings.set(el,[bg,en]);el.textContent=tx(bg,en);return el;}
   const loc=(tag,bg,en)=>local(node(tag),bg,en);
@@ -264,7 +272,9 @@ function publicReader(fetcher){
   const body=node("div");body.style.cssText="display:grid;gap:8px;margin:6px 0";
   const toggle=node("input");toggle.type="checkbox";toggle.id="veHistoryPrivateToggle";
   const toggLabel=node("label");toggLabel.append(toggle,loc("span"," Покажи слоя"," Show layer"));body.append(toggLabel);
-  const key=node("div");key.style.cssText="display:flex;gap:8px;flex-wrap:wrap;font-size:12px";for(const [bg,en,color] of [["Архивни точки","Archive points","#a56bdf"],["Лично добавени","Personally added","#18a6b0"]]){const entry=node("span"),sw=node("span");sw.style.cssText="display:inline-block;width:10px;height:10px;border-radius:50%;background:"+color+";margin-right:4px";entry.append(sw,loc("span",bg,en));key.append(entry);}body.append(key);
+  const legend=node("details");legend.append(loc("summary","Цветове по възложител (Investor)","Colours by investor"));
+  const legendList=node("div");legendList.style.cssText="max-height:210px;overflow:auto;display:grid;gap:4px;font-size:12px";legend.append(legendList);body.append(legend);
+  body.append(loc("small","Цветът е по Investor; тюркоазен контур означава лично добавена точка.","Colour is based on Investor; a teal outline means a personally added point."));
   const intro=loc("small","Историческият архив не доказва изграждане или актуален статус. Редакциите остават само в личния слой.","The historical archive does not prove construction or current status. Edits remain in your private layer.");body.append(intro);
   const status=node("small");status.setAttribute("role","status");status.style.cssText="display:block;overflow-wrap:anywhere";body.append(status);
   function say(bg,en){local(status,bg,en);}
@@ -279,8 +289,8 @@ function publicReader(fetcher){
   const add=loc("button","Добави точка","Add point");add.type="button";add.id="veHistoryPrivateAdd";
   const refresh=loc("button","Обнови точките","Refresh points");refresh.type="button";
   btnRow.append(add,refresh);
-  const editor=node("div");editor.id="veHistoryPrivateEditor";editor.style.cssText="display:grid;gap:7px;overflow-wrap:anywhere";
-  controls.append(searchLabel,search,includeLabel,results,btnRow,editor);body.append(controls);panel.append(body);parent.append(panel);
+  const editor=node("div");editor.id="veHistoryPrivateEditor";editor.style.cssText="display:grid;gap:7px;overflow-wrap:anywhere;width:min(310px,73vw);max-height: min(57vh,460px);overflow:auto;padding-right:3px;box-sizing:border-box";editor.dataset.i18n="";
+  controls.append(searchLabel,search,includeLabel,results,btnRow);body.append(controls);panel.append(body);parent.append(panel);
   const observer=new MutationObserver(refreshLanguage);observer.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
   function count(){const all=[...items.values()],removed=all.filter(x=>x.deleted).length,active=all.length-removed,added=all.filter(x=>!x.deleted&&x.origin==="manual").length;
    say(active+" активни · "+added+" добавени · "+removed+" премахнати",active+" visible · "+added+" added · "+removed+" removed");}
@@ -292,14 +302,14 @@ function publicReader(fetcher){
    else say("Операцията не е потвърдена. Обновете слоя, преди да опитате отново.","The operation was not confirmed. Refresh the layer before retrying.");
   }
   function visibleData(){
-   return {type:"FeatureCollection",features:[...items.values()].filter(x=>!x.deleted).map(x=>({type:"Feature",id:x.feature.id,geometry:x.feature.geometry,properties:{record_id:x.feature.id,origin:x.origin,has_notes:x.notes.length>0}}))};
+   return {type:"FeatureCollection",features:[...items.values()].filter(x=>!x.deleted).map(x=>({type:"Feature",id:x.feature.id,geometry:x.feature.geometry,properties:{record_id:x.feature.id,origin:x.origin,has_notes:x.notes.length>0,investor:investorKey(x.feature.properties.Investor),investor_color:investorColor(x.feature.properties.Investor)}}))};
   }
   function clearMap(){try{if(m.getLayer(HISTORY_LAYER))m.removeLayer(HISTORY_LAYER);if(m.getSource(HISTORY_SOURCE))m.removeSource(HISTORY_SOURCE);}catch(_){try{m.getSource(HISTORY_SOURCE)?.setData(blank());}catch(__){}}}
   function ensureMap(){
    if(disposed||!loaded||!toggle.checked||!auth())return;
    const data=visibleData();
    if(!m.getSource(HISTORY_SOURCE))m.addSource(HISTORY_SOURCE,{type:"geojson",data});
-   if(!m.getLayer(HISTORY_LAYER))m.addLayer({id:HISTORY_LAYER,type:"circle",source:HISTORY_SOURCE,paint:{"circle-radius":["interpolate",["linear"],["zoom"],5,2.4,11,4,16,6],"circle-color":["match",["get","origin"],"manual","#18a6b0","#a56bdf"],"circle-opacity":0.86,"circle-stroke-width":1,"circle-stroke-color":"#fff"}});
+   if(!m.getLayer(HISTORY_LAYER))m.addLayer({id:HISTORY_LAYER,type:"circle",source:HISTORY_SOURCE,paint:{"circle-radius":["interpolate",["linear"],["zoom"],5,2.4,11,4,16,6],"circle-color":["get","investor_color"],"circle-opacity":0.92,"circle-stroke-width":["match",["get","origin"],"manual",2,1],"circle-stroke-color":["match",["get","origin"],"manual","#18a6b0","#fff"]}});
   }
   function renderMap(){try{if(!toggle.checked||!loaded){clearMap();return;}ensureMap();m.getSource(HISTORY_SOURCE)?.setData(visibleData());}catch(_){}}
   function refreshList(){
@@ -314,8 +324,16 @@ function publicReader(fetcher){
     const p=x.feature.properties,o=node("option",[p.record_id,p.WF_name||p.Investor,p.Setllement].filter(Boolean).join(" · "));o.value=p.record_id;if(x.deleted)o.textContent="× "+o.textContent;results.append(o);}
    if(selected&&[...results.options].some(o=>o.value===selected))results.value=selected;else results.selectedIndex=-1;
   }
+  function refreshLegend(){
+   const groups=new Map();for(const x of items.values())if(!x.deleted){const k=investorKey(x.feature.properties.Investor);groups.set(k,(groups.get(k)||0)+1);}
+   legendList.replaceChildren();
+   for(const [k,n] of [...groups].sort((a,b)=>a[0].localeCompare(b[0],"bg"))){
+    const row=node("div"),sw=node("span");row.style.cssText="display:flex;gap:6px;align-items:center";sw.style.cssText="flex:none;width:11px;height:11px;border-radius:50%;background:"+investorColor(k);
+    row.append(sw,k?node("span",k+" · "+n):loc("span","Без посочен възложител · "+n,"Investor not specified · "+n));legendList.append(row);
+   }
+  }
   function setBusy(v){saving=v;onBusy();add.disabled=refresh.disabled=loading||saving;toggle.disabled=saving;}
-  function applyJournal(j){journal=j;items=historyView(seed,journal);loaded=true;renderMap();refreshList();count();}
+  function applyJournal(j){journal=j;items=historyView(seed,journal);loaded=true;renderMap();refreshList();refreshLegend();count();}
   async function load(first=false){
    if(disposed||!auth()||loading||saving)return;
    loading=true;add.disabled=refresh.disabled=true;const g=++generation,t=auth();
@@ -328,7 +346,13 @@ function publicReader(fetcher){
    }catch(e){if(!disposed&&g===generation)error(e);}
    finally{if(!disposed&&g===generation){loading=false;add.disabled=refresh.disabled=false;}}
   }
-  function clearEditor(){selectedId=null;editor.replaceChildren();}
+  function clearEditor(){selectedId=null;const old=popup;popup=null;if(old)old.remove();editor.replaceChildren();}
+  function showPopup(xy){
+   if(popup)popup.remove();
+   const box=new root.maplibregl.Popup({closeButton:true,closeOnClick:false,maxWidth:"350px",className:"ve-private-history-popup"});
+   popup=box;box.setLngLat(xy).setDOMContent(editor).addTo(m);
+   box.on("close",()=>{if(popup===box){popup=null;selectedId=null;editor.replaceChildren();}});
+  }
   function makeField(parent,key,editable=false,value=null){
    const pair=HISTORY_LABELS[key]||[key,key],row=node("div");
    row.style.cssText="display:grid;gap:2px;border-top:1px solid #8883;padding-top:3px";
@@ -349,29 +373,32 @@ function publicReader(fetcher){
   }
   function openRecord(id,fly=false){
    if(!loaded||disposed||saving||!toggle.checked)return;const x=items.get(id);if(!x)return;
-   openMenu();panel.open=true;adding=false;local(add,"Добави точка","Add point");
-   selectedId=id;editor.replaceChildren();if([...results.options].some(o=>o.value===id))results.value=id;
+   adding=false;local(add,"Добави точка","Add point");
+   clearEditor();selectedId=id;if([...results.options].some(o=>o.value===id))results.value=id;
    const f=x.feature,p=f.properties,expected=histSig(journal.changes[id]);
    editor.append(node("strong",id+" · "+(p.WF_name||p.Setllement||p.Investor||"")));
+   const inv=node("div"),dot=node("span");dot.style.cssText="display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;background:"+investorColor(p.Investor);
+   inv.append(dot,loc("strong","Възложител: ","Investor: "),node("span",investorKey(p.Investor)||"—"));editor.append(inv);
    editor.append(x.deleted?loc("small","Премахната от личния слой","Removed from private layer"):x.origin==="manual"?loc("small","Лично добавена точка","Personally added point"):loc("small","Архивен запис от 2013 г.","Archive record from 2013"));
    const note=noteArea(x.notes);const row=node("div");row.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
    const save=loc("button","Запази бележките","Save notes");save.type="button";save.id="veHistoryPrivateSave";
    const remove=loc("button",x.deleted?"Възстанови точката":"Премахни точката",x.deleted?"Restore point":"Remove point");remove.type="button";remove.id="veHistoryPrivateRemove";
    const cancel=loc("button","Затвори","Close");cancel.type="button";cancel.onclick=clearEditor;row.append(save,remove,cancel);editor.append(row);
-   const fields=node("details");fields.append(loc("summary","Оригинални атрибути","Original attributes"));
+   const fields=node("details");fields.open=true;fields.append(loc("summary","Оригинални атрибути","Original attributes"));
    for(const k of HISTORY_FIELDS)makeField(fields,k,false,p[k]);editor.append(fields);
    const change=deleted=>({notes:note.value,deleted,updated_at:new Date().toISOString(),...(x.origin==="manual"?{feature:f}:{})});
-   save.onclick=async()=>{if(await persist(id,expected,change(x.deleted),[save,remove,cancel,note]))openRecord(id);};
+   save.onclick=async()=>{if(await persist(id,expected,change(x.deleted),[save,remove,cancel,note])&&selectedId===id)openRecord(id);};
    remove.onclick=async()=>{
     if(!x.deleted&&!root.confirm(tx("Да се премахне точката от личния слой? Оригиналният архив остава непроменен.","Remove the point from your private layer? The original archive is unchanged.")))return;
-    if(await persist(id,expected,change(!x.deleted),[save,remove,cancel,note])){if(x.deleted)openRecord(id);else clearEditor();}
+    if(await persist(id,expected,change(!x.deleted),[save,remove,cancel,note])&&selectedId===id){if(x.deleted)openRecord(id);else clearEditor();}
    };
    if(fly&&m.easeTo)try{m.easeTo({center:f.geometry.coordinates,zoom:Math.max(m.getZoom?.()||0,12)});}catch(_){}
+   showPopup(f.geometry.coordinates);
   }
   function newPoint(xy){
    if(!loaded||disposed||saving||!isPoint({type:"Point",coordinates:xy}))return;
-   adding=false;local(add,"Добави точка","Add point");openMenu();panel.open=true;
-   selectedId=null;editor.replaceChildren();editor.append(loc("strong","Нова лична точка","New private point"));
+   adding=false;local(add,"Добави точка","Add point");
+   clearEditor();editor.append(loc("strong","Нова лична точка","New private point"));
    const ll=node("div");ll.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:5px";
    function coord(name,label,pair,n){const wrap=node("label");wrap.append(loc("span",label,pair));const input=node("input");input.type="number";input.step="any";input.value=String(n);input.id=name;input.style.width="100%";wrap.append(input);ll.append(wrap);return input;}
    const lon=coord("veHistoryPrivateLon","Дължина (WGS 84)","Longitude (WGS 84)",xy[0]),lat=coord("veHistoryPrivateLat","Ширина (WGS 84)","Latitude (WGS 84)",xy[1]);editor.append(ll);
@@ -381,13 +408,13 @@ function publicReader(fetcher){
    editor.append(attrs);
    const notes=noteArea("");const save=loc("button","Запази новата точка","Save new point");save.type="button";save.id="veHistoryPrivateCreate";
    const cancel=loc("button","Отказ","Cancel");cancel.type="button";cancel.onclick=()=>{clearEditor();count();};editor.append(save,cancel);
-   const id="USER-"+root.crypto.randomUUID();
+   const id="USER-"+root.crypto.randomUUID();selectedId=id;showPopup(xy);
    save.onclick=async()=>{
     try{
      if(lon.value.trim()===""||lat.value.trim()==="")throw new ParcelError("geometry");
      const f=makeManualHistoryFeature(id,[Number(lon.value),Number(lat.value)],Object.fromEntries([...inputs].map(([k,v])=>[k,v.value])));
      const change={feature:f,notes:notes.value,deleted:false,updated_at:new Date().toISOString()};
-     if(await persist(id,histSig(null),change,[save,cancel,lon,lat,notes,...inputs.values()]))openRecord(id);
+     if(await persist(id,histSig(null),change,[save,cancel,lon,lat,notes,...inputs.values()])&&selectedId===id)openRecord(id);
     }catch(e){error(e);}
    };
   }
@@ -418,13 +445,13 @@ function publicReader(fetcher){
   const style=()=>{try{ensureMap();}catch(_){}};
   let styleRegistered=false;
   return {busy:()=>saving,reset(){toggle.checked=false;toggle.onchange();},dispose(){
-   disposed=true;abort.abort();++generation;adding=false;loaded=false;seed=[];items.clear();journal={schema_version:1,changes:{}};clearMap();observer.disconnect();
+   disposed=true;abort.abort();++generation;adding=false;clearEditor();loaded=false;seed=[];items.clear();journal={schema_version:1,changes:{}};clearMap();observer.disconnect();
    if(canvas&&container)container.removeEventListener("click",onClick,true);
    if(styleRegistered)m.off?.("style.load",style);panel.remove();bindings.clear();
   }};
  }
 
-if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES,HISTORY_BRANCH,HISTORY_SEED,HISTORY_FIELDS,validHistoryFeature,validateHistoryEdits,historyView,makeManualHistoryFeature,historyChange,historyRemote,histSig};return;}
+if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES,HISTORY_BRANCH,HISTORY_SEED,HISTORY_FIELDS,investorKey,investorColor,validHistoryFeature,validateHistoryEdits,historyView,makeManualHistoryFeature,historyChange,historyRemote,histSig};return;}
 const MSG={
  invalid:"Невалидни данни в слоя. Записването е спряно.",
  geometry:"Липсва проверена оригинална геометрия на имота.",
