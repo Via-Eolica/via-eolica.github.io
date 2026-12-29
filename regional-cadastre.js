@@ -626,6 +626,11 @@ async function initialize(){
  }
 
  function closePopup(){if(popup){popup.remove();popup=null;}}
+ function exactHits(bounds){
+  const s=enabledStates()[0],layer=fillId(s),classes=[...s.classes].filter(([,v])=>v.checked).map(([k])=>k);
+  const rendered=m.queryRenderedFeatures(bounds,{layers:[layer]});
+  return resolveBoxParcels(rendered,originalsByID,byCode,layer,currentCodes(s),s.theme.outline?null:s.theme.field,classes,manifest.dataset_commit);
+ }
  // Only currently displayed, filtered original parcels are eligible. At overview
  // scales (or while the exact GeoJSON source is still updating) fail closed.
  if(windParcels?.editor)windParcels.setBoxSelector({
@@ -638,9 +643,13 @@ async function initialize(){
   },
   select(bounds){
    const code=this.ready();if(code)throw Object.assign(Error(code),{code});
-   const s=enabledStates()[0],layer=fillId(s),classes=[...s.classes].filter(([,v])=>v.checked).map(([k])=>k);
-   const rendered=m.queryRenderedFeatures(bounds,{layers:[layer]});
-   return resolveBoxParcels(rendered,originalsByID,byCode,layer,currentCodes(s),s.theme.outline?null:s.theme.field,classes,manifest.dataset_commit);
+   return exactHits(bounds);
+  },
+  selectPoint(point){
+   // A click only needs the clicked, visible original. A background load of
+   // another shard must not disable selection of an already verified parcel.
+   const s=enabledStates()[0];if(!s||mode!=="detail"||m.getZoom()<DETAIL_ZOOM||!m.getLayer(fillId(s))||m.getLayoutProperty(fillId(s),"visibility")!=="visible")return [];
+   return exactHits(point);
   },
   closePopup
  });
@@ -660,6 +669,9 @@ async function initialize(){
  root.veCadastreOwnsClick=e=>!replay&&(!!hit(e)||!!oldOwns?.(e));
  root.veCadastreHandleClick=(e,list)=>{
   if(replay)return false;
+  // The actual map popup path also runs selection, for forwarded MapLibre
+  // events or devices whose native click does not reach the canvas listener.
+  if(windParcels?.handleParcelClick?.(e?.point,e?.originalEvent))return true;
   const f=hit(e);if(!f)return oldHandle?.(e,list)||false;
   closePopup();const p=f.properties,r=byCode.get(p.scope_ekatte),box=node("div");
   const classLabel=(key,code)=>manifest.classification[key].filter(x=>String(x.code)===String(code??"")).sort((a,b)=>b.count-a.count)[0]?.label;

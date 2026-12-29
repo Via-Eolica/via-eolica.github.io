@@ -10,14 +10,15 @@ const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"
 const sources=new Map(),layers=new Map(),handlers={};
 window.maplibregl={Popup:class {constructor(){this.el=document.createElement("div");this.el.className="mock-history-popup";this.el.style.cssText="position:fixed;left:480px;top:15px;z-index:5000;background:white;max-width:350px";}setLngLat(xy){this.xy=xy;return this;}setDOMContent(el){this.el.replaceChildren(el);return this;}addTo(){document.body.append(this.el);return this;}on(event,fn){this.closed=fn;return this;}remove(){this.el.remove();this.closed?.();return this;}}};
 window.historyHit=null;window.registryHit=null;window.markedHit=null;window.normalClicks=0;document.querySelector("#canvas").addEventListener("click",()=>window.normalClicks++);
-window.fakeMap={getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:opts?.layers?.includes("ve-private-register-db-points")&&window.registryHit?[{properties:{feature_id:window.registryHit}}]:opts?.layers?.includes("ve-wind-parcels-fill")&&window.markedHit?[{properties:{cadnum:window.markedHit}}]:[]};
+window.boxZoomEnabled=true;window.fakeMap={boxZoom:{isEnabled:()=>window.boxZoomEnabled,disable:()=>window.boxZoomEnabled=false,enable:()=>window.boxZoomEnabled=true},getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:opts?.layers?.includes("ve-private-register-db-points")&&window.registryHit?[{properties:{feature_id:window.registryHit}}]:opts?.layers?.includes("ve-wind-parcels-fill")&&window.markedHit?[{properties:{cadnum:window.markedHit}}]:[]};
 window.synthetic={type:"Feature",geometry:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},properties:{cadnum:"12345.1.1",scope_ekatte:"12345",AREA:1234}};
 window.openParcel=(exact=true)=>{{const box=window.veWindParcels?.popupContent("12345.1.1",exact?synthetic:null,{province:"Тест",municipality:"Тест",land:"Тест"},"a".repeat(40));document.querySelector("#popup").replaceChildren(...(box?[box]:[]));}};
 const controller=window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
 window.publicTimeOffset=0;const actualNow=Date.now.bind(Date);Date.now=()=>actualNow()+window.publicTimeOffset;
 window.synthetic2={...synthetic,properties:{...synthetic.properties,cadnum:"12345.1.2"}};
 window.boxState="boxInactive";window.boxBounds=null;window.boxFeatures=[synthetic,synthetic2];
-controller?.setBoxSelector?.({ready:()=>window.boxState,select:bounds=>{window.boxBounds=bounds;const features=typeof bounds[0]==="number"?(bounds[0]<50?[synthetic]:bounds[0]<100?[synthetic2]:[]):window.boxFeatures;return features.map(exact=>({id:exact.properties.cadnum,exact,admin:{province:"Тест",municipality:"Тест",land:"Тест"},revision:"a".repeat(40)}));},closePopup:()=>document.querySelector("#popup").replaceChildren()});
+const fixtureSelect=bounds=>{window.boxBounds=bounds;const x=typeof bounds[0]==="number"?bounds[0]:bounds.x;const features=typeof x==="number"?(x<50?[synthetic]:x<100?[synthetic2]:[]):window.boxFeatures;return features.map(exact=>({id:exact.properties.cadnum,exact,admin:{province:"Тест",municipality:"Тест",land:"Тест"},revision:"a".repeat(40)}));};
+controller?.setBoxSelector?.({ready:()=>window.boxState,select:fixtureSelect,selectPoint:point=>window.boxState&&window.boxState!=="boxLoading"?[]:fixtureSelect(point),closePopup:()=>document.querySelector("#popup").replaceChildren()});
 </script></html>`;
 const server=http.createServer((req,res)=>{
  if(req.url==="/"||req.url==="/?private=1"){res.writeHead(200,{"content-type":"text/html; charset=utf-8"});res.end(html);return;}
@@ -93,7 +94,7 @@ const server=http.createServer((req,res)=>{
   async function assertLocked(page){
    assert.equal(await page.locator("#veWindParcelsPanel,#veHistoryPrivatePanel,#veRegistryDatabasePanel,.mock-history-popup").count(),0);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-private-history-2013")||!!fakeMap.getSource("ve-private-register-db")),false);
-   assert.equal(await page.locator("#veWindBoxOverlay,#veWindBoxResult,#veWindBoxSelect").count(),0);
+   assert.equal(await page.locator("#veWindBoxOverlay,#veWindBoxResult,#veWindBoxSelect,#veWindClickSelect").count(),0);assert.equal(await page.evaluate(()=>boxZoomEnabled),true);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels-selection")),false);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),false);
    await page.evaluate(()=>openParcel(true));assert.equal(await page.locator("#popup select").count(),0);
@@ -104,7 +105,7 @@ const server=http.createServer((req,res)=>{
   }
   const guest=await getPage(false);
   await guest.waitForFunction(()=>!!fakeMap.getSource("ve-wind-parcels"));
-  assert.equal(await guest.locator("#veWindParcelsPanel").count(),1);assert.equal(await guest.locator("#vePrivateParcelLogin,#veWindBoxSelect,input[type=password]").count(),0);
+  assert.equal(await guest.locator("#veWindParcelsPanel").count(),1);assert.equal(await guest.locator("#vePrivateParcelLogin,#veWindBoxSelect,#veWindClickSelect,input[type=password]").count(),0);
   assert.equal(requests,0);assert.equal(publicReads,1);assert.equal(publicDownloads,1);
   async function refreshGuest(expected){
    await guest.bringToFront();
@@ -190,11 +191,23 @@ const server=http.createServer((req,res)=>{
   await p.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features.length===0);assert.equal(writes,5);
   console.log("PASS: mouse rectangle, reverse drag, count, exact preview, translation, one batch write, cancel and repeat selection.");
 
-  // Shift-click is independent of the rectangle gesture. Ordinary clicks
-  // keep their bubbling/popup path; duplicate clicks toggle one whole parcel.
+  // Default private mode is first-click selection; Shift toggles additional
+  // parcels. Attributes mode and explicit popup selection remain available.
   const shiftPoint=async(page,x)=>{const b=await page.locator("#canvas").boundingBox();await page.keyboard.down("Shift");try{await page.mouse.click(b.x+x,b.y+30);}finally{await page.keyboard.up("Shift");}};
-  const plainBefore=await p.evaluate(()=>normalClicks);const pb=await p.locator("#canvas").boundingBox();await p.mouse.click(pb.x+25,pb.y+30);assert.equal(await p.evaluate(()=>normalClicks),plainBefore+1);assert.equal(await p.locator("#veWindBoxResult").count(),0);
-  await shiftPoint(p,25);await p.getByText("1 · Избрани кадастрални имоти",{exact:true}).waitFor();assert.equal(await p.evaluate(()=>normalClicks),plainBefore+1);assert.deepEqual(await p.evaluate(()=>boxBounds),[25,30]);
+  assert.equal(await p.locator("#veWindClickSelect").isChecked(),true);assert.equal(await p.evaluate(()=>boxZoomEnabled),false);
+  const plainBefore=await p.evaluate(()=>normalClicks);const pb=await p.locator("#canvas").boundingBox();await p.mouse.click(pb.x+25,pb.y+30);
+  await p.getByText("1 · Избрани кадастрални имоти",{exact:true}).waitFor();assert.equal(await p.evaluate(()=>normalClicks),plainBefore);assert.deepEqual(await p.evaluate(()=>boxBounds),[25,30]);
+  // Ordinary click replaces a previous multiple selection; explicit attributes
+  // mode passes unmodified clicks through to the original popup listener.
+  await shiftPoint(p,75);await p.getByText("2 · Избрани кадастрални имоти",{exact:true}).waitFor();await p.mouse.click(pb.x+25,pb.y+30);await p.getByText("1 · Избрани кадастрални имоти",{exact:true}).waitFor();
+  await p.locator("#veWindBoxResult button").filter({hasText:"Режим атрибути"}).click();assert.equal(await p.locator("#veWindClickSelect").isChecked(),false);assert.equal(await p.locator("#veWindBoxResult").count(),0);
+  await p.mouse.click(pb.x+25,pb.y+30);assert.equal(await p.evaluate(()=>normalClicks),plainBefore+1);assert.equal(await p.locator("#veWindBoxResult").count(),0);
+  await p.evaluate(()=>openParcel(true));await p.locator("#popup button").filter({hasText:"Добави или махни"}).click();await p.getByText("1 · Избрани кадастрални имоти",{exact:true}).waitFor();await p.keyboard.press("Escape");
+  await p.locator("#veWindClickSelect").check();
+  // Map-event fallback, including duplicate delivery of one original event and
+  // an already verified rendered parcel during background source loading.
+  assert.equal(await p.evaluate(()=>{boxState="boxLoading";const e=new MouseEvent("click",{button:0,shiftKey:true});const point={x:25,y:30};return veWindParcels.handleParcelClick(point,e)&&veWindParcels.handleParcelClick(point,e);}),true);
+  await p.getByText("1 · Избрани кадастрални имоти",{exact:true}).waitFor();await p.evaluate(()=>boxState=null);
   await p.locator("#veWindBoxStatus").selectOption("prepared");await shiftPoint(p,75);
   await p.getByText("2 · Избрани кадастрални имоти",{exact:true}).waitFor();assert.equal(await p.locator("#veWindBoxStatus").inputValue(),"prepared");assert.equal(writes,5);
   await p.evaluate(()=>veWindParcels.invalidateBoxSelection("view"));assert.equal(await p.evaluate(()=>fakeMap.getSource("ve-wind-parcels-selection").data.features.length),2);
@@ -215,7 +228,7 @@ const server=http.createServer((req,res)=>{
   await p.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features.length===0);assert.equal(writes,7);
   await p.evaluate(()=>{boxState=null;markedHit=null;});await shiftPoint(p,25);await p.keyboard.press("Escape");assert.equal(await p.locator("#veWindBoxResult").count(),0);assert.equal(writes,7);
   await shiftPoint(guest,25);assert.equal(await guest.locator("#veWindBoxResult").count(),0);assert.equal(writes,7);
-  console.log("PASS: Shift-click toggle individual exact parcels, ordinary click unchanged, pan-safe selection, language and status persistence, one batch write, selection of existing personal parcels without cadastre, remove, scope invalidation, Escape, public privacy.");
+  console.log("PASS: plain click selects one parcel, Shift-click toggles, attributes mode, popup selection, forwarded map-event deduplication, selection while another shard loads, pan-safe selection, language and status persistence, batch write, removal, scope invalidation, Escape and public privacy.");
 
   // Private-only history: lazy immutable archive, note editing, remove/restore, add,
   // persistence on a second authenticated browser, and BG/EN/BG without losing input.

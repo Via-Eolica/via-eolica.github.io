@@ -444,7 +444,7 @@ function publicReader(fetcher){
   toggle.onchange=()=>{if(!toggle.checked){adding=false;local(add,"Добави точка","Add point");clearEditor();clearMap();showControls(false);return;}if(loaded){showControls(true);renderMap();refreshList();count();load();}else load(true);};
   const style=()=>{try{ensureMap();}catch(_){}};
   let styleRegistered=false;
-  return {busy:()=>saving,reset(){toggle.checked=false;toggle.onchange();},dispose(){
+  return {busy:()=>saving,ownsClick:point=>adding||!!hit(point),reset(){toggle.checked=false;toggle.onchange();},dispose(){
    disposed=true;abort.abort();++generation;adding=false;clearEditor();loaded=false;seed=[];items.clear();journal={schema_version:1,changes:{}};clearMap();observer.disconnect();
    if(canvas&&container)container.removeEventListener("click",onClick,true);
    if(styleRegistered)m.off?.("style.load",style);panel.remove();bindings.clear();
@@ -644,7 +644,7 @@ function publicReader(fetcher){
    const supplement={};for(const key of ["geometry_evidence","parcel_match_audit","geometry_index"])supplement[key]=await remote.table(meta,key,auth());
    if(disposed||!auth())return;const blob=new Blob([JSON.stringify({manifest:meta,...db,...supplement},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=node("a");a.href=url;a.download="Via-Eolica-register-database-2026-12-29.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
   }catch(e){if(!disposed)say("Експортът не е потвърден.","Export was not confirmed.");}finally{exportBtn.disabled=false;}};
-  return {reset(){toggle.checked=false;toggle.onchange();},dispose(){disposed=true;abort.abort();removeLayers();db=null;meta=null;lookup.clear();featureById.clear();observer.disconnect();container?.removeEventListener("click",click,true);m.off?.("style.load",style);section.remove();bindings.clear();}};
+  return {ownsClick(point){if(!db||!toggle.checked||!auth())return false;try{const layers=[REGISTRY_POINT,REGISTRY_FILL,REGISTRY_LINE].filter(id=>m.getLayer(id));return layers.length>0&&m.queryRenderedFeatures(point,{layers}).some(f=>featureById.has(f.properties?.feature_id));}catch(_){return false;}},reset(){toggle.checked=false;toggle.onchange();},dispose(){disposed=true;abort.abort();removeLayers();db=null;meta=null;lookup.clear();featureById.clear();observer.disconnect();container?.removeEventListener("click",click,true);m.off?.("style.load",style);section.remove();bindings.clear();}};
  }
 
 if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES,HISTORY_BRANCH,HISTORY_SEED,HISTORY_FIELDS,investorKey,investorColor,validHistoryFeature,validateHistoryEdits,historyView,makeManualHistoryFeature,historyChange,historyRemote,histSig,REGISTRY_SEED,REGISTRY_CLASSES,REG_TABLES,registryMan,validateRegistryData,registryRemote};return;}
@@ -750,7 +750,9 @@ function mount(m,host){
  const buttons=node("div");buttons.style.cssText="display:flex;flex-wrap:wrap;gap:5px;margin:8px 0";
  const lockButton=node("button","Заключи редактирането");lockButton.type="button";
  const boxButton=node("button","Селекция с правоъгълник");boxButton.type="button";boxButton.id="veWindBoxSelect";buttons.append(boxButton,lockButton);
- details.append(buttons,node("small","Shift + клик: добавете или махнете имот от селекцията."));
+ const clickToggle=node("input");clickToggle.type="checkbox";clickToggle.id="veWindClickSelect";clickToggle.checked=true;
+ const clickLabel=node("label");clickLabel.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";clickLabel.append(clickToggle,node("span","Селекция с клик"));
+ details.append(clickLabel,node("small","Клик: избира един имот. Shift + клик: добавя или маха имот. Изключете селекцията с клик за балон с атрибути."),buttons);
  // Login lives outside the layer panel: even a visitor who discovers the private
  // link sees neither the private layer nor its legend, count or cadastral status.
  const modal=node("div");modal.id="vePrivateParcelLogin";modal.style.cssText="position:fixed;inset:0;z-index:2200;background:#0007;display:grid;place-items:center;padding:12px;box-sizing:border-box";
@@ -763,7 +765,7 @@ function mount(m,host){
  const loginStatus=node("div");loginStatus.setAttribute("role","status");loginStatus.setAttribute("aria-live","assertive");loginStatus.style.cssText="font-size:13px;font-weight:600;overflow-wrap:anywhere";
  auth.append(node("strong","Личен достъп"),help,warning,href,password,loginStatus,unlockButton,cancelButton);modal.append(auth);document.body.append(modal);
  function showLogin(){modal.hidden=false;modal.style.display="grid";password.focus();}
- function renderAuth(){unlockButton.disabled=authBusy;cancelButton.disabled=authBusy;lockButton.disabled=saving||!!historyEditor?.busy();boxButton.disabled=!token||!loaded||saving||authBusy;}
+ function renderAuth(){unlockButton.disabled=authBusy;cancelButton.disabled=authBusy;lockButton.disabled=saving||!!historyEditor?.busy();boxButton.disabled=clickToggle.disabled=!token||!loaded||saving||authBusy;}
  function openLayerMenu(){
   const drawer=document.getElementById("leftui");if(drawer&&!drawer.classList.contains("panelopen"))document.getElementById("menubtn")?.click();
   const group=document.getElementById("veThemeAccordion-cadastre");if(group?.getAttribute("aria-expanded")==="false")group.click();
@@ -786,7 +788,7 @@ function mount(m,host){
  function clearSession(message){
   historyEditor?.dispose();historyEditor=null;registryEditor?.dispose();registryEditor=null;
   ++generation;token="";password.value="";collection=blank();sha=null;loaded=false;toggle.checked=false;
-  cancelBox();
+  cancelBox();clearClickNotice();restoreBoxZoom();
   // Do not retain classified geometries in the map or any popup after logout.
   try{for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(_){try{m.getSource(SOURCE)?.setData(blank());for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");}catch(__){}}
   section.remove();listeners.clear();root.dispatchEvent(new Event("ve-private-layer-locked"));
@@ -836,7 +838,7 @@ function mount(m,host){
   if(authBusy||saving)return;const candidate=password.value.trim();password.value="";authBusy=true;++generation;renderAuth();loginStatus.style.borderLeft="";loginStatus.style.padding="";loginStatus.textContent="Проверка на правото за запис…";
   try{
    const result=await service.unlock(candidate);token=candidate;setData(result);
-   toggle.checked=true;applyVisibility();section.hidden=false;section.style.display="";host.append(section);
+   toggle.checked=true;clickToggle.checked=true;disableBoxZoom();applyVisibility();section.hidden=false;section.style.display="";host.append(section);
    historyEditor=mountPrivateHistory(m,section,()=>token,openLayerMenu,()=>clearSession(MSG.expired),renderAuth);
    registryEditor=mountPrivateRegistry(m,host,()=>token,()=>clearSession(MSG.expired));
    modal.hidden=true;modal.style.display="none";loginStatus.textContent="";say("Правото за запис в личния слой е потвърдено.");
@@ -849,6 +851,18 @@ function mount(m,host){
  // One-shot drag on the map canvas, not on menus or other controls. Selected
  // rendered IDs are highlighted until the user confirms a common status.
  let boxSelector=null,drag=null,boxItems=[],boxExpected=new Map(),boxResult=null,selectionMode=null;
+ // MapLibre's native Shift-drag box zoom competes with private parcel gestures.
+ // Disable it only for the unlocked owner; the separate rectangle tool remains.
+ let boxZoomWasEnabled=false,clickNotice=null,clickNoticeTimer=null;
+ function disableBoxZoom(){boxZoomWasEnabled=!!m.boxZoom?.isEnabled?.();if(boxZoomWasEnabled)m.boxZoom.disable();}
+ function restoreBoxZoom(){if(boxZoomWasEnabled)m.boxZoom?.enable?.();boxZoomWasEnabled=false;}
+ function clearClickNotice(){clearTimeout(clickNoticeTimer);clickNotice?.remove();clickNotice=null;}
+ function showClickNotice(message){
+  say(message);clearClickNotice();clickNotice=node("div",message);clickNotice.id="veWindClickNotice";clickNotice.setAttribute("role","status");
+  clickNotice.style.cssText="position:fixed;z-index:2101;top:76px;left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);width:max-content;background:var(--glass-bg,#fff);color:var(--fg,#17252d);border:1px solid var(--border,#bbb);border-radius:8px;padding:8px 12px;box-shadow:0 2px 12px #0005;pointer-events:none";
+  document.body.append(clickNotice);clickNoticeTimer=setTimeout(clearClickNotice,4200);
+ }
+ clickToggle.onchange=()=>{cancelBox();clearClickNotice();};
  function clearPreview(){
   try{for(const id of [SELECT_LINE,SELECT_FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SELECTION))m.removeSource(SELECTION);}catch(_){try{m.getSource(SELECTION)?.setData(blank());}catch(__){}}
  }
@@ -900,7 +914,9 @@ function mount(m,host){
   const unset=node("option","Без класификация");unset.value="remove";select.append(unset);select.value="";
   const actions=node("div");actions.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
   const saveButton=node("button","Запази в личния слой"),cancel=node("button","Отказ");saveButton.type=cancel.type="button";saveButton.disabled=true;actions.append(saveButton,cancel);
-  const feedback=node("small");feedback.setAttribute("role","status");panel.append(count,node("small","Shift + клик: добавете или махнете имот от селекцията."),select,actions,feedback);document.body.append(panel);
+  const feedback=node("small");feedback.setAttribute("role","status");
+  const attributes=node("button","Режим атрибути");attributes.type="button";attributes.onclick=()=>{clickToggle.checked=false;clickToggle.onchange();showClickNotice("Кликнете върху имот за балон с атрибути.");};
+  actions.append(attributes);panel.append(count,node("small","Shift + клик: добавете или махнете имот от селекцията."),select,actions,feedback);document.body.append(panel);
   select.onchange=()=>{saveButton.disabled=!select.value||saving;};
   cancel.onclick=()=>cancelBox();
   saveButton.onclick=async()=>{
@@ -916,7 +932,7 @@ function mount(m,host){
      changes.push({id,expected:signature(prior),record});
     }
    }catch(e){cancelBox(errorText(e));return;}
-   saving=true;++generation;renderAuth();emit();select.disabled=saveButton.disabled=cancel.disabled=true;feedback.textContent="Записване в личния слой…";say("Записване в личния слой…");
+   saving=true;++generation;renderAuth();emit();select.disabled=saveButton.disabled=cancel.disabled=attributes.disabled=true;feedback.textContent="Записване в личния слой…";say("Записване в личния слой…");
    try{
     const result=await service.saveMany(authToken,changes);if(token!==authToken)return;
     setData(result);cancelBox();toggle.checked=true;applyVisibility();say("Избраните имоти са записани в личния слой.");
@@ -927,7 +943,7 @@ function mount(m,host){
      if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(expired(err))clearSession(errorText(err));}cancelBox(errorText(e));}
      if(token){say(errorText(e));feedback.textContent=errorText(e);}
     }
-   }finally{saving=false;renderAuth();emit();if(panel.isConnected){select.disabled=cancel.disabled=false;saveButton.disabled=!select.value;}}
+   }finally{saving=false;renderAuth();emit();if(panel.isConnected){select.disabled=cancel.disabled=attributes.disabled=false;saveButton.disabled=!select.value;}}
   };
  }
  function startBox(){
@@ -968,36 +984,52 @@ function mount(m,host){
  boxButton.onclick=startBox;
  root.addEventListener("keydown",e=>{if(e.key==="Escape"&&(drag||boxItems.length)){e.preventDefault();cancelBox();}});
  m.on("movestart",()=>invalidateBoxSelection("view"));m.on("resize",()=>invalidateBoxSelection("view"));m.on("style.load",()=>invalidateBoxSelection());
- // A normal click remains the existing parcel popup. A Shift-click captures
- // just the map canvas, not UI controls, before other overlay click handlers.
- const shiftCanvas=m.getCanvas?.(),shiftContainer=m.getCanvasContainer?.();
- function shiftClick(e){
-  if(!e.shiftKey||e.button!==0||e.target!==shiftCanvas||!token||!loaded||saving||authBusy||drag||root.wxRulerOn||root.wxAreaMode||e.defaultPrevented)return;
-  const rect=shiftCanvas.getBoundingClientRect(),point=[e.clientX-rect.left,e.clientY-rect.top];
-  e.preventDefault();e.stopImmediatePropagation();
+ // The primary DOM path and the cadastral map-click hook share one handler.
+ // A click replaces the selection; Shift toggles. The map hook also covers
+ // clients forwarding map click events instead of a native canvas click.
+ const shiftCanvas=m.getCanvas?.(),shiftContainer=m.getCanvasContainer?.(),handledClicks=new WeakSet();
+ function handleParcelClick(point,event){
+  if(event&&handledClicks.has(event))return true;
+  const multiple=!!event?.shiftKey;
+  if(!token||!loaded||saving||authBusy||drag||root.wxRulerOn||root.wxAreaMode||(!multiple&&!clickToggle.checked)||event?.button>0||!point)return false;
+  // Explicit historical-point placement and private registry/point popups
+  // keep their priority for an ordinary click. Shift is parcel-only.
+  if(!multiple&&(historyEditor?.ownsClick?.(point)||registryEditor?.ownsClick?.(point)))return false;
   try{
-   // A classified parcel already contains a saved, validated exact geometry.
-   // When the original cadastre is ready, prefer its source geometry.
    const marked=hit(point),markedID=String(marked?.properties?.cadnum||""),record=markedID?at(collection,markedID):null;
    const readyCode=boxSelector?.ready()||(!boxSelector?"boxLoading":null);
    let item=null;
-   if(!readyCode){
-    const hits=boxSelector.select(point);
-    item=record?hits.find(x=>x.id===markedID)||null:hits[0]||null;
-   }
+   // Point selection can use a rendered ID only when it resolves to an
+   // unambiguous original in the current visible scope. No tile fragments.
+   const hits=boxSelector?.selectPoint?boxSelector.selectPoint(point):!readyCode?boxSelector.select(point):[];
+   item=record?hits.find(x=>x.id===markedID)||null:hits[0]||null;
    if(!item&&record&&validRecord(record))item={id:markedID,exact:record,admin:record.properties,revision:record.properties.source_revision};
    if(!item){
-    const message=readyCode==="boxZoom"?"Приближете до оригиналните кадастрални граници за селекция.":readyCode?MSG[readyCode]:"Няма видим кадастрален имот под курсора.";
-    say(message);return;
+    // Ordinary clicks outside an exact parcel still reach other map layers
+    // (including the overview parcel popup). Shift gives a visible reason.
+    if(!multiple)return false;
+    showClickNotice(readyCode==="boxZoom"?"Приближете до оригиналните кадастрални граници за селекция.":readyCode?MSG[readyCode]:"Няма видим кадастрален имот под курсора.");
+    if(event)handledClicks.add(event);return true;
    }
-   const existing=boxItems.find(x=>x.id===item.id);
-   if(!existing&&boxItems.length>=MAX_BOX){say("Прекалено много избрани имоти за един запис.");return;}
-   boxSelector?.closePopup?.();
-   const next=existing?boxItems.filter(x=>x.id!==item.id):[...boxItems,item];
-   showBoxResult(next,"click");
-  }catch(err){say(errorText(err));}
+   if(event)handledClicks.add(event);
+   selectItem(item,multiple);return true;
+  }catch(err){showClickNotice(errorText(err));if(event)handledClicks.add(event);return true;}
  }
- if(shiftCanvas&&shiftContainer)shiftContainer.addEventListener("click",shiftClick,true);
+ function selectItem(item,multiple){
+  const existing=boxItems.find(x=>x.id===item.id);
+  if(multiple&&!existing&&boxItems.length>=MAX_BOX){showClickNotice("Прекалено много избрани имоти за един запис.");return;}
+  clearClickNotice();boxSelector?.closePopup?.();
+  if(!multiple){boxItems=[];boxExpected.clear();}
+  const next=multiple?(existing?boxItems.filter(x=>x.id!==item.id):[...boxItems,item]):[item];
+  showBoxResult(next,"click");
+ }
+ function captureParcelClick(e){
+  if(e.target!==shiftCanvas&&e.target!==shiftContainer)return;
+  const canvas=m.getCanvas?.();if(!canvas)return;
+  const rect=canvas.getBoundingClientRect(),point=[e.clientX-rect.left,e.clientY-rect.top];
+  if(handleParcelClick(point,e)){e.preventDefault();e.stopImmediatePropagation();}
+ }
+ if(shiftCanvas&&shiftContainer)shiftContainer.addEventListener("click",captureParcelClick,true);
  function hit(point){
   if(!token||!loaded||!toggle.checked||!m.getLayer(FILL))return null;
   try{return m.queryRenderedFeatures(point,{layers:[FILL]})[0]||null;}catch(_){return null;}
@@ -1012,9 +1044,16 @@ function mount(m,host){
   for(const [key,info] of Object.entries(CATEGORIES)){const opt=node("option",info.bg);opt.value=key;select.append(opt);}
   const saveButton=node("button","Запази в личния слой");
   saveButton.type="button";
-  const feedback=node("small");feedback.setAttribute("role","status");box.append(value,select,saveButton,feedback);
+  const feedback=node("small");feedback.setAttribute("role","status");
+  const pickButton=node("button","Добави или махни от селекцията");pickButton.type="button";
+  box.append(value,pickButton,select,saveButton,feedback);
   let current=at(collection,id),expected=signature(current),dirty=false;
   const geometry=()=>exact||at(collection,id);
+  pickButton.onclick=()=>{if(!token||!loaded||saving||authBusy||!geometry())return;try{
+   const f=geometry(),rev=exact?revision:f.properties.source_revision;
+   if(!/^[a-f0-9]{40}$/.test(rev)||!validGeometry(f.geometry)||f.properties.cadnum!==id)throw new ParcelError("geometry");
+   selectItem({id,exact:f,admin:admin||f.properties,revision:rev},true);
+  }catch(e){showClickNotice(errorText(e));}};
   function refreshPopup(){
    if(!box.isConnected){listeners.delete(refreshPopup);return;}
    const next=at(collection,id);if(signature(next)!==expected){current=next;expected=signature(next);dirty=false;}
@@ -1022,7 +1061,7 @@ function mount(m,host){
    value.textContent=prior?CATEGORIES[prior].bg:"Без класификация";
    if(!dirty)select.value=prior;
    const allowed=!!token&&loaded&&!!geometry()&&!saving&&!authBusy;
-   select.disabled=!allowed;saveButton.disabled=!allowed||select.value===prior;
+   select.disabled=pickButton.disabled=!allowed;saveButton.disabled=!allowed||select.value===prior;
    if(!geometry())feedback.textContent="Приближете до оригиналните граници, за да класифицирате имота.";
    else if(!loaded)feedback.textContent="Слоят още не е зареден.";
   }
@@ -1048,7 +1087,7 @@ function mount(m,host){
  }
  const safeEnsure=()=>{try{ensure();}catch(_){}};
  m.on("style.load",safeEnsure);m.on("idle",()=>{if(!m.getLayer(FILL))safeEnsure();});
- root.veWindParcels={editor:true,hit,isHit,popupContent,setBoxSelector(selector){boxSelector=selector;},invalidateBoxSelection,isBoxSelecting:()=>!!drag,reset(){cancelBox();toggle.checked=false;applyVisibility();historyEditor?.reset();registryEditor?.reset();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
+ root.veWindParcels={editor:true,hit,isHit,popupContent,handleParcelClick,setBoxSelector(selector){boxSelector=selector;},invalidateBoxSelection,isBoxSelecting:()=>!!drag,reset(){cancelBox();toggle.checked=false;applyVisibility();historyEditor?.reset();registryEditor?.reset();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
  root.addEventListener("focus",()=>{if(token&&!document.hidden)reload();});
  // A back/forward-cached page must never resurrect an unlocked private session.
  root.addEventListener("pagehide",()=>{if(token)clearSession();});
