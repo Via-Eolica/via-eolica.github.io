@@ -1,9 +1,9 @@
 /* Via Eolica — publicly visible, owner-edited wind-development parcel layer.
- * Original verified geometry only. Public readers use the same canonical data
- * branch that the authenticated owner writes. Credentials stay in page memory. */
+ * Original verified geometry only. The private source is edited by its owner;
+ * public visitors read an independently synchronized mirror. Credentials stay in page memory. */
 (function(root){
 "use strict";
-const REPO="Via-Eolica/via-eolica.github.io",BRANCH="wind-parcels-data",FILE="wind-development-parcels.geojson";
+const REPO="ladenspark-beep/Via-Eolica",PUBLIC_REPO="Via-Eolica/via-eolica.github.io",BRANCH="wind-parcels-data",FILE="wind-development-parcels.geojson";
 const OWNER="ladenspark-beep",API="https://api.github.com",SOURCE="ve-wind-parcels",FILL=SOURCE+"-fill",LINE=SOURCE+"-line",MAX_BYTES=15*1024*1024,SELECTION=SOURCE+"-selection",SELECT_FILL=SELECTION+"-fill",SELECT_LINE=SELECTION+"-line",MAX_BOX=5000,PUBLIC_REFRESH_MS=90000;
 const TITLE="Имоти за вятърна енергия";
 const CATEGORIES=Object.freeze({
@@ -86,8 +86,7 @@ function remote(fetcher){
   if(typeof token!=="string"||!token.startsWith("github_pat_"))throw new ParcelError("token");
   const user=await (await request(API+"/user",token,{stage:"identity"})).json();
   if(String(user.login).toLowerCase()!==OWNER)throw new ParcelError("owner");
-  // A token scoped only to the old private repository can read PUBLIC data
-  // but cannot edit it. Check Contents:write with an already-existing,
+  // Check private Contents:write with an already-existing,
   // content-addressed empty GeoJSON blob; no file, branch or commit changes.
   const probe=await (await request(API+"/repos/"+REPO+"/git/blobs",token,{stage:"authorize",method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content:'{"type":"FeatureCollection","features":[]}\n',encoding:"utf-8"})})).json();
   if(probe.sha!=="66b7952b5620e1b78e0b4962e73e13f1151f6918")throw new ParcelError("network",0,"authorize");
@@ -112,7 +111,7 @@ function remote(fetcher){
  // Immutable commit URLs avoid stale branch-CDN content and unnecessary
  // multi-megabyte downloads when no edits have occurred.
 function publicReader(fetcher){
- const raw=ref=>"https://raw.githubusercontent.com/"+REPO+"/"+ref+"/"+FILE;
+ const raw=ref=>"https://raw.githubusercontent.com/"+PUBLIC_REPO+"/"+ref+"/"+FILE;
  const options={cache:"no-store",credentials:"omit",redirect:"error"};
  async function download(ref){
   const r=await fetcher(raw(ref),options);
@@ -123,7 +122,7 @@ function publicReader(fetcher){
  async function read(knownCommit=null,hasSnapshot=false){
   let commit;
   try{
-   const r=await fetcher(API+"/repos/"+REPO+"/git/ref/heads/"+BRANCH,{...options,headers:{Accept:"application/vnd.github+json"}});
+   const r=await fetcher(API+"/repos/"+PUBLIC_REPO+"/git/ref/heads/"+BRANCH,{...options,headers:{Accept:"application/vnd.github+json"}});
    if(!r.ok)throw new ParcelError("network",r.status);
    commit=(await r.json()).object?.sha;
    if(!/^[a-f0-9]{40}$/.test(commit||""))throw new ParcelError("invalid");
@@ -138,7 +137,7 @@ function publicReader(fetcher){
  }
  return {read};
 }
-if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,MAX_BYTES};return;}
+if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES};return;}
 const MSG={
  invalid:"Невалидни данни в слоя. Записването е спряно.",
  geometry:"Липсва проверена оригинална геометрия на имота.",
@@ -148,10 +147,10 @@ const MSG={
  classic:"Classic ключът не се приема, защото може да даде достъп до други хранилища. Използвайте fine-grained ключ.",
  expired:"GitHub отхвърли ключа (HTTP 401). Проверете дали е копиран целият и дали е валиден.",
  identityDenied:"GitHub отказа проверката на профила (HTTP 403). Проверете ключа и акаунта си.",
- missingRepo:"GitHub не намира слоя (HTTP 404). Изберете Resource owner: Via-Eolica и хранилище via-eolica.github.io.",
- readDenied:"GitHub отказа четене (HTTP 403). Проверете дали ключът е за Via-Eolica/via-eolica.github.io с Contents: Read and write.",
- writeDenied:"GitHub отказа запис. Ключът трябва да е за Via-Eolica/via-eolica.github.io с Contents: Read and write. Избраните имоти не са записани.",
- authorizeDenied:"Ключът няма право за запис в Via-Eolica/via-eolica.github.io. Създайте или коригирайте fine-grained ключа за тази организация с Contents: Read and write; проверете дали е одобрен.",
+ missingRepo:"GitHub не намира слоя (HTTP 404). Изберете Resource owner: ladenspark-beep и хранилище Via-Eolica.",
+ readDenied:"GitHub отказа четене (HTTP 403). Проверете дали ключът е за ladenspark-beep/Via-Eolica с Contents: Read and write.",
+ writeDenied:"GitHub отказа запис. Ключът трябва да е за ladenspark-beep/Via-Eolica с Contents: Read and write. Избраните имоти не са записани.",
+ authorizeDenied:"Ключът няма право за запис в ladenspark-beep/Via-Eolica. Проверете разрешението Contents: Read and write.",
  rate:"Достигнат е временен лимит на GitHub. Изчакайте и опитайте отново.",
  unconfirmed:"Записът не е потвърден. Проверете слоя и опитайте отново.",
  owner:"Ключът не е на собственика на Via Eolica.",
@@ -235,7 +234,8 @@ function mount(m,host){
  const legend=node("div");legend.style.cssText="display:grid;gap:5px;margin:8px 0";
  for(const info of Object.values(CATEGORIES)){const row=node("div"),sw=node("span");row.style.cssText="display:flex;align-items:center;gap:6px";sw.style.cssText="display:inline-block;width:15px;height:12px;flex-shrink:0;border:1px solid "+info.color+";background:"+info.color;sw.setAttribute("aria-hidden","true");row.append(sw,node("span",info.bg));legend.append(row);}
  details.append(legend);
- const status=node("div","Зареждане на публичния слой…");status.setAttribute("role","status");status.style.cssText="font-size:12px;overflow-wrap:anywhere;margin:5px 0";details.append(status);
+ const status=node("div","Зареждане на личния слой…");status.setAttribute("role","status");status.style.cssText="font-size:12px;overflow-wrap:anywhere;margin:5px 0";details.append(status);
+ const syncStatus=node("small");syncStatus.setAttribute("role","status");syncStatus.style.cssText="display:block;margin:5px 0";details.append(syncStatus);
  const note=node("small","Ръчно въведен статус във Via Eolica — не е официален атрибут на кадастъра.");note.style.display="block";details.append(note);
  const buttons=node("div");buttons.style.cssText="display:flex;flex-wrap:wrap;gap:5px;margin:8px 0";
  const lockButton=node("button","Заключи редактирането");lockButton.type="button";
@@ -245,9 +245,9 @@ function mount(m,host){
  // link sees neither the private layer nor its legend, count or cadastral status.
  const modal=node("div");modal.id="vePrivateParcelLogin";modal.style.cssText="position:fixed;inset:0;z-index:2200;background:#0007;display:grid;place-items:center;padding:12px;box-sizing:border-box";
  const auth=node("section");auth.setAttribute("role","dialog");auth.setAttribute("aria-modal","true");auth.setAttribute("aria-label","Личен достъп");auth.style.cssText="background:var(--glass-bg,#fff);color:var(--fg,#17252d);border:1px solid var(--border,#bbb);border-radius:16px;box-shadow:0 6px 26px #0004;width:min(420px,100%);box-sizing:border-box;padding:16px;display:grid;gap:10px";
- const help=node("small","В GitHub изберете Resource owner: Via-Eolica → Only select repositories → via-eolica.github.io. Разрешение Contents: Read and write. Ключът остава само в паметта на страницата.");
+ const help=node("small","В GitHub изберете Resource owner: ladenspark-beep → Only select repositories → Via-Eolica. Разрешение Contents: Read and write. Ключът остава само в паметта на страницата.");
  const warning=node("small","Използвайте кратък срок и не споделяйте ключа.");warning.style.display="block";
- const href=node("a","Създай ограничен GitHub ключ");href.href="https://github.com/settings/personal-access-tokens/new?name=Via-Eolica+parcel+editor&target_name=Via-Eolica&expires_in=30&contents=write";href.target="_blank";href.rel="noopener noreferrer";
+ const href=node("a","Създай ограничен GitHub ключ");href.href="https://github.com/settings/personal-access-tokens/new?name=Via-Eolica+parcel+editor&target_name=ladenspark-beep&expires_in=30&contents=write";href.target="_blank";href.rel="noopener noreferrer";
  const password=node("input");password.type="password";password.autocomplete="off";password.spellcheck=false;password.placeholder="Ограничен GitHub ключ";password.setAttribute("aria-label","Ограничен GitHub ключ");password.style.cssText="width:100%;box-sizing:border-box";
  const unlockButton=node("button","Отключи редактирането"),cancelButton=node("button","Към публичната карта");unlockButton.type=cancelButton.type="button";
  const loginStatus=node("div");loginStatus.setAttribute("role","status");loginStatus.setAttribute("aria-live","assertive");loginStatus.style.cssText="font-size:13px;font-weight:600;overflow-wrap:anywhere";
@@ -296,9 +296,19 @@ function mount(m,host){
   if(!m.getLayer(LINE))m.addLayer({id:LINE,type:"line",source:SOURCE,layout:{visibility:"none"},paint:{"line-color":paint,"line-width":["interpolate",["linear"],["zoom"],0,0.5,12,1.3,18,2.2]}},before);
   applyVisibility();
  }
+ let syncBusy=false,lastSyncCheck=0;
+ async function checkPublication(force=false){
+  if(!token||!sha||syncBusy||(!force&&Date.now()-lastSyncCheck<30000))return;
+  const expected=sha;syncBusy=true;lastSyncCheck=Date.now();
+  try{const response=await root.fetch(API+"/repos/"+PUBLIC_REPO+"/contents/"+FILE+"?ref="+BRANCH,{cache:"no-store",credentials:"omit",redirect:"error",headers:{Accept:"application/vnd.github.object+json"}});
+   if(!response.ok)throw new Error();const published=(await response.json()).sha;if(token&&sha===expected)syncStatus.textContent=published===expected?"Публичното копие е обновено.":"Промените очакват публично обновяване.";
+  }catch(_){if(token&&sha===expected)syncStatus.textContent="Публичното обновяване не е потвърдено.";}
+  finally{syncBusy=false;}
+ }
  function setData(result){
   if(!token)return;
-  collection=result.collection;sha=result.sha||null;loaded=true;
+  const changed=sha!==result.sha;collection=result.collection;sha=result.sha||null;loaded=true;
+  if(changed){syncStatus.textContent="Публичното обновяване не е потвърдено.";checkPublication(true);}
   try{ensure();m.getSource(SOURCE)?.setData(collection);}catch(_){/* style load will restore */}
   emit();
  }
@@ -306,7 +316,7 @@ function mount(m,host){
   if(!token||loading||saving||authBusy)return;loading=true;const gen=++generation,authToken=token;
   try{
    const result=await service.read(authToken);
-   if(gen===generation&&token===authToken){setData(result);say("Слоят е обновен.");}
+   if(gen===generation&&token===authToken){setData(result);say("Личният слой е обновен.");}
   }catch(e){if(gen===generation&&token===authToken){if(expired(e))clearSession(errorText(e));else say(errorText(e));}}
   finally{loading=false;}
  }
@@ -316,7 +326,7 @@ function mount(m,host){
   try{
    const result=await service.unlock(candidate);token=candidate;setData(result);
    toggle.checked=true;applyVisibility();section.hidden=false;section.style.display="";host.append(section);
-   modal.hidden=true;modal.style.display="none";loginStatus.textContent="";say("Правото за запис е потвърдено. Промените ще се публикуват.");
+   modal.hidden=true;modal.style.display="none";loginStatus.textContent="";say("Правото за запис в личния слой е потвърдено.");
    setTimeout(openLayerMenu,0);
   }catch(e){clearSession(errorText(e));}
   finally{authBusy=false;renderAuth();emit();}
@@ -364,7 +374,7 @@ function mount(m,host){
   for(const [key,info] of Object.entries(CATEGORIES)){const opt=node("option",info.bg);opt.value=key;select.append(opt);}
   const unset=node("option","Без класификация");unset.value="remove";select.append(unset);select.value="";
   const actions=node("div");actions.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
-  const saveButton=node("button","Запази в публичния слой"),cancel=node("button","Отказ");saveButton.type=cancel.type="button";saveButton.disabled=true;actions.append(saveButton,cancel);
+  const saveButton=node("button","Запази в личния слой"),cancel=node("button","Отказ");saveButton.type=cancel.type="button";saveButton.disabled=true;actions.append(saveButton,cancel);
   const feedback=node("small");feedback.setAttribute("role","status");panel.append(count,select,actions,feedback);document.body.append(panel);
   select.onchange=()=>{saveButton.disabled=!select.value||saving;};
   cancel.onclick=()=>cancelBox();
@@ -381,10 +391,10 @@ function mount(m,host){
      changes.push({id,expected:signature(prior),record});
     }
    }catch(e){cancelBox(errorText(e));return;}
-   saving=true;++generation;renderAuth();emit();select.disabled=saveButton.disabled=cancel.disabled=true;feedback.textContent="Записване в публичния слой…";say("Записване в публичния слой…");
+   saving=true;++generation;renderAuth();emit();select.disabled=saveButton.disabled=cancel.disabled=true;feedback.textContent="Записване в личния слой…";say("Записване в личния слой…");
    try{
     const result=await service.saveMany(authToken,changes);if(token!==authToken)return;
-    setData(result);cancelBox();toggle.checked=true;applyVisibility();say("Избраните имоти са записани в публичния слой.");
+    setData(result);cancelBox();toggle.checked=true;applyVisibility();say("Избраните имоти са записани в личния слой.");
    }catch(e){
     if(token!==authToken)return;
     if(expired(e))clearSession(errorText(e));
@@ -445,7 +455,7 @@ function mount(m,host){
   const value=node("div"),select=node("select");select.setAttribute("aria-label","Статус във Via Eolica");select.style.cssText="width:100%;max-width:100%";
   const unset=node("option","Без класификация");unset.value="";select.append(unset);
   for(const [key,info] of Object.entries(CATEGORIES)){const opt=node("option",info.bg);opt.value=key;select.append(opt);}
-  const saveButton=node("button","Запази в публичния слой");
+  const saveButton=node("button","Запази в личния слой");
   saveButton.type="button";
   const feedback=node("small");feedback.setAttribute("role","status");box.append(value,select,saveButton,feedback);
   let current=at(collection,id),expected=signature(current),dirty=false;
@@ -470,9 +480,9 @@ function mount(m,host){
    const authToken=token,old=expected;let record=null;
    try{if(category)record=makeRecord(geometry(),category,admin,exact?revision:geometry().properties.source_revision);}
    catch(e){feedback.textContent=errorText(e);return;}
-   saving=true;++generation;renderAuth();emit();feedback.textContent="Записване в публичния слой…";
+   saving=true;++generation;renderAuth();emit();feedback.textContent="Записване в личния слой…";
    try{
-    const result=await service.save(authToken,id,old,record);setData(result);dirty=false;toggle.checked=true;applyVisibility();say("Промяната е записана в публичния слой.");feedback.textContent="Промяната е записана в публичния слой.";
+    const result=await service.save(authToken,id,old,record);setData(result);dirty=false;toggle.checked=true;applyVisibility();say("Промяната е записана в личния слой.");feedback.textContent="Промяната е записана в личния слой.";
    }catch(e){
     if(expired(e))clearSession(errorText(e));
     else{if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(expired(err))clearSession(errorText(err));}}
@@ -488,6 +498,7 @@ function mount(m,host){
  // A back/forward-cached page must never resurrect an unlocked private session.
  root.addEventListener("pagehide",()=>{if(token)clearSession();});
  root.setInterval(()=>{if(token&&!document.hidden)reload();},180000);
+ root.setInterval(()=>{if(token&&!document.hidden)checkPublication();},30000);
  renderAuth();showLogin();return root.veWindParcels;
 }
 root.veWindParcelsMount=mount;

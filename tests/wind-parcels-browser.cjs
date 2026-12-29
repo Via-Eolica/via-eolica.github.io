@@ -2,7 +2,7 @@
 // real data and credentials are never written by this test.
 const {chromium}=require("playwright-core");
 const assert=require("node:assert/strict"),http=require("http"),fs=require("fs");
-const {encode,decode,validateCollection,OWNER,REPO}=require("../wind-parcels.js");
+const {encode,decode,validateCollection,OWNER,REPO,PUBLIC_REPO}=require("../wind-parcels.js");
 const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"></div><button id="langbtn"></button><div id="canvas" style="position:fixed;right:0;top:0;width:500px;height:400px;background:#ddd;"></div>
 <script src="/wind-parcels.js"></script><script src="/ve-language.js"></script>
 <script>
@@ -25,6 +25,8 @@ const server=http.createServer((req,res)=>{
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
  let data={type:"FeatureCollection",features:[]},sha="1".repeat(40),writes=0,reads=0,requests=0,publicReads=0,publicDownloads=0,failNextWrite=false;
+ let publishedData=structuredClone(data),publishedSha=sha;
+ const synchronize=()=>{publishedData=structuredClone(data);publishedSha=sha;};
  try{
   async function getPage(privateMode=true){
    const page=await browser.newPage();page.on("pageerror",err=>console.error(err));
@@ -33,9 +35,10 @@ const server=http.createServer((req,res)=>{
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers});
     let obj;const token=req.headers().authorization;
     if(req.url().includes("/git/ref/heads/")){
-     assert.equal(token,undefined);assert.equal(req.method(),"GET");assert.ok(req.url().includes("/repos/"+REPO+"/"));publicReads++;
-     return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({object:{sha}})});
+     assert.equal(token,undefined);assert.equal(req.method(),"GET");assert.ok(req.url().includes("/repos/"+PUBLIC_REPO+"/"));publicReads++;
+     return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({object:{sha:publishedSha}})});
     }
+    if(req.url().includes("/repos/"+PUBLIC_REPO+"/contents/")){assert.equal(token,undefined);assert.equal(req.method(),"GET");return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({sha:publishedSha})});}
     requests++;assert.ok(token?.startsWith("Bearer github_pat_"));
     if(req.url().endsWith("/user")){
      if(token.endsWith("_expired"))return route.fulfill({status:401,headers,contentType:"application/json",body:"{}"});
@@ -57,8 +60,8 @@ const server=http.createServer((req,res)=>{
     return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(obj)});
    });
    await page.route("https://raw.githubusercontent.com/**",async route=>{
-    const req=route.request();assert.equal(req.headers().authorization,undefined);assert.equal(req.method(),"GET");assert.ok(req.url().includes("/"+REPO+"/"+sha+"/"));publicDownloads++;
-    return route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/json",body:JSON.stringify(data)});
+    const req=route.request();assert.equal(req.headers().authorization,undefined);assert.equal(req.method(),"GET");assert.ok(req.url().includes("/"+PUBLIC_REPO+"/"+publishedSha+"/"));publicDownloads++;
+    return route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/json",body:JSON.stringify(publishedData)});
    });
    await page.goto("http://127.0.0.1:"+server.address().port+(privateMode?"/?private=1":"/"));return page;
   }
@@ -86,14 +89,14 @@ const server=http.createServer((req,res)=>{
   await login(p,"github_pat_browser_wrong");
   await p.getByText("Ключът не е на собственика на Via Eolica.",{exact:true}).waitFor();await assertLocked(p);assert.equal(reads,0);
   const settings=new URL(await p.getByRole("link",{name:"Създай ограничен GitHub ключ"}).getAttribute("href"));
-  assert.equal(settings.searchParams.get("target_name"),"Via-Eolica");assert.equal(settings.searchParams.get("contents"),"write");
+  assert.equal(settings.searchParams.get("target_name"),"ladenspark-beep");assert.equal(settings.searchParams.get("contents"),"write");
   for(const [token,message] of [["ghp_fixture","Classic ключът не се приема"],["github_pat_expired","HTTP 401"],["github_pat_identity403","GitHub отказа проверката на профила"],["github_pat_readonly","Ключът няма право за запис"],["github_pat_read403","GitHub отказа четене"],["github_pat_read404","HTTP 404"]]){
    await login(p,token);await p.getByRole("status").filter({hasText:message}).waitFor();await assertLocked(p);
   }
   await p.evaluate(()=>document.documentElement.lang="en");await p.getByText(/GitHub cannot find the layer/).waitFor();
   await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText(/GitHub не намира слоя/).waitFor();
   await login(p);
-  await p.getByText("Правото за запис е потвърдено. Промените ще се публикуват.",{exact:true}).waitFor();
+  await p.getByText("Правото за запис в личния слой е потвърдено.",{exact:true}).waitFor();
   assert.equal(await p.getByRole("button",{name:"Експорт GeoJSON",exact:true}).count(),0);
   await p.evaluate(()=>openParcel(false));assert.equal(await p.locator("#popup select").isDisabled(),true);assert.ok((await p.locator("#popup").innerText()).includes("Приближете"));
   await p.evaluate(()=>openParcel(true));assert.equal(await p.locator("#popup select").isDisabled(),false);
@@ -104,6 +107,7 @@ const server=http.createServer((req,res)=>{
   await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features.length===1);
   assert.equal(writes,1);
+  assert.equal(await guest.evaluate(()=>fakeMap.getSource("ve-wind-parcels").data.features.length),0);assert.equal(publishedData.features.length,0);synchronize();
   await refreshGuest(1);assert.equal(await guest.evaluate(()=>fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status),"turbine");
   await guest.evaluate(()=>openParcel(true));assert.equal(await guest.locator("#popup select,#popup button").count(),0);assert.ok((await guest.locator("#popup").innerText()).includes("Устроен за ветрогенератор"));
 
@@ -114,12 +118,12 @@ const server=http.createServer((req,res)=>{
   await p.locator("#popup option").nth(2).waitFor({state:"attached"});assert.equal(await p.locator("#popup option").nth(2).textContent(),"Designated for a substation");
   await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText("Имоти за вятърна енергия",{exact:true}).waitFor();
   assert.equal(await p.locator("#popup select").inputValue(),"turbine");
-  const p2=await getPage();await assertLocked(p2);await login(p2);await p2.getByText("Правото за запис е потвърдено. Промените ще се публикуват.",{exact:true}).waitFor();
+  const p2=await getPage();await assertLocked(p2);await login(p2);await p2.getByText("Правото за запис в личния слой е потвърдено.",{exact:true}).waitFor();
   await p2.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="turbine");
   await p2.evaluate(()=>openParcel(false));assert.equal(await p2.locator("#popup select").inputValue(),"turbine");
   await p.locator("#popup select").selectOption("substation");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
-  await guest.bringToFront();await guest.evaluate(()=>{window.publicTimeOffset+=31000;window.dispatchEvent(new Event("focus"));});
+  synchronize();await guest.bringToFront();await guest.evaluate(()=>{window.publicTimeOffset+=31000;window.dispatchEvent(new Event("focus"));});
   await guest.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
   await guest.getByText("Устроен за подстанция",{exact:true}).last().waitFor();
 
@@ -128,7 +132,7 @@ const server=http.createServer((req,res)=>{
   p.once("dialog",d=>d.accept());await p.locator("#popup select").selectOption("");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features.length===0);
   assert.equal(writes,3);assert.equal(await p.evaluate(()=>localStorage.length),0);
-  await refreshGuest(0);assert.equal(await guest.locator("#popup .ve-wind-parcels-public-popup").count(),0);
+  synchronize();await refreshGuest(0);assert.equal(await guest.locator("#popup .ve-wind-parcels-public-popup").count(),0);
   // The actual mouse gesture must select normalized screen bounds in either
   // direction, show a count and full-geometry preview, and make one private write.
   const boxButton=p.locator("#veWindBoxSelect");
@@ -163,7 +167,7 @@ const server=http.createServer((req,res)=>{
   await p2.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p2);
   await p.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p);
   assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),true);
-  await refreshGuest(0);assert.equal(await guest.locator("#veWindBoxSelect,#vePrivateParcelLogin").count(),0);
-  console.log("PASS: public snapshot updates on create/edit/delete without credentials; no public editor UI; owner authentication, logout removes editor geometry, zoom requirement, exact geometry, independent layer, 3 statuses, BG→EN→BG, second browser refresh and deletion; no credential storage.");
+  synchronize();await refreshGuest(0);assert.equal(await guest.locator("#veWindBoxSelect,#vePrivateParcelLogin").count(),0);
+  console.log("PASS: private writes and independent public mirror; public snapshot updates after synchronization without credentials; no public editor UI; owner authentication, logout removes editor geometry, zoom requirement, exact geometry, independent layer, 3 statuses, BG→EN→BG, second browser refresh and deletion; no credential storage.");
  }finally{await browser.close();server.close();}
 })().catch(err=>{console.error(err);server.close();process.exitCode=1;});
