@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {CATEGORIES,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,encode,decode,BRANCH,FILE,OWNER,REPO}=require("../wind-parcels.js");
+const {CATEGORIES,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO}=require("../wind-parcels.js");
 const revision="a".repeat(40);
 // Synthetic test fixture only; not a real cadastral record.
 const parcel=id=>({type:"Feature",geometry:{type:"MultiPolygon",coordinates:[[[[25,42],[25.01,42],[25.01,42.01],[25,42],[25,42]]],[[[25.02,42],[25.03,42],[25.03,42.01],[25.02,42]]]]},properties:{cadnum:id,AREA:12345,scope_ekatte:"12345",owner_name:"DO NOT COPY"}});
@@ -35,7 +35,7 @@ const service=remote(async(url,opts)=>{
  reads++;return json({sha,type:"file",size:JSON.stringify(data).length,encoding:"base64",content:encode(JSON.stringify(data))});
 });
 (async()=>{
- assert.equal(REPO,"ladenspark-beep/Via-Eolica");assert.equal(service.publicFallback,undefined);
+ assert.equal(REPO,"Via-Eolica/via-eolica.github.io");assert.equal(service.publicFallback,undefined);
  await assert.rejects(service.read(""),e=>e.code==="permission");assert.equal(reads,0);
  assert.deepEqual((await service.unlock(t)).collection,empty);
  const result=await service.save(t,id,signature(null),first);
@@ -72,5 +72,17 @@ const service=remote(async(url,opts)=>{
   const errors=remote(async(url)=>url.endsWith("/user")&&stage==="read"?json({login:OWNER}):json({},status));
   await assert.rejects(errors.unlock(t),e=>e.code==="permission"&&e.status===status&&e.stage===stage);
  }
+ let publishedCommit="4".repeat(40),downloads=0,refs=0,failRef=false;
+ const publicService=publicReader(async(url,opts)=>{
+  assert.equal(opts.headers?.Authorization,undefined);assert.equal(opts.credentials,"omit");assert.equal(opts.method,undefined);
+  if(url.includes("/git/ref/heads/")){refs++;return failRef?json({},403):json({object:{sha:publishedCommit}});}
+  assert.ok(url.startsWith("https://raw.githubusercontent.com/"+REPO+"/"));assert.ok(url.endsWith("/"+FILE));downloads++;return json(data);
+ });
+ const snapshot=await publicService.read();assert.equal(snapshot.commit,publishedCommit);assert.equal(snapshot.collection.features.length,3);assert.equal(downloads,1);
+ assert.equal(await publicService.read(publishedCommit,true),null);assert.equal(downloads,1);
+ publishedCommit="5".repeat(40);const next=await publicService.read(snapshot.commit,true);assert.equal(next.commit,publishedCommit);assert.equal(downloads,2);
+ failRef=true;await assert.rejects(publicService.read(publishedCommit,true));assert.equal(downloads,2);
+ const fallback=await publicService.read();assert.equal(fallback.fallback,true);assert.equal(downloads,3);
+ console.log("PASS: anonymous public reads, exact immutable commit URLs, no repeat geometry downloads, automatic version refresh, safe initial fallback.");
  console.log("PASS: original multipolygon, metadata whitelist, bilingual classification, deduplication, update/delete, UTF-8, owner identity and concurrent merge/conflict handling.");
 })().catch(err=>{console.error(err);process.exitCode=1;});

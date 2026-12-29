@@ -11,9 +11,10 @@ window.fakeMap={getCanvasContainer:()=>document.querySelector("#canvas"),getSour
 window.synthetic={type:"Feature",geometry:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},properties:{cadnum:"12345.1.1",scope_ekatte:"12345",AREA:1234}};
 window.openParcel=(exact=true)=>{{const box=window.veWindParcels?.popupContent("12345.1.1",exact?synthetic:null,{province:"Тест",municipality:"Тест",land:"Тест"},"a".repeat(40));document.querySelector("#popup").replaceChildren(...(box?[box]:[]));}};
 const controller=window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
+window.publicTimeOffset=0;const actualNow=Date.now.bind(Date);Date.now=()=>actualNow()+window.publicTimeOffset;
 window.synthetic2={...synthetic,properties:{...synthetic.properties,cadnum:"12345.1.2"}};
 window.boxState="boxInactive";window.boxBounds=null;window.boxFeatures=[synthetic,synthetic2];
-controller?.setBoxSelector({ready:()=>window.boxState,select:bounds=>{window.boxBounds=bounds;return window.boxFeatures.map(exact=>({id:exact.properties.cadnum,exact,admin:{province:"Тест",municipality:"Тест",land:"Тест"},revision:"a".repeat(40)}));},closePopup:()=>document.querySelector("#popup").replaceChildren()});
+controller?.setBoxSelector?.({ready:()=>window.boxState,select:bounds=>{window.boxBounds=bounds;return window.boxFeatures.map(exact=>({id:exact.properties.cadnum,exact,admin:{province:"Тест",municipality:"Тест",land:"Тест"},revision:"a".repeat(40)}));},closePopup:()=>document.querySelector("#popup").replaceChildren()});
 </script></html>`;
 const server=http.createServer((req,res)=>{
  if(req.url==="/"||req.url==="/?private=1"){res.writeHead(200,{"content-type":"text/html; charset=utf-8"});res.end(html);return;}
@@ -23,14 +24,19 @@ const server=http.createServer((req,res)=>{
 (async()=>{
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
- let data={type:"FeatureCollection",features:[]},sha="1".repeat(40),writes=0,reads=0,requests=0;
+ let data={type:"FeatureCollection",features:[]},sha="1".repeat(40),writes=0,reads=0,requests=0,publicReads=0,publicDownloads=0;
  try{
   async function getPage(privateMode=true){
    const page=await browser.newPage();page.on("pageerror",err=>console.error(err));
    await page.route("https://api.github.com/**",async route=>{
     const req=route.request();const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,PUT,OPTIONS","access-control-allow-headers":"authorization,content-type,accept"};
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers});
-    let obj;requests++;const token=req.headers().authorization;assert.ok(token?.startsWith("Bearer github_pat_"));
+    let obj;const token=req.headers().authorization;
+    if(req.url().includes("/git/ref/heads/")){
+     assert.equal(token,undefined);assert.equal(req.method(),"GET");assert.ok(req.url().includes("/repos/"+REPO+"/"));publicReads++;
+     return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({object:{sha}})});
+    }
+    requests++;assert.ok(token?.startsWith("Bearer github_pat_"));
     if(req.url().endsWith("/user")){
      if(token.endsWith("_expired"))return route.fulfill({status:401,headers,contentType:"application/json",body:"{}"});
      if(token.endsWith("_identity403"))return route.fulfill({status:403,headers,contentType:"application/json",body:"{}"});
@@ -41,6 +47,10 @@ const server=http.createServer((req,res)=>{
      if(token.endsWith("_read403")||token.endsWith("_read404"))return route.fulfill({status:token.endsWith("_read403")?403:404,headers,contentType:"application/json",body:"{}"});
      reads++;obj={type:"file",size:JSON.stringify(data).length,sha,encoding:"base64",content:encode(JSON.stringify(data))};}
     return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(obj)});
+   });
+   await page.route("https://raw.githubusercontent.com/**",async route=>{
+    const req=route.request();assert.equal(req.headers().authorization,undefined);assert.equal(req.method(),"GET");assert.ok(req.url().includes("/"+REPO+"/"+sha+"/"));publicDownloads++;
+    return route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/json",body:JSON.stringify(data)});
    });
    await page.goto("http://127.0.0.1:"+server.address().port+(privateMode?"/?private=1":"/"));return page;
   }
@@ -53,27 +63,38 @@ const server=http.createServer((req,res)=>{
   }
   async function login(page,token="github_pat_browser_fixture"){
    await page.locator('input[type="password"]').fill(token);
-   await page.getByRole("button",{name:"Отвори личния слой",exact:true}).click();
+   await page.getByRole("button",{name:"Отключи редактирането",exact:true}).click();
   }
-  const guest=await getPage(false);await assertLocked(guest);assert.equal(await guest.locator("#vePrivateParcelLogin").count(),0);assert.equal(requests,0);
+  const guest=await getPage(false);
+  await guest.waitForFunction(()=>!!fakeMap.getSource("ve-wind-parcels"));
+  assert.equal(await guest.locator("#veWindParcelsPanel").count(),1);assert.equal(await guest.locator("#vePrivateParcelLogin,#veWindBoxSelect,input[type=password]").count(),0);
+  assert.equal(requests,0);assert.equal(publicReads,1);assert.equal(publicDownloads,1);
+  async function refreshGuest(expected){
+   await guest.bringToFront();
+   await guest.evaluate(()=>{window.publicTimeOffset+=31000;window.dispatchEvent(new Event("focus"));});
+   await guest.waitForFunction(count=>fakeMap.getSource("ve-wind-parcels").data.features.length===count,expected);
+  }
   const p=await getPage();await assertLocked(p);assert.equal(requests,0);
   await login(p,"github_pat_browser_wrong");
   await p.getByText("Ключът не е на собственика на Via Eolica.",{exact:true}).waitFor();await assertLocked(p);assert.equal(reads,0);
   const settings=new URL(await p.getByRole("link",{name:"Създай ограничен GitHub ключ"}).getAttribute("href"));
-  assert.equal(settings.searchParams.get("target_name"),OWNER);assert.equal(settings.searchParams.get("contents"),"write");
+  assert.equal(settings.searchParams.get("target_name"),"Via-Eolica");assert.equal(settings.searchParams.get("contents"),"write");
   for(const [token,message] of [["ghp_fixture","Classic ключът не се приема"],["github_pat_expired","HTTP 401"],["github_pat_identity403","GitHub отказа проверката на профила"],["github_pat_read403","GitHub отказа четене"],["github_pat_read404","HTTP 404"]]){
    await login(p,token);await p.getByRole("status").filter({hasText:message}).waitFor();await assertLocked(p);
   }
-  await p.evaluate(()=>document.documentElement.lang="en");await p.getByText(/GitHub cannot find the private layer/).waitFor();
-  await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText(/GitHub не намира личния слой/).waitFor();
+  await p.evaluate(()=>document.documentElement.lang="en");await p.getByText(/GitHub cannot find the layer/).waitFor();
+  await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText(/GitHub не намира слоя/).waitFor();
   await login(p);
-  await p.getByText("Личният достъп е потвърден.",{exact:true}).waitFor();
+  await p.getByText("Профилът е потвърден. Промените ще се публикуват.",{exact:true}).waitFor();
   assert.equal(await p.getByRole("button",{name:"Експорт GeoJSON",exact:true}).count(),0);
   await p.evaluate(()=>openParcel(false));assert.equal(await p.locator("#popup select").isDisabled(),true);assert.ok((await p.locator("#popup").innerText()).includes("Приближете"));
   await p.evaluate(()=>openParcel(true));assert.equal(await p.locator("#popup select").isDisabled(),false);
   await p.locator("#popup select").selectOption("turbine");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features.length===1);
   assert.equal(writes,1);
+  await refreshGuest(1);assert.equal(await guest.evaluate(()=>fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status),"turbine");
+  await guest.evaluate(()=>openParcel(true));assert.equal(await guest.locator("#popup select,#popup button").count(),0);assert.ok((await guest.locator("#popup").innerText()).includes("Устроен за ветрогенератор"));
+
   assert.deepEqual(data.features[0].geometry,await p.evaluate(()=>synthetic.geometry));
   assert.equal(await p.locator("#veWindParcelsToggle").isChecked(),true);
   await p.evaluate(()=>document.documentElement.lang="en");await p.getByText("Wind energy development parcels",{exact:true}).waitFor();
@@ -81,16 +102,21 @@ const server=http.createServer((req,res)=>{
   await p.locator("#popup option").nth(2).waitFor({state:"attached"});assert.equal(await p.locator("#popup option").nth(2).textContent(),"Designated for a substation");
   await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText("Имоти за вятърна енергия",{exact:true}).waitFor();
   assert.equal(await p.locator("#popup select").inputValue(),"turbine");
-  const p2=await getPage();await assertLocked(p2);await login(p2);await p2.getByText("Личният достъп е потвърден.",{exact:true}).waitFor();
+  const p2=await getPage();await assertLocked(p2);await login(p2);await p2.getByText("Профилът е потвърден. Промените ще се публикуват.",{exact:true}).waitFor();
   await p2.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="turbine");
   await p2.evaluate(()=>openParcel(false));assert.equal(await p2.locator("#popup select").inputValue(),"turbine");
   await p.locator("#popup select").selectOption("substation");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
+  await guest.bringToFront();await guest.evaluate(()=>{window.publicTimeOffset+=31000;window.dispatchEvent(new Event("focus"));});
+  await guest.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
+  await guest.getByText("Устроен за подстанция",{exact:true}).last().waitFor();
+
   await p2.bringToFront();await p2.evaluate(()=>window.dispatchEvent(new Event("focus")));
   await p2.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
   p.once("dialog",d=>d.accept());await p.locator("#popup select").selectOption("");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features.length===0);
   assert.equal(writes,3);assert.equal(await p.evaluate(()=>localStorage.length),0);
+  await refreshGuest(0);assert.equal(await guest.locator("#popup .ve-wind-parcels-public-popup").count(),0);
   // The actual mouse gesture must select normalized screen bounds in either
   // direction, show a count and full-geometry preview, and make one private write.
   const boxButton=p.locator("#veWindBoxSelect");
@@ -118,9 +144,10 @@ const server=http.createServer((req,res)=>{
   await p.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features.length===0);assert.equal(writes,5);
   console.log("PASS: mouse rectangle, reverse drag, count, exact preview, translation, one batch write, cancel and repeat selection.");
 
-  await p2.getByRole("button",{name:"Заключи личния слой",exact:true}).click();await assertLocked(p2);
-  await p.getByRole("button",{name:"Заключи личния слой",exact:true}).click();await assertLocked(p);
-  assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),false);
-  console.log("PASS: public route has no private source, UI or requests; owner authentication, logout removes geometry, zoom requirement, exact geometry, independent layer, 3 statuses, BG→EN→BG, second browser refresh and deletion; no credential storage.");
+  await p2.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p2);
+  await p.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p);
+  assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),true);
+  await refreshGuest(0);assert.equal(await guest.locator("#veWindBoxSelect,#vePrivateParcelLogin").count(),0);
+  console.log("PASS: public snapshot updates on create/edit/delete without credentials; no public editor UI; owner authentication, logout removes editor geometry, zoom requirement, exact geometry, independent layer, 3 statuses, BG→EN→BG, second browser refresh and deletion; no credential storage.");
  }finally{await browser.close();server.close();}
 })().catch(err=>{console.error(err);server.close();process.exitCode=1;});

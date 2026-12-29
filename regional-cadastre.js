@@ -442,7 +442,7 @@ async function initialize(){
   apply();
  }
  function apply(){
-  windParcels?.invalidateBoxSelection();
+  windParcels?.invalidateBoxSelection?.();
   const activeFilters=[];
   for(const s of states){
    const classes=[...s.classes].filter(([,v])=>v.checked).map(([code])=>code),codes=currentCodes(s);
@@ -478,7 +478,7 @@ async function initialize(){
  let originalsByID=new Map();
  function update(data){
   // The public cadastral layer needs no additional index or processing.
-  if(windParcels){
+  if(windParcels?.editor){
    const next=new Map();
    for(const f of data){const id=String(f.properties.cadnum);next.set(id,next.has(id)?null:f);}
    originalsByID=next;
@@ -624,7 +624,7 @@ async function initialize(){
  function closePopup(){if(popup){popup.remove();popup=null;}}
  // Only currently displayed, filtered original parcels are eligible. At overview
  // scales (or while the exact GeoJSON source is still updating) fail closed.
- if(windParcels)windParcels.setBoxSelector({
+ if(windParcels?.editor)windParcels.setBoxSelector({
   ready(){
    const s=enabledStates()[0];
    if(!s)return "boxInactive";
@@ -642,7 +642,7 @@ async function initialize(){
  });
 
  function hit(e){
-  if(replay||windParcels?.isBoxSelecting()||root.wxRulerOn||root.wxAreaMode||!e?.point||!e?.lngLat||m.getZoom()<MIN_ZOOM)return null;
+  if(replay||windParcels?.isBoxSelecting?.()||root.wxRulerOn||root.wxAreaMode||!e?.point||!e?.lngLat||m.getZoom()<MIN_ZOOM)return null;
   if(e.originalEvent?.target?.closest?.(".maplibregl-marker,.maplibregl-popup"))return null;
   if(root.vePickWindTurbine3D?.(e.point))return null;
   const wind=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
