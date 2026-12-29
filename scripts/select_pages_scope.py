@@ -25,9 +25,9 @@ MIGRATION = {".github/workflows/pages.yml", "build_map_mosv.py",
              "scripts/select_pages_scope.py", "scripts/patch_pages_audio.py"}
 
 # One-time privacy migration: reuse only the exact last successful public package.
-PRIVATE_BASE = "afde68f7725bddb8044607f262cab8114584de9a"
+PRIVATE_BASE = "0fb93d7da3af0259c4ae75abd550f1be5e7bbe7d"
 PRIVATE_BEFORE = PRIVATE_BASE
-PRIVATE_FILES = {"wind-parcels.js", "ve-language.js", "tests/wind-parcels.cjs", "tests/wind-parcels-browser.cjs",
+PRIVATE_FILES = {"wind-parcels.js", "tests/wind-parcels.cjs", "tests/wind-parcels-browser.cjs",
     ".github/workflows/pages.yml", "scripts/select_pages_scope.py",
     "scripts/patch_pages_private_parcels.py"}
 

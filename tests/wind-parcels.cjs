@@ -94,3 +94,21 @@ const service=remote(async(url,opts)=>{
  console.log("PASS: anonymous public reads, exact immutable commit URLs, no repeat geometry downloads, automatic version refresh, safe initial fallback.");
  console.log("PASS: original geometry, concurrent merge, owner identity and explicit write-permission preflight; read-only tokens cannot unlock.");
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
+// Independent, private historical edit journal: original archive geometry/attributes are immutable.
+{
+ const {HISTORY_FIELDS,historyView,historyChange,histSig,makeManualHistoryFeature,validHistoryFeature,validateHistoryEdits}=require("../wind-parcels.js");
+ const id="WF2013-1",manual="USER-00000000-0000-4000-8000-000000000001";
+ const props=Object.fromEntries(HISTORY_FIELDS.map(k=>[k,null]));Object.assign(props,{record_id:id,longitude:25,latitude:42,Investor:"Synthetic archive",is_current:0});
+ const f={type:"Feature",id,geometry:{type:"Point",coordinates:[25,42]},properties:props},seed=[f],original=JSON.stringify(seed),date="2026-01-01T00:00:00Z";
+ assert.ok(validHistoryFeature(f));let journal={schema_version:1,changes:{}};
+ journal=historyChange(journal,id,histSig(null),{notes:"User note",deleted:false,updated_at:date});assert.equal(historyView(seed,journal).get(id).notes,"User note");
+ assert.throws(()=>historyChange(journal,id,histSig(null),{notes:"Conflict",deleted:false,updated_at:date}));
+ journal=historyChange(journal,id,histSig(journal.changes[id]),{notes:"User note",deleted:true,updated_at:date});assert.ok(historyView(seed,journal).get(id).deleted);
+ const add=makeManualHistoryFeature(manual,[26,43],{WF_name:"Synthetic added point",Investor:"Test",No_turbine:"3"});
+ assert.ok(validHistoryFeature(add));assert.equal(add.properties.No_turbine,3);assert.equal(add.properties.is_current,null);
+ assert.throws(()=>makeManualHistoryFeature(manual,[100,100]));journal=historyChange(journal,manual,histSig(null),{notes:"Added",deleted:false,updated_at:date,feature:add});
+ assert.equal(historyView(seed,journal).get(manual).origin,"manual");assert.equal(JSON.stringify(seed),original);
+ assert.throws(()=>validateHistoryEdits({schema_version:1,changes:{[id]:{notes:"",deleted:false,updated_at:date,feature:f}}}));
+ console.log("PASS: archive attributes and coordinates immutable, manual point, notes, removal, validation and conflict detection.");
+}
