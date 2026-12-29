@@ -1072,6 +1072,26 @@ Object.assign(dictionary,{
   "Записване в общия слой…": "Saving to shared layer…",
   "Промяната е записана в общия слой.": "The change has been saved to the shared layer."
 });
+Object.assign(dictionary,{
+  "Личен достъп": "Private access",
+  "Личният достъп е потвърден.": "Private access verified.",
+  "Личният слой е обновен.": "Private layer refreshed.",
+  "Личният слой е заключен.": "Private layer locked.",
+  "Личният слой още не е зареден.": "The private layer has not loaded yet.",
+  "Личният слой временно не е достъпен. Опитайте отново.": "The private layer is temporarily unavailable. Try again.",
+  "Невалидни данни в личния слой. Записването е спряно.": "Invalid private layer data. Saving has been stopped.",
+  "Няма разрешение за достъп или ключът е изтекъл.": "Access permission is missing or the token has expired.",
+  "Заключи личния слой": "Lock private layer",
+  "Отвори личния слой": "Open private layer",
+  "Към публичната карта": "Back to the public map",
+  "Проверка на личния достъп…": "Checking private access…",
+  "Запази в личния слой": "Save to private layer",
+  "Записване в личния слой…": "Saving to private layer…",
+  "Промяната е записана в личния слой.": "The change has been saved to the private layer.",
+  "Зареждане на личния слой…": "Loading private layer…",
+  "Въведете ограничен ключ само за личното хранилище ladenspark-beep/Via-Eolica (Contents: Read and write). Ключът остава единствено в паметта на текущата страница.": "Enter a fine-grained token restricted to your private repository ladenspark-beep/Via-Eolica (Contents: Read and write). The token remains only in the current page’s memory.",
+  "Използвайте кратък срок и не споделяйте ключа.": "Use a short expiration and do not share the token."
+});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");

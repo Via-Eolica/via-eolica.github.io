@@ -317,7 +317,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Do not destroy a portable shared-view URL during map moves or reloads.
     anchor = "history.replaceState(null, '', '#' + c.lat.toFixed(5) + '/' + c.lng.toFixed(5) + '/' + map.getZoom().toFixed(2));"
     assert anchor in s
-    s=s.replace(anchor,"if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname);",1)
+    s=s.replace(anchor,"if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname + (new URLSearchParams(location.search).get('private') === '1' ? '?private=1' : ''));",1)
     s=s.replace("</head>","<script>(function(){var u=new URL(location.href);Array.from(u.searchParams.keys()).forEach(function(k){if(k.toLowerCase().indexOf('utm_')===0)u.searchParams.delete(k);});if(u.href!==location.href)history.replaceState(history.state,'',u.pathname+u.search+u.hash);})();</script></head>",1)
     s=s.replace("location.href = location.pathname + location.hash;","location.href = location.pathname + '#' + map.getCenter().lat.toFixed(5) + '/' + map.getCenter().lng.toFixed(5) + '/' + map.getZoom().toFixed(2);")
     s=s.replace("</head>","<style>.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group{background:var(--glass-bg);border:1px solid var(--border);border-radius:19px;box-shadow:var(--shadow);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow:hidden}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button{width:36px;height:36px;background-color:transparent;border-radius:0}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button+button{border-top:1px solid var(--border)}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button:hover{background-color:var(--hover)}:root[data-theme=\"dark\"] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group .maplibregl-ctrl-icon{filter:invert(1)}</style></head>",1)
@@ -547,6 +547,7 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["node","tests/camera-viaeolica-live.cjs",str(dest)],env=test_env,check=True)
     elif os.environ.get("CI"):
         raise RuntimeError("Chrome required for the restored native-camera test")
+
 
 
 

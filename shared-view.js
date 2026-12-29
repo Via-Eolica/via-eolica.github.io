@@ -3,7 +3,7 @@
  * arbitrary map style/source definitions, user text fields or fetched data. */
 (function(root){
 'use strict';
-const SECTIONS=['veWindExistingPanel','veWindInactivePanel','veWindProjectsPanel','gwaPanel','veFlhPanel','mosvPanel','veGridPanel','veEsoPanel','cadPanel','vePhysicalPanel','veNaturaPanel','veProtectedPanel','veChmPanel','veJicaPanel','soilPanel','veGeologicalPanel','veTopoOverlays','veWindParcelsPanel'];
+const SECTIONS=['veWindExistingPanel','veWindInactivePanel','veWindProjectsPanel','gwaPanel','veFlhPanel','mosvPanel','veGridPanel','veEsoPanel','cadPanel','vePhysicalPanel','veNaturaPanel','veProtectedPanel','veChmPanel','veJicaPanel','soilPanel','veGeologicalPanel','veTopoOverlays'];
 const TYPES='input[type="checkbox"],input[type="range"],select';
 const ATTR=['veShare','project','usagebul','jica','topo','topoOpacity','esoSource','esoOpacity','esoOption'];
 function controls(doc){

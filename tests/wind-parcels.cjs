@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {CATEGORIES,makeRecord,validateCollection,replace,at,signature,remote,encode,decode,BRANCH,FILE,OWNER}=require("../wind-parcels.js");
+const {CATEGORIES,makeRecord,validateCollection,replace,at,signature,remote,encode,decode,BRANCH,FILE,OWNER,REPO}=require("../wind-parcels.js");
 const revision="a".repeat(40);
 // Synthetic test fixture only; not a real cadastral record.
 const parcel=id=>({type:"Feature",geometry:{type:"MultiPolygon",coordinates:[[[[25,42],[25.01,42],[25.01,42.01],[25,42],[25,42]]],[[[25.02,42],[25.03,42],[25.03,42.01],[25.02,42]]]]},properties:{cadnum:id,AREA:12345,scope_ekatte:"12345",owner_name:"DO NOT COPY"}});
@@ -24,7 +24,7 @@ const otherParcel=makeRecord(parcel(other),"prepared",admin,revision,"2026-01-01
 let data=empty,sha="1".repeat(40),nextPutConflict=true,puts=0,reads=0;
 function json(obj,status=200){return new Response(JSON.stringify(obj),{status,headers:{"Content-Type":"application/json"}});}
 const service=remote(async(url,opts)=>{
- assert.ok(url.startsWith("https://api.github.com/"));
+ assert.ok(url.endsWith("/user")||url.startsWith("https://api.github.com/repos/"+REPO+"/"));
  assert.equal(opts.headers.Authorization,"Bearer "+t);
  if(url.endsWith("/user"))return json({login:OWNER});
  if(opts.method==="PUT"){
@@ -35,6 +35,8 @@ const service=remote(async(url,opts)=>{
  reads++;return json({sha,type:"file",size:JSON.stringify(data).length,encoding:"base64",content:encode(JSON.stringify(data))});
 });
 (async()=>{
+ assert.equal(REPO,"ladenspark-beep/Via-Eolica");assert.equal(service.publicFallback,undefined);
+ await assert.rejects(service.read(""),e=>e.code==="permission");assert.equal(reads,0);
  assert.deepEqual((await service.unlock(t)).collection,empty);
  const result=await service.save(t,id,signature(null),first);
  assert.equal(puts,2);assert.equal(result.collection.features.length,2);

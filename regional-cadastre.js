@@ -634,6 +634,7 @@ async function initialize(){
   const b=node("button","Информация от другите слоеве");b.type="button";b.onclick=()=>{closePopup();replay=true;try{m.fire("click",{lngLat:e.lngLat,point:m.project(e.lngLat),originalEvent:e.originalEvent});}finally{replay=false;}};box.append(b);
   popup=new root.maplibregl.Popup({maxWidth:"350px",closeOnClick:false}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);return true;
  };
+ root.addEventListener("ve-private-layer-locked",closePopup);
  m.on("moveend",()=>{closePopup();apply();refresh();});
  m.on("style.load",()=>{try{ensure();refresh();}catch(e){status.textContent=e.message;}});
  m.on("idle",()=>{if(!m.getSource(SOURCE)){try{ensure();refresh();}catch(e){status.textContent=e.message;}}});
