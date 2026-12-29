@@ -17,7 +17,7 @@ const SECTIONS=Object.freeze({
  veWindExistingPanel:"energy",veWindInactivePanel:"energy",veWindProjectsPanel:"energy",
  gwaPanel:"energy",veFlhPanel:"energy",mosvPanel:"energy",
  veGridPanel:"network",veEsoPanel:"network",
- cadPanel:"cadastre",veRegionalCadastrePanel:"cadastre",
+ cadPanel:"cadastre",veRegionalCadastrePanel:"cadastre",veWindParcelsPanel:"cadastre",
  vePhysicalPanel:"land",
  veNaturaPanel:"nature",veProtectedPanel:"nature",veChmPanel:"nature",
  veJicaPanel:"water",soilPanel:"geology",veGeologicalPanel:"geology"
@@ -123,3 +123,4 @@ function start(){
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);
 else start();
 })();
+

@@ -3,7 +3,7 @@
  * arbitrary map style/source definitions, user text fields or fetched data. */
 (function(root){
 'use strict';
-const SECTIONS=['veWindExistingPanel','veWindInactivePanel','veWindProjectsPanel','gwaPanel','veFlhPanel','mosvPanel','veGridPanel','veEsoPanel','cadPanel','vePhysicalPanel','veNaturaPanel','veProtectedPanel','veChmPanel','veJicaPanel','soilPanel','veGeologicalPanel','veTopoOverlays'];
+const SECTIONS=['veWindExistingPanel','veWindInactivePanel','veWindProjectsPanel','gwaPanel','veFlhPanel','mosvPanel','veGridPanel','veEsoPanel','cadPanel','vePhysicalPanel','veNaturaPanel','veProtectedPanel','veChmPanel','veJicaPanel','soilPanel','veGeologicalPanel','veTopoOverlays','veWindParcelsPanel'];
 const TYPES='input[type="checkbox"],input[type="range"],select';
 const ATTR=['veShare','project','usagebul','jica','topo','topoOpacity','esoSource','esoOpacity','esoOption'];
 function controls(doc){
@@ -145,3 +145,4 @@ root.veShareCurrent=shareCurrent;
 function init(){if(root.veShareLinkError){invalidShareNotice();return;}const record=root.ST?.shared?.ve;if(record)restore(record);}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(init,0),{once:true});else setTimeout(init,0);
 })(typeof window!=='undefined'?window:globalThis);
+

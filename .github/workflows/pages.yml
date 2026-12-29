@@ -61,6 +61,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Verify shared wind-development parcel editing in Chromium
+        run: |
+          set -euo pipefail
+          node tests/wind-parcels.cjs
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+          CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tests/wind-parcels-browser.cjs
       - run: python3 -m pip install rasterio numpy pillow imageio-ffmpeg
       - run: python3 build_map_mosv.py
       - name: Install GDAL for JICA water overlays
@@ -443,6 +449,25 @@ jobs:
           PY
           test ! -e _site/data/physical_blocks_2025.pmtiles
           du -sh _site
+      - name: Install shared wind-development parcel layer
+        run: |
+          set -euo pipefail
+          node --check wind-parcels.js
+          node tests/wind-parcels.cjs
+          cp wind-parcels.js regional-cadastre.js map-legend.js thematic-menu-tabs.js shared-view.js ve-language.js _site/
+          python3 - <<'PYMAP'
+          from pathlib import Path
+          import re
+          p=Path("_site/index.html")
+          s=p.read_text(encoding="utf-8")
+          s=re.sub(r'regional-cadastre\.js\?v=[^"\s]+','regional-cadastre.js?v=wind-parcels-1',s)
+          for name in ['map-legend','thematic-menu-tabs','shared-view','ve-language']:
+              s=re.sub(r'('+re.escape(name)+r'\.js)\?v=[^"\s]+',r'\1?v=wind-parcels-1',s)
+          tag='<script src="regional-cadastre.js?v=wind-parcels-1" defer></script>'
+          assert s.count(tag)==1
+          s=s.replace(tag,'<script src="wind-parcels.js?v=1" defer></script>\n'+tag)
+          p.write_text(s,encoding="utf-8")
+          PYMAP
       - name: Apply and verify crawler opt-out; guard private build inputs
         run: |
           python3 tests/check_crawl_policy.py
@@ -461,3 +486,4 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+

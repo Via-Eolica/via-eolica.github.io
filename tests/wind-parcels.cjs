@@ -1,0 +1,51 @@
+const assert=require("node:assert/strict");
+const {CATEGORIES,makeRecord,validateCollection,replace,at,signature,remote,encode,decode,BRANCH,FILE,OWNER}=require("../wind-parcels.js");
+const revision="a".repeat(40);
+// Synthetic test fixture only; not a real cadastral record.
+const parcel=id=>({type:"Feature",geometry:{type:"MultiPolygon",coordinates:[[[[25,42],[25.01,42],[25.01,42.01],[25,42],[25,42]]],[[[25.02,42],[25.03,42],[25.03,42.01],[25.02,42]]]]},properties:{cadnum:id,AREA:12345,scope_ekatte:"12345",owner_name:"DO NOT COPY"}});
+const id="12345.1.1",other="12345.1.2",admin={province:"Тест",municipality:"Тест",land:"Тест"};
+const first=makeRecord(parcel(id),"turbine",admin,revision,"2026-01-01T10:00:00Z");
+const before=JSON.stringify(first.geometry);
+assert.deepEqual(first.geometry,parcel(id).geometry);
+assert.equal(first.properties.owner_name,undefined);
+assert.equal(first.properties.AREA,12345);
+assert.equal(first.properties.wind_status_bg,CATEGORIES.turbine.bg);
+const empty={type:"FeatureCollection",features:[]};
+let c=replace(empty,id,first);assert.equal(c.features.length,1);assert.equal(JSON.stringify(at(c,id).geometry),before);
+const changed=makeRecord(first,"substation",admin,revision,"2026-01-01T10:01:00Z");
+c=replace(c,id,changed);assert.equal(c.features.length,1);assert.equal(at(c,id).properties.wind_status,"substation");assert.equal(JSON.stringify(at(c,id).geometry),before);
+assert.equal(replace(c,id,null).features.length,0);
+assert.throws(()=>validateCollection({type:"FeatureCollection",features:[first,first]}));
+assert.throws(()=>makeRecord({...parcel(id),geometry:{type:"Point",coordinates:[25,42]}},"turbine",admin,revision));
+assert.equal(decode(encode(JSON.stringify(c))),JSON.stringify(c));
+assert.throws(()=>makeRecord(parcel(id),"unrecognized",admin,revision));
+const t="github_pat_unit_test_not_a_real_token";
+const otherParcel=makeRecord(parcel(other),"prepared",admin,revision,"2026-01-01T10:02:00Z");
+let data=empty,sha="1".repeat(40),nextPutConflict=true,puts=0,reads=0;
+function json(obj,status=200){return new Response(JSON.stringify(obj),{status,headers:{"Content-Type":"application/json"}});}
+const service=remote(async(url,opts)=>{
+ assert.ok(url.startsWith("https://api.github.com/"));
+ assert.equal(opts.headers.Authorization,"Bearer "+t);
+ if(url.endsWith("/user"))return json({login:OWNER});
+ if(opts.method==="PUT"){
+  puts++;const body=JSON.parse(opts.body);assert.equal(body.branch,BRANCH);assert.ok(url.endsWith("/"+FILE));assert.equal(body.sha,sha);
+  if(nextPutConflict){nextPutConflict=false;data=replace(data,other,otherParcel);sha="2".repeat(40);return json({},409);}
+  data=validateCollection(JSON.parse(decode(body.content)));sha="3".repeat(40);return json({content:{sha}});
+ }
+ reads++;return json({sha,type:"file",size:JSON.stringify(data).length,encoding:"base64",content:encode(JSON.stringify(data))});
+});
+(async()=>{
+ assert.deepEqual((await service.unlock(t)).collection,empty);
+ const result=await service.save(t,id,signature(null),first);
+ assert.equal(puts,2);assert.equal(result.collection.features.length,2);
+ assert.equal(at(result.collection,other).properties.wind_status,"prepared");
+ assert.equal(at(result.collection,id).properties.wind_status,"turbine");
+ assert.ok(reads>=3);
+ await assert.rejects(service.save(t,id,signature(null),changed),e=>e.code==="changed");
+ let res=await service.save(t,id,signature(at(data,id)),changed);assert.equal(res.collection.features.length,2);assert.equal(at(res.collection,id).properties.wind_status,"substation");
+ res=await service.save(t,id,signature(at(data,id)),null);assert.equal(res.collection.features.length,1);
+ const denied=remote(async()=>json({login:"another-account"}));
+ await assert.rejects(denied.unlock(t),e=>e.code==="owner");
+ await assert.rejects(denied.unlock("classic token"),e=>e.code==="token");
+ console.log("PASS: original multipolygon, metadata whitelist, bilingual classification, deduplication, update/delete, UTF-8, owner identity and concurrent merge/conflict handling.");
+})().catch(err=>{console.error(err);process.exitCode=1;});

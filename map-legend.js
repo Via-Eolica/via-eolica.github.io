@@ -32,6 +32,7 @@ function entries(container,selector="span[style*='background'],i[style*='backgro
 function collect(m){
  const list=[],add=(id,title,items)=>list.push({id,title,entries:items.filter(Boolean)});
  const region=root.veCadastreMapLegend?.();if(region)list.push(region);
+ const windParcels=root.veWindParcels?.legend();if(windParcels)list.push(windParcels);
  const phys=byId("vePhysicalPanel");
  if(checked("vePhysicalEnabled"))add("physical",titleFor(phys,"Физически блокове"),$$(phys,"input[data-usagebul]:checked").map(cb=>simpleEntry(cb.closest("label"))));
  for(const [id,title] of [["veNatBirdsToggle","Зони за птиците (SPA, A/C)"],["veNatHabitatsToggle","Зони за местообитанията (SCI/SAC, B/C)"]]){
@@ -138,3 +139,4 @@ function init(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
 })(window);
+

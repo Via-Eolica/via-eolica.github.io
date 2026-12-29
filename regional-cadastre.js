@@ -265,6 +265,7 @@ async function initialize(){
  const section=node("section");section.className="psec";section.id="veRegionalCadastrePanel";
  const details=node("details");details.append(node("summary","КАДАСТЪР · БЪЛГАРИЯ"));
  const status=node("div","Проверка на кадастралните данни…");status.setAttribute("role","status");details.append(status);section.append(details);host.append(section);
+ const windParcels=root.veWindParcelsMount?.(m,host);
  const base=new URL(String(root.VIA_EOLICA_NATIONAL_CADASTRE_BASE||"data/cadastre-national/").replace(/\/?$/,"/"),document.baseURI);
  let manifest;try{const r=await fetch(new URL("manifest.json",base));if(!r.ok)throw Error("HTTP "+r.status);manifest=validateManifest(await r.json(),true);}catch(e){status.textContent="Националният кадастър не е наличен: "+e.message;return;}
  const rows=manifest.settlements,byCode=new Map(rows.map(r=>[r.code,r]));
@@ -454,7 +455,15 @@ async function initialize(){
    m.setLayoutProperty(id,"visibility",mode===kind&&labelToggle.checked&&activeFilters.length?"visible":"none");
   }
  }
- function update(data){if(m.getSource(SOURCE))m.getSource(SOURCE).setData({type:"FeatureCollection",features:data});}
+ // Keep original checksum-verified features by identifier, not the clipped/simplified
+ // geometry returned by queryRenderedFeatures. Ambiguous duplicate IDs cannot be classified.
+ let originalsByID=new Map();
+ function update(data){
+  const next=new Map();
+  for(const f of data){const id=String(f.properties.cadnum);next.set(id,next.has(id)?null:f);}
+  originalsByID=next;
+  if(m.getSource(SOURCE))m.getSource(SOURCE).setData({type:"FeatureCollection",features:data});
+ }
  const partCache=new Map();let cachedBytes=0;
  async function fetchPart(part,signal){
   let last;
@@ -599,6 +608,7 @@ async function initialize(){
   const wind=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");
   if(wind.length&&m.queryRenderedFeatures(e.point,{layers:wind}).length)return null;
   const grid=root.veGridFeatureAt?.(e.point);if(grid&&grid.source!=="native")return null;
+  const marked=windParcels?.hit(e.point);if(marked)return marked;
   const layers=enabledStates().flatMap(s=>mode!=="detail"?[pointId(s,mode),fillId(s,mode)]:[fillId(s,mode)]).filter(id=>m.getLayer(id));
   return layers.length?m.queryRenderedFeatures(e.point,{layers})[0]||null:null;
  }
@@ -610,11 +620,16 @@ async function initialize(){
   closePopup();const p=f.properties,r=byCode.get(p.scope_ekatte),box=node("div");
   const classLabel=(key,code)=>manifest.classification[key].filter(x=>String(x.code)===String(code??"")).sort((a,b)=>b.count-a.count)[0]?.label;
   box.className="ve-cadastre-popup";box.style.cssText="max-height:45vh;overflow:auto;min-width:220px";
-  const generalized=Number(p.generalized)===1||mode==="far";
+  const marked=windParcels?.isHit(f),generalized=!marked&&(Number(p.generalized)===1||mode==="far");
   if(generalized)box.append(node("strong","Обобщен кадастър · АГКК / КАИС"),node("small",Number(p.representative)===1?"Представителна точка в реален имот. Контурът не се различава в този мащаб. Приближете за точни граници.":"Визуализация за отдалечен мащаб. Приближете за индивидуален имот и точни граници."));
   else box.append(node("strong","Поземлен имот · АГКК / КАИС"),node("h4",p.cadnum||"Идентификаторът липсва"));
   for(const [label,value] of [["Област",r?.province],["Община",r?.municipality],["Землище",r?.land],["ЕКАТТЕ",r?.code],["Вид територия",p.purptype||classLabel("purp",p.purpcode)],["Начин на трайно ползване",p.usetype||classLabel("use",p.usecode)],["Вид собственост",p.proptype||classLabel("prop",p.propcode)],["Площ (м²)",p.AREA],["Стар идентификатор",p.oldident],["Категория",p.cattype]]){
    if(value!==undefined&&value!==null&&String(value)!==""){const row=node("div");const span=node("span",String(value));if(["Област","Община","Землище"].includes(label))span.dataset.vePlace="";row.append(node("strong",label+": "),span);box.append(row);}
+  }
+  if(!generalized&&p.cadnum&&windParcels){
+   const exact=mode==="detail"?originalsByID.get(String(p.cadnum)):null;
+   const editor=windParcels.popupContent(String(p.cadnum),exact,r,manifest.dataset_commit);
+   if(editor)box.append(editor);
   }
   const b=node("button","Информация от другите слоеве");b.type="button";b.onclick=()=>{closePopup();replay=true;try{m.fire("click",{lngLat:e.lngLat,point:m.project(e.lngLat),originalEvent:e.originalEvent});}finally{replay=false;}};box.append(b);
   popup=new root.maplibregl.Popup({maxWidth:"350px",closeOnClick:false}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);return true;
@@ -636,10 +651,11 @@ async function initialize(){
    for(const s of states){const t=v.themes.find(q=>q?.id===s.theme.id);if(!t)continue;if(Number.isFinite(t.opacity)&&t.opacity>=0&&t.opacity<=100)s.opacity.value=String(t.opacity);const pick=Array.isArray(t.included)?new Set(t.included.map(String)):null;const skip=Array.isArray(t.excluded)?new Set(t.excluded.map(String)):null;for(const [code,cb]of s.classes){if(pick)cb.checked=pick.has(String(code));else if(skip)cb.checked=!skip.has(String(code));}s.updateLegendCounts?.();}
    changeCadastre();
  };
- root.veResetRegionalCadastre=()=>{master.checked=false;modeSelect.value="outline";changeCadastre();};
+ root.veResetRegionalCadastre=()=>{master.checked=false;modeSelect.value="outline";changeCadastre();windParcels?.reset();};
  try{ensure();status.textContent="";}catch(e){status.textContent="Зареждане на картата…";}
  loadPMTiles().then(()=>{overviewReady=true;try{ensure();refresh();}catch(e){overviewError=e;progress?.fail(e.message,()=>{progress?.cancel();refresh()});console.error(e);}}).catch(e=>{overviewError=e;if(m.getZoom()<DETAIL_ZOOM&&enabledStates().length){status.textContent=e.message;progress?.fail(e.message,()=>{progress?.cancel();refresh()});}});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize);else initialize();
 })(typeof window!=="undefined"?window:globalThis);
+
 

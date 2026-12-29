@@ -1030,6 +1030,48 @@ Object.assign(dictionary,{
   "Поле с полски чучулиги и вятърен парк": "Field with Eurasian skylarks and wind farm",
   "Тиха нощ с полски щурци и вятърен парк": "Quiet night with common field crickets and wind farm"
 });
+Object.assign(dictionary,{
+  "Имоти за вятърна енергия": "Wind energy development parcels",
+  "Устроен за ветрогенератор": "Designated for a wind turbine",
+  "Устроен за подстанция": "Designated for a substation",
+  "Подготвен за устройване за ВГ": "Prepared for wind turbine designation",
+  "Невалидни данни в общия слой. Записването е спряно.": "Invalid shared layer data. Saving has been stopped.",
+  "Липсва проверена оригинална геометрия на имота.": "Verified original parcel geometry is unavailable.",
+  "Общият слой временно не е достъпен. Опитайте отново.": "The shared layer is temporarily unavailable. Try again.",
+  "Няма разрешение за запис или ключът е изтекъл.": "Write permission is missing or the token has expired.",
+  "Използвайте ограничен GitHub ключ (fine-grained token).": "Use a fine-grained GitHub token.",
+  "Ключът не е на собственика на Via Eolica.": "The token does not belong to the Via Eolica owner.",
+  "Имотът е променен от друго устройство. Последните данни са заредени; изберете отново.": "The parcel was changed on another device. Latest data loaded; select again.",
+  "Едновременен запис. Опитайте отново.": "Concurrent update. Try again.",
+  "Достигнат е лимитът на файла. Не е записано нищо.": "The file size limit was reached. Nothing was saved.",
+  "Покажи класифицираните имоти": "Show classified parcels",
+  "Класифицирани имоти:": "Classified parcels:",
+  "Зареждане на общия слой…": "Loading shared layer…",
+  "Ръчно въведен статус във Via Eolica — не е официален атрибут на кадастъра.": "Manually assigned Via Eolica status — not an official cadastral attribute.",
+  "Обнови": "Refresh",
+  "Експорт GeoJSON": "Export GeoJSON",
+  "Редактор (само собственик)": "Editor (owner only)",
+  "Въведете ограничен ключ само за хранилището Via-Eolica/via-eolica.github.io (Contents: Read and write). Ключът остава единствено в паметта на текущата страница.": "Enter a fine-grained token restricted to the Via-Eolica/via-eolica.github.io repository (Contents: Read and write). The token remains only in the current page’s memory.",
+  "Ключът има права за цялото избрано хранилище, не само за слоя. Използвайте кратък срок и не го споделяйте.": "The token grants access to the selected repository, not just this layer. Use a short expiration and do not share it.",
+  "Създай ограничен GitHub ключ": "Create a fine-grained GitHub token",
+  "Ограничен GitHub ключ": "Fine-grained GitHub token",
+  "Отключи редактирането": "Unlock editing",
+  "Заключи редактирането": "Lock editing",
+  "Редакторът е отключен": "Editor unlocked",
+  "Общият слой е обновен.": "Shared layer refreshed.",
+  "Проверка на редакторския достъп…": "Checking editor access…",
+  "Редакторският достъп е потвърден.": "Editor access verified.",
+  "Редактирането е заключено.": "Editing is locked.",
+  "Статус във Via Eolica": "Via Eolica status",
+  "Без класификация": "Unclassified",
+  "Запази в общия слой": "Save to shared layer",
+  "Приближете до оригиналните граници, за да класифицирате имота.": "Zoom in to the original boundaries to classify the parcel.",
+  "Редактирането е достъпно след отключване с ключ на собственика.": "Editing is available after unlocking with the owner’s token.",
+  "Общият слой още не е зареден.": "The shared layer has not loaded yet.",
+  "Да се премахне класификацията на този имот?": "Remove this parcel’s classification?",
+  "Записване в общия слой…": "Saving to shared layer…",
+  "Промяната е записана в общия слой.": "The change has been saved to the shared layer."
+});
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 const pattern=new RegExp("(?<![\\p{L}\\p{M}])(?:"+Object.keys(dictionary).sort((a,b)=>b.length-a.length).map(escape).join("|")+")(?![\\p{L}\\p{M}])","gu");
@@ -1126,4 +1168,5 @@ function init(){
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
+
 
