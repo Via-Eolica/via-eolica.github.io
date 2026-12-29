@@ -2,14 +2,15 @@
 // real data and credentials are never written by this test.
 const {chromium}=require("playwright-core");
 const assert=require("node:assert/strict"),http=require("http"),fs=require("fs");
-const {encode,decode,validateCollection,OWNER,REPO,PUBLIC_REPO,HISTORY_FIELDS,HISTORY_BRANCH,HISTORY_SEED,validateHistoryEdits}=require("../wind-parcels.js");
+const {encode,decode,validateCollection,OWNER,REPO,PUBLIC_REPO,HISTORY_FIELDS,HISTORY_BRANCH,HISTORY_SEED,validateHistoryEdits,REGISTRY_SEED,REGISTRY_CLASSES,REG_TABLES}=require("../wind-parcels.js");
+const hash=require("node:crypto").createHash;
 const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"></div><button id="langbtn"></button><div id="canvas" style="position:fixed;right:0;top:0;width:500px;height:400px;background:#ddd;"></div>
 <script src="/wind-parcels.js"></script><script src="/ve-language.js"></script>
 <script>
 const sources=new Map(),layers=new Map(),handlers={};
 window.maplibregl={Popup:class {constructor(){this.el=document.createElement("div");this.el.className="mock-history-popup";this.el.style.cssText="position:fixed;left:480px;top:15px;z-index:5000;background:white;max-width:350px";}setLngLat(xy){this.xy=xy;return this;}setDOMContent(el){this.el.replaceChildren(el);return this;}addTo(){document.body.append(this.el);return this;}on(event,fn){this.closed=fn;return this;}remove(){this.el.remove();this.closed?.();return this;}}};
-window.historyHit=null;
-window.fakeMap={getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:[]};
+window.historyHit=null;window.registryHit=null;
+window.fakeMap={getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:opts?.layers?.includes("ve-private-register-db-points")&&window.registryHit?[{properties:{feature_id:window.registryHit}}]:[]};
 window.synthetic={type:"Feature",geometry:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},properties:{cadnum:"12345.1.1",scope_ekatte:"12345",AREA:1234}};
 window.openParcel=(exact=true)=>{{const box=window.veWindParcels?.popupContent("12345.1.1",exact?synthetic:null,{province:"Тест",municipality:"Тест",land:"Тест"},"a".repeat(40));document.querySelector("#popup").replaceChildren(...(box?[box]:[]));}};
 const controller=window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
@@ -32,6 +33,14 @@ const server=http.createServer((req,res)=>{
  for(let i=0;i<historySeed.length;i+=300){const path="points-"+String(i/300+1).padStart(2,"0")+".geojson",features=historySeed.slice(i,i+300);historyShards.push({path,count:features.length});historyFiles[path]={type:"FeatureCollection",features};}
  historyFiles["manifest.json"]={schema_version:1,initial_point_count:4485,fields:HISTORY_FIELDS,shards:historyShards};
  let historyJournal={schema_version:1,changes:{}},historySha="6".repeat(40),historyWrites=0,historyReads=0;
+ let registryReads=0;
+ const classes=Object.keys(REGISTRY_CLASSES),counts={project_positions:363,project_scope:659,plan_scope:169,infrastructure_parcels:67,mixed_scope:37,archive_positions:26,archive_scope:398,archive_infrastructure:17,datum_uncertain_positions:35,historical_scope_unresolved:95,candidate_parcels:7};
+ const registryProjects=Array.from({length:100},(_,i)=>({project_id:"REG-"+(i+1),name:"Synthetic project "+(i+1),dossier:"DOS-"+i,investor_reported:"Synthetic investor",observed_procedure_status:"procedure",source_urls:["https://example.com/official-document"],declared_parcel_ids:["12345.1."+i],registry_lot_ids:[String(i)]}));
+ const registryGeoms=[];for(const k of classes)for(let i=0;i<counts[k];i++){const id=k+"-"+i,g=k.endsWith("positions")?{type:"Point",coordinates:[25,42]}:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]};registryGeoms.push({type:"Feature",id,geometry:g,properties:{feature_id:id,project_id:"REG-"+(i%94+1),layer:k,procedural_status:"procedure",parcel_id:"12345.1."+i,source:"https://example.com/official-document"}});}
+ const registryTables={projects:registryProjects,geometries:registryGeoms,procedures:Array.from({length:244},(_,i)=>({project_id:"REG-"+(i%100+1),procedure_id:"P"+i,decision:"TEST",source_url:"https://example.com/official-document"})),followup:Array.from({length:38},(_,i)=>({category:"terminated",lot:String(i+1),url:"https://example.com/dossier"}))};
+ const registryFiles={},registryManifest={schema_version:1,baseline_date:"2026-12-25",review_date:"2026-12-29",geometry_counts:counts,tables:{}};
+ for(const k of REG_TABLES){const arr=registryTables[k]||[{project_id:"REG-1"}],path=k+"-01.json",str=JSON.stringify(k==="geometries"?{type:"FeatureCollection",features:arr}:arr);registryFiles[path]=str;registryManifest.tables[k]=[{path,count:arr.length,bytes:Buffer.byteLength(str),sha256:hash("sha256").update(str).digest("hex")}];}
+ registryFiles["manifest.json"]=JSON.stringify(registryManifest);
  let publishedData=structuredClone(data),publishedSha=sha;
  const synchronize=()=>{publishedData=structuredClone(data);publishedSha=sha;};
  try{
@@ -47,6 +56,9 @@ const server=http.createServer((req,res)=>{
     }
     if(req.url().includes("/repos/"+PUBLIC_REPO+"/contents/")){assert.equal(token,undefined);assert.equal(req.method(),"GET");return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({sha:publishedSha})});}
     requests++;assert.ok(token?.startsWith("Bearer github_pat_"));
+    if(req.url().includes("/contents/")&&req.url().includes("ref="+REGISTRY_SEED)){
+     assert.ok(req.url().includes("/repos/"+REPO+"/"));assert.equal(req.method(),"GET");registryReads++;const path=new URL(req.url()).pathname.split("/").at(-1),str=registryFiles[path];assert.ok(str);obj={type:"file",sha:"a".repeat(40),size:Buffer.byteLength(str),encoding:"base64",content:encode(str)};return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(obj)});
+    }
     if(req.url().includes("/contents/")&&(req.url().includes("ref="+HISTORY_SEED)||req.url().includes("ref="+HISTORY_BRANCH)||req.url().endsWith("/edits.json"))){
      assert.ok(req.url().includes("/repos/"+REPO+"/"));const url=new URL(req.url()),path=url.pathname.split("/").at(-1);historyReads++;
      if(req.method()==="PUT"){const b=req.postDataJSON();assert.equal(path,"edits.json");assert.equal(b.branch,HISTORY_BRANCH);assert.equal(b.sha,historySha);historyJournal=validateHistoryEdits(JSON.parse(decode(b.content)));historyWrites++;historySha=(10+historyWrites).toString(16).repeat(40);obj={content:{sha:historySha}};}
@@ -79,8 +91,8 @@ const server=http.createServer((req,res)=>{
    await page.goto("http://127.0.0.1:"+server.address().port+(privateMode?"/?private=1":"/"));return page;
   }
   async function assertLocked(page){
-   assert.equal(await page.locator("#veWindParcelsPanel,#veHistoryPrivatePanel,.mock-history-popup").count(),0);
-   assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-private-history-2013")),false);
+   assert.equal(await page.locator("#veWindParcelsPanel,#veHistoryPrivatePanel,#veRegistryDatabasePanel,.mock-history-popup").count(),0);
+   assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-private-history-2013")||!!fakeMap.getSource("ve-private-register-db")),false);
    assert.equal(await page.locator("#veWindBoxOverlay,#veWindBoxResult,#veWindBoxSelect").count(),0);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels-selection")),false);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),false);
@@ -214,6 +226,28 @@ const server=http.createServer((req,res)=>{
   assert.equal(historyWrites,4);assert.ok(Object.values(historyJournal.changes).some(e=>e.notes==="Manual synthetic point"&&e.feature?.geometry.coordinates[0]===25.12345));
   assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-private-history-2013")),false);
   console.log("PASS: private 4485-point history loads only on demand; note, delete, restore, map addition, second browser persistence, language switch, no public exposure.");
+  // Registry catalogue and private map geometries are separate from archive and parcel edits.
+  assert.equal(registryReads,0);assert.equal(await guest.locator("#veRegistryDatabasePanel").count(),0);
+  await p.locator("#veHistoryPrivateToggle").uncheck();await p.locator("#veRegistryDatabasePanel summary").first().click();
+  await p.locator("#veRegistryDatabaseToggle").check();const expected=classes.filter(k=>REGISTRY_CLASSES[k][3]).reduce((a,k)=>a+counts[k],0);
+  await p.waitForFunction(count=>fakeMap.getSource("ve-private-register-db")?.data.features.length===count,expected);
+  assert.equal(await p.locator("#veRegistryProjectResults option").count(),100);assert.ok(registryReads>0);
+  await p.locator("#veRegistryProjectSearch").fill("DOS-0");await p.locator("#veRegistryProjectResults").selectOption("REG-1");
+  await p.locator("#veRegistryProjectDetails").getByText("REG-1 · Synthetic project 1",{exact:true}).waitFor();
+  assert.ok(await p.locator("#veRegistryProjectDetails a[href='https://example.com/official-document']").count()>0);
+  await p.locator("#veRegistryOnlySelected").check();await p.waitForFunction(()=>fakeMap.getSource("ve-private-register-db").data.features.every(f=>f.properties.project_id==="REG-1"));
+  await p.evaluate(()=>document.documentElement.lang="en");await p.getByText("Wind projects from registers – database",{exact:true}).waitFor();assert.equal(await p.locator("#veRegistryProjectSearch").inputValue(),"DOS-0");assert.equal(await p.locator("#veRegistryProjectResults").inputValue(),"REG-1");
+  await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText("Вятърни проекти от регистрите – база данни",{exact:true}).waitFor();
+  await p.evaluate(()=>window.registryHit="project_positions-0");const rbox=await p.locator("#canvas").boundingBox();await p.mouse.click(rbox.x+25,rbox.y+25);await p.evaluate(()=>window.registryHit=null);
+  await p.locator(".mock-history-popup").getByText("Synthetic project 1",{exact:true}).waitFor();assert.ok(await p.locator(".mock-history-popup a[href='https://example.com/official-document']").count()>0);
+  await p.locator("#veRegistryProjectSearch").fill("DOS-99");await p.locator("#veRegistryProjectResults").selectOption("REG-100");
+  await p.locator("#veRegistryProjectDetails").getByText("Няма потвърдена геометрия; записът остава само в базата.",{exact:true}).waitFor();
+  await p.waitForFunction(()=>fakeMap.getSource("ve-private-register-db").data.features.length===0);
+  await p.locator("#veRegistryOnlySelected").uncheck();for(const k of classes)await p.locator('input[data-registry-class="'+k+'"]').check();
+  await p.waitForFunction(()=>fakeMap.getSource("ve-private-register-db").data.features.length===1873);
+  assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-private-register-db")),false);
+  const dlPromise=p.waitForEvent("download");await p.getByRole("button",{name:"Експортирай базата (JSON)",exact:true}).click();const dl=await dlPromise;assert.equal(dl.suggestedFilename(),"Via-Eolica-register-database-2026-12-29.json");const exported=JSON.parse(fs.readFileSync(await dl.path(),"utf8"));assert.equal(exported.geometries.length,1873);assert.equal(exported.projects.length,100);assert.ok(exported.geometry_evidence.length);
+  console.log("PASS: owner-only registry database, 100 project records, 1873 geometries, class filters, searchable unlocalized record, source links, popup, language switch, full export and no public exposure.");
   await p2.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p2);
   await p.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p);
   assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),true);

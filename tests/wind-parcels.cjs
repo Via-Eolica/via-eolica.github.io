@@ -114,3 +114,5 @@ const service=remote(async(url,opts)=>{
 }
 
 {const {investorColor}=require("../wind-parcels.js");assert.equal(investorColor("Test"),investorColor(" Test "));assert.notEqual(investorColor("Investor A"),investorColor("Investor B"));assert.equal(investorColor(null),"#8c929b");console.log("PASS: stable investor colours and explicit neutral missing value.");}
+
+{const {registryMan,REG_TABLES,validateRegistryData}=require("../wind-parcels.js");const tables=Object.fromEntries(REG_TABLES.map(k=>[k,[{path:k+"-01.json",count:1,bytes:10,sha256:"a".repeat(64)}]]));const m={schema_version:1,baseline_date:"2026-12-25",review_date:"2026-12-29",tables};assert.equal(registryMan(m),m);const bad=structuredClone(m);bad.tables.projects[0].path="../outside.json";assert.throws(()=>registryMan(bad));assert.throws(()=>validateRegistryData({projects:[],geometries:[]},m));console.log("PASS: registry snapshot manifest validation and invalid data refusal.");}

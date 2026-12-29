@@ -14,7 +14,7 @@ const GROUPS=[
  ["other","Други","Other"]
 ];
 const SECTIONS=Object.freeze({
- veWindExistingPanel:"energy",veWindInactivePanel:"energy",veWindProjectsPanel:"energy",
+ veWindExistingPanel:"energy",veWindInactivePanel:"energy",veWindProjectsPanel:"energy",veRegistryDatabasePanel:"energy",
  gwaPanel:"energy",veFlhPanel:"energy",mosvPanel:"energy",
  veGridPanel:"network",veEsoPanel:"network",
  cadPanel:"cadastre",veRegionalCadastrePanel:"cadastre",veWindParcelsPanel:"cadastre",
@@ -123,4 +123,5 @@ function start(){
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);
 else start();
 })();
+
 
