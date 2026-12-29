@@ -460,12 +460,12 @@ jobs:
           import re
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          s=re.sub(r'regional-cadastre\.js\?v=[^"\s]+','regional-cadastre.js?v=wind-parcels-private-2',s)
+          s=re.sub(r'regional-cadastre\.js\?v=[^"\s]+','regional-cadastre.js?v=wind-parcels-private-3',s)
           for name in ['map-legend','thematic-menu-tabs','shared-view','ve-language']:
-              s=re.sub(r'('+re.escape(name)+r'\.js)\?v=[^"\s]+',r'\1?v=wind-parcels-private-2',s)
-          tag='<script src="regional-cadastre.js?v=wind-parcels-private-2" defer></script>'
+              s=re.sub(r'('+re.escape(name)+r'\.js)\?v=[^"\s]+',r'\1?v=wind-parcels-private-3',s)
+          tag='<script src="regional-cadastre.js?v=wind-parcels-private-3" defer></script>'
           assert s.count(tag)==1
-          s=s.replace(tag,'<script src="wind-parcels.js?v=private-2" defer></script>\n'+tag)
+          s=s.replace(tag,'<script src="wind-parcels.js?v=private-3" defer></script>\n'+tag)
           p.write_text(s,encoding="utf-8")
           PYMAP
       - name: Apply and verify crawler opt-out; guard private build inputs

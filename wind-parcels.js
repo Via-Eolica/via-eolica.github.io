@@ -244,6 +244,8 @@ function mount(m,host){
  m.on("style.load",safeEnsure);m.on("idle",()=>{if(!m.getLayer(FILL))safeEnsure();});
  root.veWindParcels={hit,isHit,popupContent,reset(){toggle.checked=false;applyVisibility();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
  root.addEventListener("focus",()=>{if(token&&!document.hidden)reload();});
+ // A back/forward-cached page must never resurrect an unlocked private session.
+ root.addEventListener("pagehide",()=>{if(token)clearSession();});
  root.setInterval(()=>{if(token&&!document.hidden)reload();},180000);
  renderAuth();showLogin();return root.veWindParcels;
 }

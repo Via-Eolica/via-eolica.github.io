@@ -459,9 +459,12 @@ async function initialize(){
  // geometry returned by queryRenderedFeatures. Ambiguous duplicate IDs cannot be classified.
  let originalsByID=new Map();
  function update(data){
-  const next=new Map();
-  for(const f of data){const id=String(f.properties.cadnum);next.set(id,next.has(id)?null:f);}
-  originalsByID=next;
+  // The public cadastral layer needs no additional index or processing.
+  if(windParcels){
+   const next=new Map();
+   for(const f of data){const id=String(f.properties.cadnum);next.set(id,next.has(id)?null:f);}
+   originalsByID=next;
+  }
   if(m.getSource(SOURCE))m.getSource(SOURCE).setData({type:"FeatureCollection",features:data});
  }
  const partCache=new Map();let cachedBytes=0;
@@ -634,7 +637,7 @@ async function initialize(){
   const b=node("button","Информация от другите слоеве");b.type="button";b.onclick=()=>{closePopup();replay=true;try{m.fire("click",{lngLat:e.lngLat,point:m.project(e.lngLat),originalEvent:e.originalEvent});}finally{replay=false;}};box.append(b);
   popup=new root.maplibregl.Popup({maxWidth:"350px",closeOnClick:false}).setLngLat(e.lngLat).setDOMContent(box).addTo(m);return true;
  };
- root.addEventListener("ve-private-layer-locked",closePopup);
+ if(windParcels)root.addEventListener("ve-private-layer-locked",closePopup);
  m.on("moveend",()=>{closePopup();apply();refresh();});
  m.on("style.load",()=>{try{ensure();refresh();}catch(e){status.textContent=e.message;}});
  m.on("idle",()=>{if(!m.getSource(SOURCE)){try{ensure();refresh();}catch(e){status.textContent=e.message;}}});
