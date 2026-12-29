@@ -21,7 +21,7 @@ function validGeometry(g){
  const polygons=g.type==="Polygon"?[g.coordinates]:g.coordinates;
  return polygons.length>0&&polygons.every(p=>Array.isArray(p)&&p.length>0&&p.every(r=>Array.isArray(r)&&r.length>=4&&r.every(v=>Array.isArray(v)&&v.length>=2&&v.every(Number.isFinite)&&v[0]>=19&&v[0]<=30&&v[1]>=40&&v[1]<=45)&&r[0][0]===r.at(-1)[0]&&r[0][1]===r.at(-1)[1]));
 }
-class ParcelError extends Error{constructor(code,status=0){super(code);this.code=code;this.status=status;}}
+class ParcelError extends Error{constructor(code,status=0,stage=""){super(code);this.code=code;this.status=status;this.stage=stage;}}
 function validRecord(f){
  const p=f?.properties;
  return f?.type==="Feature"&&validID(p?.cadnum)&&hasCategory(p.wind_status)&&validGeometry(f.geometry)&&
@@ -57,8 +57,9 @@ function remote(fetcher){
  const path=API+"/repos/"+REPO+"/contents/"+FILE,headers=(token,accept="application/vnd.github+json")=>({Accept:accept,...(token?{Authorization:"Bearer "+token}:{})});
  async function request(url,token,options={}){
   if(!token)throw new ParcelError("permission");
-  const r=await fetcher(url,{cache:"no-store",redirect:"error",...options,headers:{...headers(token,options.accept),...options.headers}});
-  if(!r.ok)throw new ParcelError(r.status===409?"conflict":r.status===401||r.status===403||r.status===404?"permission":"network",r.status);return r;
+  const {stage="read",accept,...init}=options;
+  const r=await fetcher(url,{cache:"no-store",redirect:"error",...init,headers:{...headers(token,accept),...init.headers}});
+  if(!r.ok)throw new ParcelError(r.status===409?"conflict":r.status===401||r.status===403||r.status===404?"permission":"network",r.status,stage);return r;
  }
  async function read(token){
   const r=await request(path+"?ref="+BRANCH,token,{accept:"application/vnd.github.object+json"});
@@ -67,8 +68,9 @@ function remote(fetcher){
   return {sha:meta.sha,collection:validateCollection(JSON.parse(content))};
  }
  async function unlock(token){
+  if(typeof token==="string"&&token.startsWith("ghp_"))throw new ParcelError("classic");
   if(typeof token!=="string"||!token.startsWith("github_pat_"))throw new ParcelError("token");
-  const user=await (await request(API+"/user",token)).json();
+  const user=await (await request(API+"/user",token,{stage:"identity"})).json();
   if(String(user.login).toLowerCase()!==OWNER)throw new ParcelError("owner");
   const result=await read(token);return result;
  }
@@ -78,7 +80,7 @@ function remote(fetcher){
    const latest=await read(token);if(signature(at(latest.collection,id))!==expected)throw new ParcelError("changed");
    const collection=replace(latest.collection,id,record),content=encode(JSON.stringify(collection)+"\n");
    try{
-    const r=await request(path,token,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({branch:BRANCH,sha:latest.sha,message:(record?"Classify parcel ":"Remove classification for ")+id,content})});
+    const r=await request(path,token,{stage:"write",method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({branch:BRANCH,sha:latest.sha,message:(record?"Classify parcel ":"Remove classification for ")+id,content})});
     const result=await r.json();if(!/^[a-f0-9]{40}$/.test(result.content?.sha||""))throw new ParcelError("network");
     return {sha:result.content.sha,collection};
    }catch(e){if(e.code!=="conflict"||attempt)throw e;}
@@ -93,6 +95,12 @@ const MSG={
  network:"Личният слой временно не е достъпен. Опитайте отново.",
  permission:"Няма разрешение за достъп или ключът е изтекъл.",
  token:"Използвайте ограничен GitHub ключ (fine-grained token).",
+ classic:"Classic ключът не се приема, защото може да даде достъп до други хранилища. Използвайте fine-grained ключ.",
+ expired:"GitHub отхвърли ключа (HTTP 401). Проверете дали е копиран целият и дали е валиден.",
+ identityDenied:"GitHub отказа проверката на профила (HTTP 403). Проверете ключа и акаунта си.",
+ missingRepo:"GitHub не намира личния слой с този ключ (HTTP 404). Изберете Resource owner: ladenspark-beep и само Via-Eolica от неговите хранилища.",
+ readDenied:"GitHub отказа четене на личния слой (HTTP 403). Проверете дали ключът е за ladenspark-beep/Via-Eolica с Contents: Read and write.",
+ writeDenied:"GitHub отказа запис. Проверете разрешението Contents: Read and write за личното хранилище.",
  owner:"Ключът не е на собственика на Via Eolica.",
  changed:"Имотът е променен от друго устройство. Последните данни са заредени; изберете отново.",
  conflict:"Едновременен запис. Опитайте отново.",
@@ -123,9 +131,9 @@ function mount(m,host){
  // link sees neither the private layer nor its legend, count or cadastral status.
  const modal=node("div");modal.id="vePrivateParcelLogin";modal.style.cssText="position:fixed;inset:0;z-index:2200;background:#0007;display:grid;place-items:center;padding:12px;box-sizing:border-box";
  const auth=node("section");auth.setAttribute("role","dialog");auth.setAttribute("aria-modal","true");auth.setAttribute("aria-label","Личен достъп");auth.style.cssText="background:var(--glass-bg,#fff);color:var(--fg,#17252d);border:1px solid var(--border,#bbb);border-radius:16px;box-shadow:0 6px 26px #0004;width:min(420px,100%);box-sizing:border-box;padding:16px;display:grid;gap:10px";
- const help=node("small","Въведете ограничен ключ само за личното хранилище ladenspark-beep/Via-Eolica (Contents: Read and write). Ключът остава единствено в паметта на текущата страница.");
+ const help=node("small","В GitHub изберете Resource owner: ladenspark-beep → Only select repositories → Via-Eolica. Разрешение Contents: Read and write. Ключът остава само в паметта на страницата.");
  const warning=node("small","Използвайте кратък срок и не споделяйте ключа.");warning.style.display="block";
- const href=node("a","Създай ограничен GitHub ключ");href.href="https://github.com/settings/personal-access-tokens/new";href.target="_blank";href.rel="noopener noreferrer";
+ const href=node("a","Създай ограничен GitHub ключ");href.href="https://github.com/settings/personal-access-tokens/new?name=Via-Eolica+private+parcels&target_name=ladenspark-beep&expires_in=30&contents=write";href.target="_blank";href.rel="noopener noreferrer";
  const password=node("input");password.type="password";password.autocomplete="off";password.spellcheck=false;password.placeholder="Ограничен GitHub ключ";password.setAttribute("aria-label","Ограничен GitHub ключ");password.style.cssText="width:100%;box-sizing:border-box";
  const unlockButton=node("button","Отвори личния слой"),cancelButton=node("button","Към публичната карта");unlockButton.type=cancelButton.type="button";
  const loginStatus=node("div");loginStatus.setAttribute("role","status");loginStatus.style.cssText="font-size:12px;overflow-wrap:anywhere";
@@ -138,7 +146,16 @@ function mount(m,host){
   details.open=true;
  }
  function say(s){status.textContent=s;}
- function errorText(e){return MSG[e?.code]||MSG.network;}
+ function errorText(e){
+  if(e?.code==="permission"){
+   if(e.status===401)return MSG.expired;
+   if(e.stage==="identity"&&e.status===403)return MSG.identityDenied;
+   if(e.stage==="write")return MSG.writeDenied;
+   if(e.status===404)return MSG.missingRepo;
+   if(e.status===403)return MSG.readDenied;
+  }
+  return MSG[e?.code]||MSG.network;
+ }
  function clearSession(message){
   ++generation;token="";password.value="";collection=blank();sha=null;loaded=false;toggle.checked=false;
   // Do not retain classified geometries in the map or any popup after logout.

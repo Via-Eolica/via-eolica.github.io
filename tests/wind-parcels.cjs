@@ -49,5 +49,10 @@ const service=remote(async(url,opts)=>{
  const denied=remote(async()=>json({login:"another-account"}));
  await assert.rejects(denied.unlock(t),e=>e.code==="owner");
  await assert.rejects(denied.unlock("classic token"),e=>e.code==="token");
+ await assert.rejects(denied.unlock("ghp_fixture"),e=>e.code==="classic");
+ for(const [status,stage] of [[401,"identity"],[403,"identity"],[403,"read"],[404,"read"]]){
+  const errors=remote(async(url)=>url.endsWith("/user")&&stage==="read"?json({login:OWNER}):json({},status));
+  await assert.rejects(errors.unlock(t),e=>e.code==="permission"&&e.status===status&&e.stage===stage);
+ }
  console.log("PASS: original multipolygon, metadata whitelist, bilingual classification, deduplication, update/delete, UTF-8, owner identity and concurrent merge/conflict handling.");
 })().catch(err=>{console.error(err);process.exitCode=1;});

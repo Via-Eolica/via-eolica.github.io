@@ -28,9 +28,15 @@ const server=http.createServer((req,res)=>{
     const req=route.request();const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,PUT,OPTIONS","access-control-allow-headers":"authorization,content-type,accept"};
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers});
     let obj;requests++;const token=req.headers().authorization;assert.ok(token?.startsWith("Bearer github_pat_"));
-    if(req.url().endsWith("/user"))obj={login:token.endsWith("_wrong")?"not-the-owner":OWNER};
+    if(req.url().endsWith("/user")){
+     if(token.endsWith("_expired"))return route.fulfill({status:401,headers,contentType:"application/json",body:"{}"});
+     if(token.endsWith("_identity403"))return route.fulfill({status:403,headers,contentType:"application/json",body:"{}"});
+     obj={login:token.endsWith("_wrong")?"not-the-owner":OWNER};
+    }
     else if(req.method()==="PUT"){assert.ok(req.url().includes("/repos/"+REPO+"/"));const body=req.postDataJSON();assert.equal(body.sha,sha);data=validateCollection(JSON.parse(decode(body.content)));writes++;sha=(writes+1).toString().repeat(40);obj={content:{sha}};}
-    else {reads++;assert.ok(req.url().includes("/repos/"+REPO+"/"));obj={type:"file",size:JSON.stringify(data).length,sha,encoding:"base64",content:encode(JSON.stringify(data))};}
+    else {assert.ok(req.url().includes("/repos/"+REPO+"/"));
+     if(token.endsWith("_read403")||token.endsWith("_read404"))return route.fulfill({status:token.endsWith("_read403")?403:404,headers,contentType:"application/json",body:"{}"});
+     reads++;obj={type:"file",size:JSON.stringify(data).length,sha,encoding:"base64",content:encode(JSON.stringify(data))};}
     return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(obj)});
    });
    await page.goto("http://127.0.0.1:"+server.address().port+(privateMode?"/?private=1":"/"));return page;
@@ -48,6 +54,13 @@ const server=http.createServer((req,res)=>{
   const p=await getPage();await assertLocked(p);assert.equal(requests,0);
   await login(p,"github_pat_browser_wrong");
   await p.getByText("Ключът не е на собственика на Via Eolica.",{exact:true}).waitFor();await assertLocked(p);assert.equal(reads,0);
+  const settings=new URL(await p.getByRole("link",{name:"Създай ограничен GitHub ключ"}).getAttribute("href"));
+  assert.equal(settings.searchParams.get("target_name"),OWNER);assert.equal(settings.searchParams.get("contents"),"write");
+  for(const [token,message] of [["ghp_fixture","Classic ключът не се приема"],["github_pat_expired","HTTP 401"],["github_pat_identity403","GitHub отказа проверката на профила"],["github_pat_read403","GitHub отказа четене"],["github_pat_read404","HTTP 404"]]){
+   await login(p,token);await p.getByRole("status").filter({hasText:message}).waitFor();await assertLocked(p);
+  }
+  await p.evaluate(()=>document.documentElement.lang="en");await p.getByText(/GitHub cannot find the private layer/).waitFor();
+  await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText(/GitHub не намира личния слой/).waitFor();
   await login(p);
   await p.getByText("Личният достъп е потвърден.",{exact:true}).waitFor();
   assert.equal(await p.getByRole("button",{name:"Експорт GeoJSON",exact:true}).count(),0);
