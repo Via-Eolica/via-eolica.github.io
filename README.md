@@ -1,21 +1,25 @@
-# Via Eolica — оригинални кадастрални имоти (частичен набор)
+# Via Eolica — оригинални кадастрални имоти / Original cadastral parcels
 
-Този Git клон `dataset-cadastre-original` съдържа **само преобразувани пространствени геометрии**, не оригинални ZIP архиви и не връзки към Google Drive.
+## Състояние / Status
 
-Пълната координатна геометрия идва от оригиналните Shapefile на КАИС, преобразувани с GDAL в WGS84 (EPSG:4326), без геометрично опростяване.
+Пълен набор спрямо предоставения национален каталог: 28 области, 5104 кадастрални землища (ЕКАТТЕ), 5127 оригинални ZIP архива, 14032789 пространствени записа и 8567 gzip файла. Всички изходни архиви имат записана SHA-256 сума. `manifest.json` е окончателно проверен и `ready=true`. Това не променя или публикува основната карта.
 
-## Състояние
+Complete coverage of the supplied national catalogue: 28 provinces, 5104 distinct cadastral EKATTEs, 5127 original ZIP archives, 14032789 spatial records and 8567 gzip files. All source archives have recorded SHA-256 checksums. The verified manifest is marked `ready=true`. This does not change or deploy the live map.
 
-Единствено `manifest.json` определя наличното покритие.
-Докато `ready=false`, това **не е пълен национален кадастър**.
-Броят на имотите, кадастралните землища и файловете в него се актуализира автоматично при нов проверен пакет.
+Геометриите са преобразувани от оригиналния Shapefile на КАИС чрез GDAL в WGS84 (EPSG:4326), без опростяване на контурите. Клонът съдържа преобразувани геометрии, а не оригинални архиви или връзки към Google Drive. Не се публикуват кадастрални данни за собственици.
 
-## Формат
+The KAIS Shapefile polygon coordinates are transformed to WGS84 (EPSG:4326) with GDAL, without geometry simplification. The branch contains processed geometries, not original ZIP archives or Google Drive links, and does not publish cadastral owner information.
 
-- `manifest.json`: географски индекс, брой на имотите, източник, статус, отделни части.
-- `parts/k_<ЕКАТТЕ>_<част>.geojsonl.gz`: един GeoJSON Feature на ред; gzip компресия.
-- За всяка част индексът съдържа `ekatte`, `bbox`, `count`, `bytes` и `sha256`.
+## Формат / Format
 
-За публичното картографиране не се публикуват кадастрални данни за собственици. Тази карта не заменя актуална справка в официалната КАИС.
+- `manifest.json` — географски индекс, брой, статус и SHA-256 на частите / geographic index, counts, status and part SHA-256.
+- `parts/k_<EKATTE>_<part>.geojsonl.gz` — един GeoJSON Feature на ред / one GeoJSON Feature per line.
+- `national-validation.json` — окончателна проверка на каталога, инвентара и ранните изходни архиви / final catalogue, inventory and early-source verification.
 
-Кодът за изграждане и проверка се намира в основния клон `main`, под `.github/workflows/import-cadastre-batches.yml`, `.github/workflows/mirror-cadastre-release-to-git-raw.yml` и `scripts/build_owner_cadastre_shards.py`.
+## Ограничения / Limitations
+
+Оригиналните данни имат 8 дефектни текстови атрибута, отбелязани в индекса. За гр. София, ЕКАТТЕ 68134, са запазени два различни изходни записа с един и същ идентификатор 68134.1505.24; броят на пространствените записи не е гарантиран брой уникални идентификатори. Картата не заменя актуална справка в официалната КАИС.
+
+The original data contain 8 malformed text attributes, recorded in the index. Sofia city, EKATTE 68134, includes two distinct source records with the same identifier 68134.1505.24; the feature count is not guaranteed to be a unique-identifier count. This dataset does not replace an up-to-date official KAIS enquiry.
+
+Код / Code: `main`, `scripts/build_owner_cadastre_shards.py` and the cadastral import workflows.
