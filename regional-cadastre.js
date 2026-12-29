@@ -184,6 +184,23 @@ function scopeFilter(scopeCodes){return scopeCodes===null?["has","scope_ekatte"]
 function layerFilter(codes,scopeCodes,field){
  return ["all",scopeFilter(scopeCodes),["in",["to-string",["coalesce",["get",field],""]],["literal",codes]]];
 }
+// A box query is confined to the active rendered cadastral fill, then resolved
+// back to the full verified original. Never copy vector-tile fragments or hidden classes.
+function resolveBoxParcels(rendered,originals,byCode,layer,codes,field,classes,revision){
+ const scope=codes===null?null:new Set(codes),allowed=field?new Set(classes):null,seen=new Set(),items=[];
+ for(const hit of rendered){
+  if(hit.layer?.id!==layer||hit.source!==SOURCE)continue;
+  const p=hit.properties||{},id=String(p.cadnum??"");
+  if(scope&&!scope.has(String(p.scope_ekatte))||allowed&&!allowed.has(String(p[field]??"")))continue;
+  if(seen.has(id))continue;
+  const exact=originals.get(id);
+  if(!exact||!id||String(exact.properties.scope_ekatte)!==String(p.scope_ekatte)||allowed&&!allowed.has(String(exact.properties[field]??"")))throw Object.assign(Error("geometry"),{code:"geometry"});
+  const admin=byCode.get(exact.properties.scope_ekatte);
+  if(!admin)throw Object.assign(Error("geometry"),{code:"geometry"});
+  seen.add(id);items.push({id,exact,admin,revision});
+ }
+ return items;
+}
 function themeColor(field,values){return ["match",["to-string",["coalesce",["get",field],""]],...values.flatMap(x=>[x.code,x.color]),"#999999"];}
 // Whole-parcel administrative summaries are bound to the exact original manifest.
 const SCOPE_METHOD="Сума на записаните кадастрални площи (поле AREA)";
@@ -247,7 +264,7 @@ function makeScopeReport(manifest,data,scope,themeIds){
  return {mode:"cadastre-scope",scope:{...filter,level,landName},scope_name:landName||filter.municipality||filter.province,land_count:lands.length,parcel_count:totalCount,area_m2:totalArea,missing_area_count:missing,
   summary,details:[],warnings:[],dataset_commit:manifest.dataset_commit,generated:new Date().toISOString(),method:SCOPE_METHOD};
 }
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,scopeFilter,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox,labelMetrics,purposeGroup,purposeColor,NTP_GROUPS,NTP_FAMILIES,validateScopeStatistics,makeScopeReport};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,selection,intersect,extent,palette,themeColor,scopeFilter,layerFilter,THEMES,MIN_ZOOM,normalizeFeature,decodePart,geometryBBox,labelMetrics,purposeGroup,purposeColor,NTP_GROUPS,NTP_FAMILIES,validateScopeStatistics,makeScopeReport,resolveBoxParcels};return;}
 const blank=()=>({type:"FeatureCollection",features:[]});
 function loadPMTiles(){
  if(root.pmtiles?.Protocol)return Promise.resolve(root.pmtiles);
@@ -425,6 +442,7 @@ async function initialize(){
   apply();
  }
  function apply(){
+  windParcels?.invalidateBoxSelection();
   const activeFilters=[];
   for(const s of states){
    const classes=[...s.classes].filter(([,v])=>v.checked).map(([code])=>code),codes=currentCodes(s);
@@ -604,8 +622,27 @@ async function initialize(){
  }
 
  function closePopup(){if(popup){popup.remove();popup=null;}}
+ // Only currently displayed, filtered original parcels are eligible. At overview
+ // scales (or while the exact GeoJSON source is still updating) fail closed.
+ if(windParcels)windParcels.setBoxSelector({
+  ready(){
+   const s=enabledStates()[0];
+   if(!s)return "boxInactive";
+   if(mode!=="detail"||m.getZoom()<DETAIL_ZOOM)return "boxZoom";
+   if(busy||m.isMoving?.()||!m.getLayer(fillId(s))||m.getLayoutProperty(fillId(s),"visibility")!=="visible"||!m.isSourceLoaded(SOURCE))return "boxLoading";
+   return null;
+  },
+  select(bounds){
+   const code=this.ready();if(code)throw Object.assign(Error(code),{code});
+   const s=enabledStates()[0],layer=fillId(s),classes=[...s.classes].filter(([,v])=>v.checked).map(([k])=>k);
+   const rendered=m.queryRenderedFeatures(bounds,{layers:[layer]});
+   return resolveBoxParcels(rendered,originalsByID,byCode,layer,currentCodes(s),s.theme.outline?null:s.theme.field,classes,manifest.dataset_commit);
+  },
+  closePopup
+ });
+
  function hit(e){
-  if(replay||root.wxRulerOn||root.wxAreaMode||!e?.point||!e?.lngLat||m.getZoom()<MIN_ZOOM)return null;
+  if(replay||windParcels?.isBoxSelecting()||root.wxRulerOn||root.wxAreaMode||!e?.point||!e?.lngLat||m.getZoom()<MIN_ZOOM)return null;
   if(e.originalEvent?.target?.closest?.(".maplibregl-marker,.maplibregl-popup"))return null;
   if(root.vePickWindTurbine3D?.(e.point))return null;
   const wind=["ve-wind-projects-turbines","ve-wind-projects-turbines-styled","ve-wind-existing-turbines","ve-wind-existing-turbines-styled"].filter(id=>m.getLayer(id)&&m.getLayoutProperty(id,"visibility")!=="none");

@@ -5,7 +5,7 @@
 (function(root){
 "use strict";
 const REPO="ladenspark-beep/Via-Eolica",BRANCH="wind-parcels-data",FILE="wind-development-parcels.geojson";
-const OWNER="ladenspark-beep",API="https://api.github.com",SOURCE="ve-wind-parcels",FILL=SOURCE+"-fill",LINE=SOURCE+"-line",MAX_BYTES=15*1024*1024;
+const OWNER="ladenspark-beep",API="https://api.github.com",SOURCE="ve-wind-parcels",FILL=SOURCE+"-fill",LINE=SOURCE+"-line",MAX_BYTES=15*1024*1024,SELECTION=SOURCE+"-selection",SELECT_FILL=SELECTION+"-fill",SELECT_LINE=SELECTION+"-line",MAX_BOX=5000;
 const TITLE="Имоти за вятърна енергия";
 const CATEGORIES=Object.freeze({
  turbine:Object.freeze({bg:"Устроен за ветрогенератор",en:"Designated for a wind turbine",color:"#e93c93"}),
@@ -48,6 +48,18 @@ function replace(c,id,record){
  if(!validID(id)||(record&&(!validRecord(record)||record.properties.cadnum!==id)))throw new ParcelError("invalid");
  return {type:"FeatureCollection",features:[...c.features.filter(f=>f.properties.cadnum!==id),...(record?[record]:[])].sort((a,b)=>a.properties.cadnum.localeCompare(b.properties.cadnum,"en"))};
 }
+// All selected IDs are compared against the latest private file and replaced in
+// one operation. A conflict on ANY selected ID prevents the entire batch.
+function replaceMany(c,changes){
+ if(!Array.isArray(changes)||!changes.length)throw new ParcelError("invalid");
+ const current=new Map(c.features.map(f=>[f.properties.cadnum,f])),seen=new Set();
+ for(const {id,expected,record} of changes){
+  if(!validID(id)||seen.has(id)||typeof expected!=="string"||(record!==null&&(!validRecord(record)||record.properties.cadnum!==id)))throw new ParcelError("invalid");
+  seen.add(id);if(signature(current.get(id))!==expected)throw new ParcelError("changed");
+ }
+ for(const {id,record} of changes){if(record)current.set(id,record);else current.delete(id);}
+ return {type:"FeatureCollection",features:[...current.values()].sort((a,b)=>a.properties.cadnum.localeCompare(b.properties.cadnum,"en"))};
+}
 function encode(text){
  const bytes=new TextEncoder().encode(text);if(bytes.length>MAX_BYTES)throw new ParcelError("size");
  let s="";for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s);
@@ -74,21 +86,22 @@ function remote(fetcher){
   if(String(user.login).toLowerCase()!==OWNER)throw new ParcelError("owner");
   const result=await read(token);return result;
  }
- async function save(token,id,expected,record){
+ async function saveMany(token,changes){
   if(!token)throw new ParcelError("permission");
   for(let attempt=0;attempt<2;attempt++){
-   const latest=await read(token);if(signature(at(latest.collection,id))!==expected)throw new ParcelError("changed");
-   const collection=replace(latest.collection,id,record),content=encode(JSON.stringify(collection)+"\n");
+   const latest=await read(token),collection=replaceMany(latest.collection,changes);
+   const content=encode(JSON.stringify(collection)+"\n");
+   if(JSON.stringify(collection)===JSON.stringify(latest.collection))return latest;
    try{
-    const r=await request(path,token,{stage:"write",method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({branch:BRANCH,sha:latest.sha,message:(record?"Classify parcel ":"Remove classification for ")+id,content})});
+    const r=await request(path,token,{stage:"write",method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({branch:BRANCH,sha:latest.sha,message:changes.length===1?(changes[0].record?"Classify parcel ":"Remove classification for ")+changes[0].id:"Update "+changes.length+" selected parcel classifications",content})});
     const result=await r.json();if(!/^[a-f0-9]{40}$/.test(result.content?.sha||""))throw new ParcelError("network");
     return {sha:result.content.sha,collection};
    }catch(e){if(e.code!=="conflict"||attempt)throw e;}
   }
  }
- return {read,unlock,save};
+ return {read,unlock,save:(token,id,expected,record)=>saveMany(token,[{id,expected,record}]),saveMany};
 }
-if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,at,signature,remote,encode,decode,BRANCH,FILE,OWNER,REPO,MAX_BYTES};return;}
+if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,encode,decode,BRANCH,FILE,OWNER,REPO,MAX_BYTES};return;}
 const MSG={
  invalid:"Невалидни данни в личния слой. Записването е спряно.",
  geometry:"Липсва проверена оригинална геометрия на имота.",
@@ -104,7 +117,14 @@ const MSG={
  owner:"Ключът не е на собственика на Via Eolica.",
  changed:"Имотът е променен от друго устройство. Последните данни са заредени; изберете отново.",
  conflict:"Едновременен запис. Опитайте отново.",
- size:"Достигнат е лимитът на файла. Не е записано нищо."
+ size:"Достигнат е лимитът на файла. Не е записано нищо.",
+ boxInactive:"Включете кадастралния слой и изберете видимите класове.",
+ boxZoom:"Приближете до оригиналните кадастрални граници за правоъгълна селекция.",
+ boxLoading:"Изчакайте зареждането на оригиналните кадастрални имоти.",
+ boxEmpty:"В правоъгълника няма видими кадастрални имоти.",
+ boxTooMany:"Прекалено много имоти за един запис. Начертайте по-малък правоъгълник.",
+ boxChanged:"Кадастралният изглед е променен. Направете нова селекция."
+
 };
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
 function mount(m,host){
@@ -125,7 +145,8 @@ function mount(m,host){
  const status=node("div","Зареждане на личния слой…");status.setAttribute("role","status");status.style.cssText="font-size:12px;overflow-wrap:anywhere;margin:5px 0";details.append(status);
  const note=node("small","Ръчно въведен статус във Via Eolica — не е официален атрибут на кадастъра.");note.style.display="block";details.append(note);
  const buttons=node("div");buttons.style.cssText="display:flex;flex-wrap:wrap;gap:5px;margin:8px 0";
- const lockButton=node("button","Заключи личния слой");lockButton.type="button";buttons.append(lockButton);
+ const lockButton=node("button","Заключи личния слой");lockButton.type="button";
+ const boxButton=node("button","Селекция с правоъгълник");boxButton.type="button";boxButton.id="veWindBoxSelect";buttons.append(boxButton,lockButton);
  details.append(buttons);
  // Login lives outside the layer panel: even a visitor who discovers the private
  // link sees neither the private layer nor its legend, count or cadastral status.
@@ -139,7 +160,7 @@ function mount(m,host){
  const loginStatus=node("div");loginStatus.setAttribute("role","status");loginStatus.style.cssText="font-size:12px;overflow-wrap:anywhere";
  auth.append(node("strong","Личен достъп"),help,warning,href,password,loginStatus,unlockButton,cancelButton);modal.append(auth);document.body.append(modal);
  function showLogin(){modal.hidden=false;modal.style.display="grid";password.focus();}
- function renderAuth(){unlockButton.disabled=authBusy;cancelButton.disabled=authBusy;lockButton.disabled=saving;}
+ function renderAuth(){unlockButton.disabled=authBusy;cancelButton.disabled=authBusy;lockButton.disabled=saving;boxButton.disabled=!token||!loaded||saving||authBusy;}
  function openLayerMenu(){
   const drawer=document.getElementById("leftui");if(drawer&&!drawer.classList.contains("panelopen"))document.getElementById("menubtn")?.click();
   const group=document.getElementById("veThemeAccordion-cadastre");if(group?.getAttribute("aria-expanded")==="false")group.click();
@@ -158,6 +179,7 @@ function mount(m,host){
  }
  function clearSession(message){
   ++generation;token="";password.value="";collection=blank();sha=null;loaded=false;toggle.checked=false;
+  cancelBox();
   // Do not retain classified geometries in the map or any popup after logout.
   try{for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(_){try{m.getSource(SOURCE)?.setData(blank());for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");}catch(__){}}
   section.remove();listeners.clear();root.dispatchEvent(new Event("ve-private-layer-locked"));
@@ -205,6 +227,113 @@ function mount(m,host){
  };
  password.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();unlockButton.click();}});
  lockButton.onclick=()=>{if(!saving)clearSession();};
+ // One-shot drag on the map canvas, not on menus or other controls. Selected
+ // rendered IDs are highlighted until the user confirms a common status.
+ let boxSelector=null,drag=null,boxItems=[],boxExpected=new Map(),boxResult=null;
+ function clearPreview(){
+  try{for(const id of [SELECT_LINE,SELECT_FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SELECTION))m.removeSource(SELECTION);}catch(_){try{m.getSource(SELECTION)?.setData(blank());}catch(__){}}
+ }
+ function stopDrag(){
+  if(!drag)return;
+  const overlay=drag.overlay;drag=null;overlay.remove();boxButton.textContent="Селекция с правоъгълник";
+ }
+ function cancelBox(message){
+  stopDrag();boxItems=[];boxExpected.clear();boxResult?.remove();boxResult=null;clearPreview();
+  if(message&&token)say(message);
+ }
+ function invalidateBoxSelection(){
+  if(drag||boxItems.length)cancelBox(MSG.boxChanged);
+ }
+ function highlight(items){
+  const features=items.map(({exact})=>({type:"Feature",geometry:exact.geometry,properties:{}}));
+  m.addSource(SELECTION,{type:"geojson",data:{type:"FeatureCollection",features},tolerance:0,maxzoom:18});
+  m.addLayer({id:SELECT_FILL,type:"fill",source:SELECTION,paint:{"fill-color":"#ffdb42","fill-opacity":0.22}});
+  m.addLayer({id:SELECT_LINE,type:"line",source:SELECTION,paint:{"line-color":"#ffdb42","line-width":3}});
+ }
+ function showBoxResult(items){
+  if(!items.length){say(MSG.boxEmpty);return;}
+  if(items.length>MAX_BOX){say(MSG.boxTooMany);return;}
+  // Validate every exact original BEFORE showing a batch confirmation.
+  const current=new Map(collection.features.map(f=>[f.properties.cadnum,f]));const seen=new Set();
+  for(const item of items){
+   if(seen.has(item.id)||item.exact?.properties?.cadnum!==item.id||!validGeometry(item.exact.geometry)||!validID(item.id)||!/^[a-f0-9]{40}$/.test(item.revision))throw new ParcelError("geometry");
+   seen.add(item.id);boxExpected.set(item.id,current.get(item.id)||null);
+  }
+  boxItems=items;highlight(items);
+  const panel=node("section");boxResult=panel;panel.id="veWindBoxResult";panel.setAttribute("role","dialog");panel.setAttribute("aria-label","Избрани кадастрални имоти");
+  panel.style.cssText="position:fixed;z-index:2100;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(360px,calc(100% - 32px));background:var(--glass-bg,#fff);color:var(--fg,#17252d);border:1px solid var(--border,#bbb);border-radius:12px;padding:12px;box-sizing:border-box;box-shadow:0 3px 20px #0005;display:grid;gap:8px";
+  const count=node("strong",String(items.length)+" · Избрани кадастрални имоти");
+  const select=node("select");select.id="veWindBoxStatus";select.setAttribute("aria-label","Статус във Via Eolica");select.style.width="100%";
+  const prompt=node("option","Изберете общ статус");prompt.value="";prompt.disabled=true;select.append(prompt);
+  for(const [key,info] of Object.entries(CATEGORIES)){const opt=node("option",info.bg);opt.value=key;select.append(opt);}
+  const unset=node("option","Без класификация");unset.value="remove";select.append(unset);select.value="";
+  const actions=node("div");actions.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
+  const saveButton=node("button","Запази в личния слой"),cancel=node("button","Отказ");saveButton.type=cancel.type="button";saveButton.disabled=true;actions.append(saveButton,cancel);
+  panel.append(count,select,actions);document.body.append(panel);
+  select.onchange=()=>{saveButton.disabled=!select.value||saving;};
+  cancel.onclick=()=>cancelBox();
+  saveButton.onclick=async()=>{
+   if(!token||!loaded||saving||!boxItems.length||!select.value)return;
+   const code=boxSelector?.ready();if(code){cancelBox(MSG[code]);return;}
+   const category=select.value;
+   if(category==="remove"&&!root.confirm(root.veI18n?.translate("Да се премахне класификацията на избраните имоти?")||"Да се премахне класификацията на избраните имоти?"))return;
+   const authToken=token,now=new Date().toISOString(),changes=[];
+   try{
+    for(const {id,exact,admin,revision} of boxItems){
+     const prior=boxExpected.get(id)||null;
+     const record=category==="remove"?null:prior?.properties.wind_status===category&&prior.properties.source_revision===revision&&JSON.stringify(prior.geometry)===JSON.stringify(exact.geometry)?prior:makeRecord(exact,category,admin,revision,now);
+     changes.push({id,expected:signature(prior),record});
+    }
+   }catch(e){cancelBox(errorText(e));return;}
+   saving=true;++generation;renderAuth();emit();cancelBox();say("Записване в личния слой…");
+   try{
+    const result=await service.saveMany(authToken,changes);if(token!==authToken)return;
+    setData(result);toggle.checked=true;applyVisibility();say("Избраните имоти са записани в личния слой.");
+   }catch(e){
+    if(token!==authToken)return;
+    if(e.code==="permission")clearSession(errorText(e));
+    else{if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(err.code==="permission")clearSession(errorText(err));}}if(token)say(errorText(e));}
+   }finally{saving=false;renderAuth();emit();}
+  };
+ }
+ function startBox(){
+  if(!token||!loaded||saving||authBusy)return;
+  if(drag){cancelBox();return;}
+  cancelBox();
+  const code=boxSelector?.ready()||(!boxSelector?"boxLoading":null);
+  if(code){say(MSG[code]);return;}
+  if(root.wxRulerOn||root.wxAreaMode){say("Изключете инструмента за измерване преди селекцията.");return;}
+  const canvas=m.getCanvas?.()||m.getCanvasContainer?.(),container=m.getContainer?.()||m.getCanvasContainer?.();
+  if(!canvas||!container){say(MSG.boxLoading);return;}
+  boxSelector.closePopup?.();
+  const overlay=node("div"),rect=node("div");overlay.id="veWindBoxOverlay";
+  const cb=canvas.getBoundingClientRect(),mb=container.getBoundingClientRect();
+  if(!cb.width||!cb.height){say(MSG.boxLoading);return;}
+  overlay.style.cssText="position:absolute;left:"+(cb.left-mb.left)+"px;top:"+(cb.top-mb.top)+"px;width:"+cb.width+"px;height:"+cb.height+"px;z-index:1;cursor:crosshair;touch-action:none;user-select:none";
+  rect.style.cssText="position:absolute;display:none;border:2px solid #ffdb42;background:#ffdb4233;box-sizing:border-box;pointer-events:none";
+  overlay.append(rect);container.append(overlay);drag={overlay,start:null,pointer:null};boxButton.textContent="Отказ от селекцията";
+  say("Начертайте правоъгълник с натиснат ляв бутон на мишката.");
+  const pos=e=>{const b=canvas.getBoundingClientRect();return [Math.max(0,Math.min(b.width,e.clientX-b.left)),Math.max(0,Math.min(b.height,e.clientY-b.top))];};
+  const bounds=(a,b)=>[[Math.min(a[0],b[0]),Math.min(a[1],b[1])],[Math.max(a[0],b[0]),Math.max(a[1],b[1])]];
+  const stop=e=>{e.preventDefault();e.stopPropagation();};
+  overlay.addEventListener("pointerdown",e=>{stop(e);if(!drag||e.button!==0||drag.start)return;drag.start=pos(e);drag.pointer=e.pointerId;overlay.setPointerCapture(e.pointerId);});
+  overlay.addEventListener("pointermove",e=>{stop(e);if(!drag?.start||drag.pointer!==e.pointerId)return;const [a,b]=bounds(drag.start,pos(e));rect.style.display="block";rect.style.left=a[0]+"px";rect.style.top=a[1]+"px";rect.style.width=(b[0]-a[0])+"px";rect.style.height=(b[1]-a[1])+"px";});
+  overlay.addEventListener("pointerup",e=>{
+   stop(e);if(!drag?.start||drag.pointer!==e.pointerId)return;
+   const [a,b]=bounds(drag.start,pos(e));
+   if(b[0]-a[0]<4||b[1]-a[1]<4){drag.start=null;rect.style.display="none";return;}
+   try{
+    const selected=boxSelector.select([a,b]);
+    // Keep the overlay until the synthesized click has been swallowed.
+    const active=drag;drag.start=null;setTimeout(()=>{if(drag!==active)return;stopDrag();try{showBoxResult(selected);}catch(err){cancelBox(errorText(err));}},0);
+   }catch(err){cancelBox(errorText(err));}
+  });
+  for(const name of ["click","dblclick","mousedown","mouseup","touchstart","touchmove","touchend","contextmenu","wheel"])overlay.addEventListener(name,stop,{passive:false});
+  overlay.addEventListener("pointercancel",()=>cancelBox());
+ }
+ boxButton.onclick=startBox;
+ root.addEventListener("keydown",e=>{if(e.key==="Escape"&&(drag||boxItems.length)){e.preventDefault();cancelBox();}});
+ m.on("movestart",invalidateBoxSelection);m.on("resize",invalidateBoxSelection);m.on("style.load",invalidateBoxSelection);
  function hit(point){
   if(!token||!loaded||!toggle.checked||!m.getLayer(FILL))return null;
   try{return m.queryRenderedFeatures(point,{layers:[FILL]})[0]||null;}catch(_){return null;}
@@ -255,7 +384,7 @@ function mount(m,host){
  }
  const safeEnsure=()=>{try{ensure();}catch(_){}};
  m.on("style.load",safeEnsure);m.on("idle",()=>{if(!m.getLayer(FILL))safeEnsure();});
- root.veWindParcels={hit,isHit,popupContent,reset(){toggle.checked=false;applyVisibility();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
+ root.veWindParcels={hit,isHit,popupContent,setBoxSelector(selector){boxSelector=selector;},invalidateBoxSelection,isBoxSelecting:()=>!!drag,reset(){cancelBox();toggle.checked=false;applyVisibility();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
  root.addEventListener("focus",()=>{if(token&&!document.hidden)reload();});
  // A back/forward-cached page must never resurrect an unlocked private session.
  root.addEventListener("pagehide",()=>{if(token)clearSession();});

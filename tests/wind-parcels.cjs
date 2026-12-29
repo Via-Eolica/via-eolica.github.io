@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {CATEGORIES,makeRecord,validateCollection,replace,at,signature,remote,encode,decode,BRANCH,FILE,OWNER,REPO}=require("../wind-parcels.js");
+const {CATEGORIES,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,encode,decode,BRANCH,FILE,OWNER,REPO}=require("../wind-parcels.js");
 const revision="a".repeat(40);
 // Synthetic test fixture only; not a real cadastral record.
 const parcel=id=>({type:"Feature",geometry:{type:"MultiPolygon",coordinates:[[[[25,42],[25.01,42],[25.01,42.01],[25,42],[25,42]]],[[[25.02,42],[25.03,42],[25.03,42.01],[25.02,42]]]]},properties:{cadnum:id,AREA:12345,scope_ekatte:"12345",owner_name:"DO NOT COPY"}});
@@ -46,6 +46,24 @@ const service=remote(async(url,opts)=>{
  await assert.rejects(service.save(t,id,signature(null),changed),e=>e.code==="changed");
  let res=await service.save(t,id,signature(at(data,id)),changed);assert.equal(res.collection.features.length,2);assert.equal(at(res.collection,id).properties.wind_status,"substation");
  res=await service.save(t,id,signature(at(data,id)),null);assert.equal(res.collection.features.length,1);
+ const thirdId="12345.1.3",third=makeRecord(parcel(thirdId),"prepared",admin,revision);
+ const writesBefore=puts,prior=at(data,other);
+ const changes=[{id,expected:signature(null),record:first},{id:thirdId,expected:signature(null),record:third}];
+ res=await service.saveMany(t,changes);assert.equal(puts,writesBefore+1);assert.equal(res.collection.features.length,3);
+ assert.deepEqual(at(res.collection,other),prior);assert.deepEqual(at(res.collection,thirdId).geometry,parcel(thirdId).geometry);
+ assert.deepEqual(at(res.collection,id).geometry,parcel(id).geometry);
+ await assert.rejects(service.saveMany(t,[{id,expected:signature(first),record:changed},{id:thirdId,expected:signature(null),record:null}]),e=>e.code==="changed");
+ assert.equal(puts,writesBefore+1);assert.equal(at(data,id).properties.wind_status,"turbine");
+ assert.throws(()=>replaceMany(data,[{id,expected:signature(first),record:first},{id,expected:signature(first),record:first}]),e=>e.code==="invalid");
+ const {resolveBoxParcels}=require("../regional-cadastre.js");
+ const layer="ve-ne-cadastre-purpose",source="ve-ne-cadastre",visible=parcel(id),hidden=parcel(other),outOfScope=parcel("54321.1.1");
+ visible.properties.usecode="2500";hidden.properties.usecode="2600";outOfScope.properties.scope_ekatte="54321";outOfScope.properties.usecode="2500";
+ const hit=(f,l=layer,src=source)=>({layer:{id:l},source:src,properties:{...f.properties},geometry:{type:"Point",coordinates:[25,42]}});
+ const originals=new Map([visible,hidden,outOfScope].map(f=>[f.properties.cadnum,f])),byCode=new Map([["12345",admin],["54321",admin]]);
+ const selected=resolveBoxParcels([hit(visible),hit(visible),hit(hidden),hit(outOfScope),hit(visible,"other"),hit(visible,layer,"other")],originals,byCode,layer,["12345"],"usecode",["2500"],revision);
+ assert.deepEqual(selected.map(x=>x.id),[id]);assert.deepEqual(selected[0].exact.geometry,visible.geometry);
+ assert.throws(()=>resolveBoxParcels([hit(visible)],new Map([[id,null]]),byCode,layer,null,null,[],revision),e=>e.code==="geometry");
+ console.log("PASS: atomic multi-parcel saves, conflicts reject whole batch, active source/layer/scope/class filtering, deduplication and exact full geometry.");
  const denied=remote(async()=>json({login:"another-account"}));
  await assert.rejects(denied.unlock(t),e=>e.code==="owner");
  await assert.rejects(denied.unlock("classic token"),e=>e.code==="token");

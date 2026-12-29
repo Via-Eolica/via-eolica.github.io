@@ -1097,7 +1097,23 @@ Object.assign(dictionary,{
   "Промяната е записана в личния слой.": "The change has been saved to the private layer.",
   "Зареждане на личния слой…": "Loading private layer…",
   "Въведете ограничен ключ само за личното хранилище ladenspark-beep/Via-Eolica (Contents: Read and write). Ключът остава единствено в паметта на текущата страница.": "Enter a fine-grained token restricted to your private repository ladenspark-beep/Via-Eolica (Contents: Read and write). The token remains only in the current page’s memory.",
-  "Използвайте кратък срок и не споделяйте ключа.": "Use a short expiration and do not share the token."
+  "Използвайте кратък срок и не споделяйте ключа.": "Use a short expiration and do not share the token.",
+  "Селекция с правоъгълник": "Rectangle selection",
+  "Отказ": "Cancel",
+  "Отказ от селекцията": "Cancel selection",
+  "Начертайте правоъгълник с натиснат ляв бутон на мишката.": "Draw a rectangle while holding the left mouse button.",
+  "Включете кадастралния слой и изберете видимите класове.": "Enable the cadastral layer and select visible classes.",
+  "Приближете до оригиналните кадастрални граници за правоъгълна селекция.": "Zoom in to the original cadastral boundaries for rectangle selection.",
+  "Изчакайте зареждането на оригиналните кадастрални имоти.": "Wait for the original cadastral parcels to load.",
+  "В правоъгълника няма видими кадастрални имоти.": "There are no visible cadastral parcels in the rectangle.",
+  "Прекалено много имоти за един запис. Начертайте по-малък правоъгълник.": "Too many parcels for one save. Draw a smaller rectangle.",
+  "Кадастралният изглед е променен. Направете нова селекция.": "The cadastral view has changed. Make a new selection.",
+  "Избрани кадастрални имоти": "Selected cadastral parcels",
+  "Изберете общ статус": "Choose a common status",
+  "Да се премахне класификацията на избраните имоти?": "Remove the classification of the selected parcels?",
+  "Избраните имоти са записани в личния слой.": "Selected parcels saved to the private layer.",
+  "Изключете инструмента за измерване преди селекцията.": "Turn off the measurement tool before selection."
+
 });
 const cyr=/[\u0400-\u04ff]/u;
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");

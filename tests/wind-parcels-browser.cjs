@@ -3,14 +3,17 @@
 const {chromium}=require("playwright-core");
 const assert=require("node:assert/strict"),http=require("http"),fs=require("fs");
 const {encode,decode,validateCollection,OWNER,REPO}=require("../wind-parcels.js");
-const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"></div><button id="langbtn"></button>
+const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"></div><button id="langbtn"></button><div id="canvas" style="position:fixed;right:0;top:0;width:500px;height:400px;background:#ddd;"></div>
 <script src="/wind-parcels.js"></script><script src="/ve-language.js"></script>
 <script>
 const sources=new Map(),layers=new Map(),handlers={};
-window.fakeMap={getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:()=>[]};
+window.fakeMap={getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:()=>[]};
 window.synthetic={type:"Feature",geometry:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},properties:{cadnum:"12345.1.1",scope_ekatte:"12345",AREA:1234}};
 window.openParcel=(exact=true)=>{{const box=window.veWindParcels?.popupContent("12345.1.1",exact?synthetic:null,{province:"Тест",municipality:"Тест",land:"Тест"},"a".repeat(40));document.querySelector("#popup").replaceChildren(...(box?[box]:[]));}};
-window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
+const controller=window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
+window.synthetic2={...synthetic,properties:{...synthetic.properties,cadnum:"12345.1.2"}};
+window.boxState="boxInactive";window.boxBounds=null;window.boxFeatures=[synthetic,synthetic2];
+controller?.setBoxSelector({ready:()=>window.boxState,select:bounds=>{window.boxBounds=bounds;return window.boxFeatures.map(exact=>({id:exact.properties.cadnum,exact,admin:{province:"Тест",municipality:"Тест",land:"Тест"},revision:"a".repeat(40)}));},closePopup:()=>document.querySelector("#popup").replaceChildren()});
 </script></html>`;
 const server=http.createServer((req,res)=>{
  if(req.url==="/"||req.url==="/?private=1"){res.writeHead(200,{"content-type":"text/html; charset=utf-8"});res.end(html);return;}
@@ -43,6 +46,8 @@ const server=http.createServer((req,res)=>{
   }
   async function assertLocked(page){
    assert.equal(await page.locator("#veWindParcelsPanel").count(),0);
+   assert.equal(await page.locator("#veWindBoxOverlay,#veWindBoxResult,#veWindBoxSelect").count(),0);
+   assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels-selection")),false);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),false);
    await page.evaluate(()=>openParcel(true));assert.equal(await page.locator("#popup select").count(),0);
   }
@@ -86,6 +91,33 @@ const server=http.createServer((req,res)=>{
   p.once("dialog",d=>d.accept());await p.locator("#popup select").selectOption("");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features.length===0);
   assert.equal(writes,3);assert.equal(await p.evaluate(()=>localStorage.length),0);
+  // The actual mouse gesture must select normalized screen bounds in either
+  // direction, show a count and full-geometry preview, and make one private write.
+  const boxButton=p.locator("#veWindBoxSelect");
+  await boxButton.click();await p.getByText("Включете кадастралния слой и изберете видимите класове.").waitFor();
+  await p.evaluate(()=>boxState="boxZoom");await boxButton.click();await p.getByText("Приближете до оригиналните кадастрални граници за правоъгълна селекция.").waitFor();
+  await p.evaluate(()=>boxState=null);
+  async function draw(){
+   await boxButton.click();await p.locator("#veWindBoxOverlay").waitFor();
+   const b=await p.locator("#canvas").boundingBox();await p.mouse.move(b.x+150,b.y+160);await p.mouse.down();await p.mouse.move(b.x+25,b.y+40,{steps:5});await p.mouse.up();
+   await p.locator("#veWindBoxResult").waitFor();
+   assert.deepEqual(await p.evaluate(()=>boxBounds),[[25,40],[150,160]]);
+  }
+  await draw();assert.equal(await p.locator("#veWindBoxResult strong").innerText(),"2 · Избрани кадастрални имоти");
+  assert.equal(await p.evaluate(()=>fakeMap.getSource("ve-wind-parcels-selection").data.features.length),2);
+  assert.equal(writes,3);await p.locator("#veWindBoxStatus").selectOption("prepared");
+  await p.evaluate(()=>document.documentElement.lang="en");await p.getByText("2 · Selected cadastral parcels",{exact:true}).waitFor();assert.equal(await p.locator("#veWindBoxStatus").inputValue(),"prepared");
+  await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText("2 · Избрани кадастрални имоти",{exact:true}).waitFor();
+  await p.locator("#veWindBoxResult button").filter({hasText:"Запази"}).click();
+  await p.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features.length===2);
+  assert.equal(writes,4);assert.ok(data.features.every(f=>f.properties.wind_status==="prepared"));assert.equal(await p.locator("#veWindBoxResult").count(),0);
+  assert.equal(await p.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels-selection")),false);
+  await draw();await p.evaluate(()=>veWindParcels.invalidateBoxSelection());assert.equal(await p.locator("#veWindBoxResult").count(),0);assert.equal(writes,4);
+  await draw();await p.keyboard.press("Escape");assert.equal(await p.locator("#veWindBoxResult").count(),0);assert.equal(writes,4);
+  await draw();await p.locator("#veWindBoxStatus").selectOption("remove");p.once("dialog",d=>d.accept());await p.locator("#veWindBoxResult button").filter({hasText:"Запази"}).click();
+  await p.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features.length===0);assert.equal(writes,5);
+  console.log("PASS: mouse rectangle, reverse drag, count, exact preview, translation, one batch write, cancel and repeat selection.");
+
   await p2.getByRole("button",{name:"Заключи личния слой",exact:true}).click();await assertLocked(p2);
   await p.getByRole("button",{name:"Заключи личния слой",exact:true}).click();await assertLocked(p);
   assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),false);
