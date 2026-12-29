@@ -24,6 +24,14 @@ MIGRATION_BASE = "67fb38bffc0d3145b363fe0f02074640f7714966"
 MIGRATION = {".github/workflows/pages.yml", "build_map_mosv.py",
              "scripts/select_pages_scope.py", "scripts/patch_pages_audio.py"}
 
+# One-time privacy migration: reuse only the exact last successful public package.
+PRIVATE_BASE = "bfebb1a2193e3480261723f0e1629ce7eb59d096"
+PRIVATE_BEFORE = "217280aa8b90fa5fa34dbd2cce6b0e43f3d70fdf"
+PRIVATE_FILES = {"wind-parcels.js", "regional-cadastre.js", "shared-view.js",
+    "ve-language.js", "build_map_mosv.py", "tests/wind-parcels.cjs",
+    "tests/wind-parcels-browser.cjs", ".github/workflows/pages.yml",
+    "scripts/select_pages_scope.py", "scripts/patch_pages_private_parcels.py"}
+
 def eligible(paths, before):
     allowed = AUDIO | (MIGRATION if before == MIGRATION_BASE else set())
     return bool(paths) and bool(paths & AUDIO) and paths <= allowed
@@ -38,6 +46,24 @@ def select(event, before, head, repo):
     if event != "push" or not before or before == "0"*40:
         return "full", "", "non-incremental event"
     try:
+        if before == PRIVATE_BEFORE:
+            try:
+                git("cat-file", "-t", PRIVATE_BASE)
+            except subprocess.CalledProcessError:
+                git("fetch", "--no-tags", "--depth=1", "origin", PRIVATE_BASE)
+            changed = set(git("diff", "--name-only", PRIVATE_BASE, head).splitlines())
+            if changed == PRIVATE_FILES:
+                runs = gh(f"repos/{repo}/actions/workflows/pages.yml/runs?head_sha={PRIVATE_BASE}&status=success&per_page=20")
+                for run in runs.get("workflow_runs", []):
+                    if run.get("head_sha") != PRIVATE_BASE or run.get("head_branch") != "main" or run.get("conclusion") != "success":
+                        continue
+                    rid = str(run["id"])
+                    artifacts = gh(f"repos/{repo}/actions/runs/{rid}/artifacts?name=github-pages&per_page=20")
+                    if any(a.get("name") == "github-pages" and a.get("expired") is False
+                           and a.get("workflow_run", {}).get("head_sha") == PRIVATE_BASE
+                           for a in artifacts.get("artifacts", [])):
+                        return "private-parcels", rid, f"exact deployed base for private parcel UI patch {rid}"
+            return "full", "", "private patch base or exact changed-file set unavailable"
         try:
             git("cat-file", "-t", before)
         except subprocess.CalledProcessError:
@@ -65,3 +91,4 @@ if __name__ == "__main__":
     print("Publish scope:", mode, "-", reason, flush=True)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as f:
         f.write(f"mode={mode}\nbase_run={rid}\n")
+
