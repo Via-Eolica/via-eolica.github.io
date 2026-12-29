@@ -8,8 +8,9 @@ import shutil
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = {"wind-parcels.js": ("history-investor-2", "register-db-1"),
-           "thematic-menu-tabs.js": ("wind-parcels-1", "register-db-1")}
+MODULES = {"wind-parcels.js": ("register-db-1", "shift-selection-1"),
+           "regional-cadastre.js": ("wind-parcels-public-7", "shift-selection-1"),
+           "ve-language.js": ("wind-parcels-public-9", "shift-selection-1")}
 CHANGED = set(MODULES) | {"index.html"}
 CAMERA = "if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname + (new URLSearchParams(location.search).get('private') === '1' ? '?private=1' : ''));"
 

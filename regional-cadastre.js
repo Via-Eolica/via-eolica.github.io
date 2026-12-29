@@ -441,8 +441,12 @@ async function initialize(){
   }
   apply();
  }
+ let lastSelectionContext=null;
  function apply(){
-  windParcels?.invalidateBoxSelection?.();
+  const active=enabledStates()[0];
+  const selectionContext=JSON.stringify(active?[active.theme.id,active.province.value,active.municipality.value,active.land.value,[...active.classes].filter(([,cb])=>cb.checked).map(([code])=>code)]:null);
+  windParcels?.invalidateBoxSelection?.(selectionContext===lastSelectionContext?"view":"scope");
+  lastSelectionContext=selectionContext;
   const activeFilters=[];
   for(const s of states){
    const classes=[...s.classes].filter(([,v])=>v.checked).map(([code])=>code),codes=currentCodes(s);

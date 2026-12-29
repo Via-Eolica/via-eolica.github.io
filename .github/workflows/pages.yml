@@ -497,15 +497,15 @@ jobs:
           import re
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          s=re.sub(r'regional-cadastre\.js\?v=[^"\s]+','regional-cadastre.js?v=wind-parcels-public-7',s)
+          s=re.sub(r'regional-cadastre\.js\?v=[^"\s]+','regional-cadastre.js?v=shift-selection-1',s)
           for name in ['map-legend','thematic-menu-tabs']:
               s=re.sub(r'('+re.escape(name)+r'\.js)\?v=[^"\s]+',r'\1?v=wind-parcels-private-3',s)
           s=re.sub(r'thematic-menu-tabs\.js\?v=[^"\s]+','thematic-menu-tabs.js?v=register-db-1',s)
-          s=re.sub(r've-language\.js\?v=[^"\s]+','ve-language.js?v=wind-parcels-public-9',s)
+          s=re.sub(r've-language\.js\?v=[^"\s]+','ve-language.js?v=shift-selection-1',s)
           s=re.sub(r'shared-view\.js\?v=[^"\s]+','shared-view.js?v=wind-parcels-public-7',s)
-          tag='<script src="regional-cadastre.js?v=wind-parcels-public-7" defer></script>'
+          tag='<script src="regional-cadastre.js?v=shift-selection-1" defer></script>'
           assert s.count(tag)==1
-          s=s.replace(tag,'<script src="wind-parcels.js?v=register-db-1" defer></script>\n'+tag)
+          s=s.replace(tag,'<script src="wind-parcels.js?v=shift-selection-1" defer></script>\n'+tag)
           p.write_text(s,encoding="utf-8")
           PYMAP
       - name: Apply and verify crawler opt-out; guard private build inputs
