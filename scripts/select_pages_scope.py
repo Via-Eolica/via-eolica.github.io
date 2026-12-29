@@ -25,12 +25,11 @@ MIGRATION = {".github/workflows/pages.yml", "build_map_mosv.py",
              "scripts/select_pages_scope.py", "scripts/patch_pages_audio.py"}
 
 # One-time privacy migration: reuse only the exact last successful public package.
-PRIVATE_BASE = "bfebb1a2193e3480261723f0e1629ce7eb59d096"
-PRIVATE_BEFORE = "217280aa8b90fa5fa34dbd2cce6b0e43f3d70fdf"
-PRIVATE_FILES = {"wind-parcels.js", "regional-cadastre.js", "shared-view.js",
-    "ve-language.js", "build_map_mosv.py", "tests/wind-parcels.cjs",
-    "tests/wind-parcels-browser.cjs", ".github/workflows/pages.yml",
-    "scripts/select_pages_scope.py", "scripts/patch_pages_private_parcels.py"}
+PRIVATE_BASE = "9404a5434b7f5c6cf1b471851c56ff6040ebff11"
+PRIVATE_BEFORE = PRIVATE_BASE
+PRIVATE_FILES = {"wind-parcels.js", "tests/wind-parcels-browser.cjs",
+    ".github/workflows/pages.yml", "scripts/select_pages_scope.py",
+    "scripts/patch_pages_private_parcels.py"}
 
 def eligible(paths, before):
     allowed = AUDIO | (MIGRATION if before == MIGRATION_BASE else set())

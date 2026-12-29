@@ -501,7 +501,7 @@ jobs:
               s=re.sub(r'('+re.escape(name)+r'\.js)\?v=[^"\s]+',r'\1?v=wind-parcels-private-3',s)
           tag='<script src="regional-cadastre.js?v=wind-parcels-private-3" defer></script>'
           assert s.count(tag)==1
-          s=s.replace(tag,'<script src="wind-parcels.js?v=private-3" defer></script>\n'+tag)
+          s=s.replace(tag,'<script src="wind-parcels.js?v=private-4" defer></script>\n'+tag)
           p.write_text(s,encoding="utf-8")
           PYMAP
       - name: Apply and verify crawler opt-out; guard private build inputs

@@ -50,6 +50,7 @@ const server=http.createServer((req,res)=>{
   await p.getByText("Ключът не е на собственика на Via Eolica.",{exact:true}).waitFor();await assertLocked(p);assert.equal(reads,0);
   await login(p);
   await p.getByText("Личният достъп е потвърден.",{exact:true}).waitFor();
+  assert.equal(await p.getByRole("button",{name:"Експорт GeoJSON",exact:true}).count(),0);
   await p.evaluate(()=>openParcel(false));assert.equal(await p.locator("#popup select").isDisabled(),true);assert.ok((await p.locator("#popup").innerText()).includes("Приближете"));
   await p.evaluate(()=>openParcel(true));assert.equal(await p.locator("#popup select").isDisabled(),false);
   await p.locator("#popup select").selectOption("turbine");await p.locator("#popup button").filter({hasText:"Запази"}).click();
@@ -67,7 +68,7 @@ const server=http.createServer((req,res)=>{
   await p2.evaluate(()=>openParcel(false));assert.equal(await p2.locator("#popup select").inputValue(),"turbine");
   await p.locator("#popup select").selectOption("substation");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
-  await p2.getByRole("button",{name:"Обнови",exact:true}).click();
+  await p2.bringToFront();await p2.evaluate(()=>window.dispatchEvent(new Event("focus")));
   await p2.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
   p.once("dialog",d=>d.accept());await p.locator("#popup select").selectOption("");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features.length===0);

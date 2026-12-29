@@ -114,12 +114,10 @@ function mount(m,host){
  const legend=node("div");legend.style.cssText="display:grid;gap:5px;margin:8px 0";
  for(const info of Object.values(CATEGORIES)){const row=node("div"),sw=node("span");row.style.cssText="display:flex;align-items:center;gap:6px";sw.style.cssText="display:inline-block;width:15px;height:12px;flex-shrink:0;border:1px solid "+info.color+";background:"+info.color;sw.setAttribute("aria-hidden","true");row.append(sw,node("span",info.bg));legend.append(row);}
  details.append(legend);
- const labelCount=node("div"),count=node("strong","—");labelCount.append(node("span","Класифицирани имоти: "),count);details.append(labelCount);
  const status=node("div","Зареждане на личния слой…");status.setAttribute("role","status");status.style.cssText="font-size:12px;overflow-wrap:anywhere;margin:5px 0";details.append(status);
  const note=node("small","Ръчно въведен статус във Via Eolica — не е официален атрибут на кадастъра.");note.style.display="block";details.append(note);
  const buttons=node("div");buttons.style.cssText="display:flex;flex-wrap:wrap;gap:5px;margin:8px 0";
- const refreshButton=node("button","Обнови"),exportButton=node("button","Експорт GeoJSON"),lockButton=node("button","Заключи личния слой");
- for(const b of [refreshButton,exportButton,lockButton]){b.type="button";buttons.append(b);}
+ const lockButton=node("button","Заключи личния слой");lockButton.type="button";buttons.append(lockButton);
  details.append(buttons);
  // Login lives outside the layer panel: even a visitor who discovers the private
  // link sees neither the private layer nor its legend, count or cadastral status.
@@ -142,7 +140,7 @@ function mount(m,host){
  function say(s){status.textContent=s;}
  function errorText(e){return MSG[e?.code]||MSG.network;}
  function clearSession(message){
-  ++generation;token="";password.value="";collection=blank();sha=null;loaded=false;toggle.checked=false;count.textContent="—";exportButton.disabled=true;
+  ++generation;token="";password.value="";collection=blank();sha=null;loaded=false;toggle.checked=false;
   // Do not retain classified geometries in the map or any popup after logout.
   try{for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(_){try{m.getSource(SOURCE)?.setData(blank());for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");}catch(__){}}
   section.remove();listeners.clear();root.dispatchEvent(new Event("ve-private-layer-locked"));
@@ -165,20 +163,18 @@ function mount(m,host){
  }
  function setData(result){
   if(!token)return;
-  collection=result.collection;sha=result.sha||null;loaded=true;count.textContent=String(collection.features.length);exportButton.disabled=false;
+  collection=result.collection;sha=result.sha||null;loaded=true;
   try{ensure();m.getSource(SOURCE)?.setData(collection);}catch(_){/* style load will restore */}
   emit();
  }
  async function reload(){
-  if(!token||loading||saving||authBusy)return;loading=true;refreshButton.disabled=true;const gen=++generation,authToken=token;
+  if(!token||loading||saving||authBusy)return;loading=true;const gen=++generation,authToken=token;
   try{
    const result=await service.read(authToken);
    if(gen===generation&&token===authToken){setData(result);say("Личният слой е обновен.");}
   }catch(e){if(gen===generation&&token===authToken){if(e.code==="permission")clearSession(errorText(e));else say(errorText(e));}}
-  finally{loading=false;refreshButton.disabled=false;}
+  finally{loading=false;}
  }
- refreshButton.onclick=reload;exportButton.disabled=true;
- exportButton.onclick=()=>{if(!token||!loaded)return;const url=URL.createObjectURL(new Blob([JSON.stringify(collection,null,2)],{type:"application/geo+json"}));const a=node("a");a.href=url;a.download=FILE;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);};
  toggle.onchange=()=>{if(!token||!loaded)return;try{ensure();}catch(_){}applyVisibility();if(toggle.checked)reload();};
  unlockButton.onclick=async()=>{
   if(authBusy||saving)return;const candidate=password.value.trim();password.value="";authBusy=true;++generation;renderAuth();loginStatus.textContent="Проверка на личния достъп…";

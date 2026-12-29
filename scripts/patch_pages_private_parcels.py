@@ -8,13 +8,9 @@ import shutil
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = {"wind-parcels.js": ("1", "private-3"),
-           "regional-cadastre.js": ("wind-parcels-1", "wind-parcels-private-3"),
-           "shared-view.js": ("wind-parcels-1", "wind-parcels-private-3"),
-           "ve-language.js": ("wind-parcels-1", "wind-parcels-private-3")}
+MODULES = {"wind-parcels.js": ("private-3", "private-4")}
 CHANGED = set(MODULES) | {"index.html"}
-OLD_CAMERA = "if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname);"
-NEW_CAMERA = "if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname + (new URLSearchParams(location.search).get('private') === '1' ? '?private=1' : ''));"
+CAMERA = "if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname + (new URLSearchParams(location.search).get('private') === '1' ? '?private=1' : ''));"
 
 def inventory(site):
     result = {}
@@ -46,9 +42,8 @@ def patch(site):
             raise ValueError("Previous package is not the expected complete map: "+necessary)
     index = site / "index.html"
     text = index.read_text(encoding="utf-8")
-    if text.count(OLD_CAMERA) != 1 or 'name="robots"' not in text:
+    if text.count(CAMERA) != 1 or 'name="robots"' not in text:
         raise ValueError("Unexpected previous HTML")
-    text = text.replace(OLD_CAMERA, NEW_CAMERA)
     for module, (old, new) in MODULES.items():
         prev, nxt = f'{module}?v={old}', f'{module}?v={new}'
         if text.count(prev) != 1 or not (site/module).is_file():
