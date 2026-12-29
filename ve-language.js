@@ -1105,6 +1105,13 @@ Object.assign(dictionary,{
   "GitHub не намира слоя (HTTP 404). Изберете Resource owner: Via-Eolica и хранилище via-eolica.github.io.": "GitHub cannot find the layer (HTTP 404). Select Resource owner: Via-Eolica and repository via-eolica.github.io.",
   "GitHub отказа четене (HTTP 403). Проверете дали ключът е за Via-Eolica/via-eolica.github.io с Contents: Read and write.": "GitHub denied reading (HTTP 403). Check that the token targets Via-Eolica/via-eolica.github.io with Contents: Read and write.",
   "GitHub отказа запис. Ключът трябва да е за Via-Eolica/via-eolica.github.io с Contents: Read and write.": "GitHub denied saving. The token must target Via-Eolica/via-eolica.github.io with Contents: Read and write.",
+  "GitHub отказа запис. Ключът трябва да е за Via-Eolica/via-eolica.github.io с Contents: Read and write. Избраните имоти не са записани.": "GitHub denied saving. The token must target Via-Eolica/via-eolica.github.io with Contents: Read and write. Selected parcels were not saved.",
+  "Ключът няма право за запис в Via-Eolica/via-eolica.github.io. Създайте или коригирайте fine-grained ключа за тази организация с Contents: Read and write; проверете дали е одобрен.": "The token cannot write to Via-Eolica/via-eolica.github.io. Create or edit a fine-grained token for this organization with Contents: Read and write; check that it is approved.",
+  "Достигнат е временен лимит на GitHub. Изчакайте и опитайте отново.": "A temporary GitHub rate limit was reached. Wait and try again.",
+  "Записът не е потвърден. Проверете слоя и опитайте отново.": "The save was not confirmed. Check the layer and try again.",
+  "Проверка на правото за запис…": "Checking write permission…",
+  "Правото за запис е потвърдено. Промените ще се публикуват.": "Write permission verified. Changes will be published.",
+
   "В GitHub изберете Resource owner: Via-Eolica → Only select repositories → via-eolica.github.io. Разрешение Contents: Read and write. Ключът остава само в паметта на страницата.": "In GitHub select Resource owner: Via-Eolica → Only select repositories → via-eolica.github.io. Permission: Contents: Read and write. The token remains only in the current page’s memory.",
   "Запази в публичния слой": "Save to public layer",
   "Записване в публичния слой…": "Saving to public layer…",

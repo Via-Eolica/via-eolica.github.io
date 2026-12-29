@@ -27,6 +27,10 @@ const service=remote(async(url,opts)=>{
  assert.ok(url.endsWith("/user")||url.startsWith("https://api.github.com/repos/"+REPO+"/"));
  assert.equal(opts.headers.Authorization,"Bearer "+t);
  if(url.endsWith("/user"))return json({login:OWNER});
+ if(opts.method==="POST"){
+  assert.ok(url.endsWith("/git/blobs"));const b=JSON.parse(opts.body);assert.equal(b.content,JSON.stringify(empty)+"\n");assert.equal(b.encoding,"utf-8");
+  return json({sha:"66b7952b5620e1b78e0b4962e73e13f1151f6918"},201);
+ }
  if(opts.method==="PUT"){
   puts++;const body=JSON.parse(opts.body);assert.equal(body.branch,BRANCH);assert.ok(url.endsWith("/"+FILE));assert.equal(body.sha,sha);
   if(nextPutConflict){nextPutConflict=false;data=replace(data,other,otherParcel);sha="2".repeat(40);return json({},409);}
@@ -68,8 +72,12 @@ const service=remote(async(url,opts)=>{
  await assert.rejects(denied.unlock(t),e=>e.code==="owner");
  await assert.rejects(denied.unlock("classic token"),e=>e.code==="token");
  await assert.rejects(denied.unlock("ghp_fixture"),e=>e.code==="classic");
- for(const [status,stage] of [[401,"identity"],[403,"identity"],[403,"read"],[404,"read"]]){
-  const errors=remote(async(url)=>url.endsWith("/user")&&stage==="read"?json({login:OWNER}):json({},status));
+ for(const [status,stage] of [[401,"identity"],[403,"identity"],[403,"authorize"],[404,"authorize"],[403,"read"],[404,"read"]]){
+  const errors=remote(async(url,opts)=>{
+   if(url.endsWith("/user")&&stage!=="identity")return json({login:OWNER});
+   if(opts.method==="POST"&&stage==="read")return json({sha:"66b7952b5620e1b78e0b4962e73e13f1151f6918"},201);
+   return json({},status);
+  });
   await assert.rejects(errors.unlock(t),e=>e.code==="permission"&&e.status===status&&e.stage===stage);
  }
  let publishedCommit="4".repeat(40),downloads=0,refs=0,failRef=false;
@@ -84,5 +92,5 @@ const service=remote(async(url,opts)=>{
  failRef=true;await assert.rejects(publicService.read(publishedCommit,true));assert.equal(downloads,2);
  const fallback=await publicService.read();assert.equal(fallback.fallback,true);assert.equal(downloads,3);
  console.log("PASS: anonymous public reads, exact immutable commit URLs, no repeat geometry downloads, automatic version refresh, safe initial fallback.");
- console.log("PASS: original multipolygon, metadata whitelist, bilingual classification, deduplication, update/delete, UTF-8, owner identity and concurrent merge/conflict handling.");
+ console.log("PASS: original geometry, concurrent merge, owner identity and explicit write-permission preflight; read-only tokens cannot unlock.");
 })().catch(err=>{console.error(err);process.exitCode=1;});

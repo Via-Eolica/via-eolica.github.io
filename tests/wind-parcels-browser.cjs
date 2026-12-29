@@ -24,12 +24,12 @@ const server=http.createServer((req,res)=>{
 (async()=>{
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
- let data={type:"FeatureCollection",features:[]},sha="1".repeat(40),writes=0,reads=0,requests=0,publicReads=0,publicDownloads=0;
+ let data={type:"FeatureCollection",features:[]},sha="1".repeat(40),writes=0,reads=0,requests=0,publicReads=0,publicDownloads=0,failNextWrite=false;
  try{
   async function getPage(privateMode=true){
    const page=await browser.newPage();page.on("pageerror",err=>console.error(err));
    await page.route("https://api.github.com/**",async route=>{
-    const req=route.request();const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,PUT,OPTIONS","access-control-allow-headers":"authorization,content-type,accept"};
+    const req=route.request();const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"authorization,content-type,accept"};
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers});
     let obj;const token=req.headers().authorization;
     if(req.url().includes("/git/ref/heads/")){
@@ -42,7 +42,15 @@ const server=http.createServer((req,res)=>{
      if(token.endsWith("_identity403"))return route.fulfill({status:403,headers,contentType:"application/json",body:"{}"});
      obj={login:token.endsWith("_wrong")?"not-the-owner":OWNER};
     }
-    else if(req.method()==="PUT"){assert.ok(req.url().includes("/repos/"+REPO+"/"));const body=req.postDataJSON();assert.equal(body.sha,sha);data=validateCollection(JSON.parse(decode(body.content)));writes++;sha=(writes+1).toString().repeat(40);obj={content:{sha}};}
+    else if(req.method()==="POST"){
+     assert.ok(req.url().endsWith("/repos/"+REPO+"/git/blobs"));
+     const body=req.postDataJSON();assert.equal(body.content,'{"type":"FeatureCollection","features":[]}\n');assert.equal(body.encoding,"utf-8");
+     if(token.endsWith("_readonly"))return route.fulfill({status:403,headers,contentType:"application/json",body:"{}"});
+     obj={sha:"66b7952b5620e1b78e0b4962e73e13f1151f6918"};
+    }
+    else if(req.method()==="PUT"){assert.ok(req.url().includes("/repos/"+REPO+"/"));
+     if(failNextWrite){failNextWrite=false;return route.fulfill({status:403,headers,contentType:"application/json",body:"{}"});}
+     const body=req.postDataJSON();assert.equal(body.sha,sha);data=validateCollection(JSON.parse(decode(body.content)));writes++;sha=(writes+1).toString().repeat(40);obj={content:{sha}};}
     else {assert.ok(req.url().includes("/repos/"+REPO+"/"));
      if(token.endsWith("_read403")||token.endsWith("_read404"))return route.fulfill({status:token.endsWith("_read403")?403:404,headers,contentType:"application/json",body:"{}"});
      reads++;obj={type:"file",size:JSON.stringify(data).length,sha,encoding:"base64",content:encode(JSON.stringify(data))};}
@@ -79,17 +87,21 @@ const server=http.createServer((req,res)=>{
   await p.getByText("Ключът не е на собственика на Via Eolica.",{exact:true}).waitFor();await assertLocked(p);assert.equal(reads,0);
   const settings=new URL(await p.getByRole("link",{name:"Създай ограничен GitHub ключ"}).getAttribute("href"));
   assert.equal(settings.searchParams.get("target_name"),"Via-Eolica");assert.equal(settings.searchParams.get("contents"),"write");
-  for(const [token,message] of [["ghp_fixture","Classic ключът не се приема"],["github_pat_expired","HTTP 401"],["github_pat_identity403","GitHub отказа проверката на профила"],["github_pat_read403","GitHub отказа четене"],["github_pat_read404","HTTP 404"]]){
+  for(const [token,message] of [["ghp_fixture","Classic ключът не се приема"],["github_pat_expired","HTTP 401"],["github_pat_identity403","GitHub отказа проверката на профила"],["github_pat_readonly","Ключът няма право за запис"],["github_pat_read403","GitHub отказа четене"],["github_pat_read404","HTTP 404"]]){
    await login(p,token);await p.getByRole("status").filter({hasText:message}).waitFor();await assertLocked(p);
   }
   await p.evaluate(()=>document.documentElement.lang="en");await p.getByText(/GitHub cannot find the layer/).waitFor();
   await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText(/GitHub не намира слоя/).waitFor();
   await login(p);
-  await p.getByText("Профилът е потвърден. Промените ще се публикуват.",{exact:true}).waitFor();
+  await p.getByText("Правото за запис е потвърдено. Промените ще се публикуват.",{exact:true}).waitFor();
   assert.equal(await p.getByRole("button",{name:"Експорт GeoJSON",exact:true}).count(),0);
   await p.evaluate(()=>openParcel(false));assert.equal(await p.locator("#popup select").isDisabled(),true);assert.ok((await p.locator("#popup").innerText()).includes("Приближете"));
   await p.evaluate(()=>openParcel(true));assert.equal(await p.locator("#popup select").isDisabled(),false);
-  await p.locator("#popup select").selectOption("turbine");await p.locator("#popup button").filter({hasText:"Запази"}).click();
+  await p.locator("#popup select").selectOption("turbine");
+  failNextWrite=true;await p.locator("#popup button").filter({hasText:"Запази"}).click();
+  await p.locator("#popup small[role=status]").filter({hasText:"GitHub отказа запис"}).waitFor();
+  assert.equal(await p.locator("#vePrivateParcelLogin").isVisible(),false);assert.equal(await p.locator("#popup select").inputValue(),"turbine");assert.equal(writes,0);
+  await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features.length===1);
   assert.equal(writes,1);
   await refreshGuest(1);assert.equal(await guest.evaluate(()=>fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status),"turbine");
@@ -102,7 +114,7 @@ const server=http.createServer((req,res)=>{
   await p.locator("#popup option").nth(2).waitFor({state:"attached"});assert.equal(await p.locator("#popup option").nth(2).textContent(),"Designated for a substation");
   await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText("Имоти за вятърна енергия",{exact:true}).waitFor();
   assert.equal(await p.locator("#popup select").inputValue(),"turbine");
-  const p2=await getPage();await assertLocked(p2);await login(p2);await p2.getByText("Профилът е потвърден. Промените ще се публикуват.",{exact:true}).waitFor();
+  const p2=await getPage();await assertLocked(p2);await login(p2);await p2.getByText("Правото за запис е потвърдено. Промените ще се публикуват.",{exact:true}).waitFor();
   await p2.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="turbine");
   await p2.evaluate(()=>openParcel(false));assert.equal(await p2.locator("#popup select").inputValue(),"turbine");
   await p.locator("#popup select").selectOption("substation");await p.locator("#popup button").filter({hasText:"Запази"}).click();
@@ -134,6 +146,10 @@ const server=http.createServer((req,res)=>{
   assert.equal(writes,3);await p.locator("#veWindBoxStatus").selectOption("prepared");
   await p.evaluate(()=>document.documentElement.lang="en");await p.getByText("2 · Selected cadastral parcels",{exact:true}).waitFor();assert.equal(await p.locator("#veWindBoxStatus").inputValue(),"prepared");
   await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText("2 · Избрани кадастрални имоти",{exact:true}).waitFor();
+  failNextWrite=true;await p.locator("#veWindBoxResult button").filter({hasText:"Запази"}).click();
+  await p.locator("#veWindBoxResult small[role=status]").filter({hasText:"GitHub отказа запис"}).waitFor();
+  assert.equal(await p.locator("#vePrivateParcelLogin").isVisible(),false);assert.equal(await p.locator("#veWindBoxStatus").inputValue(),"prepared");assert.equal(writes,3);
+  assert.equal(await p.evaluate(()=>fakeMap.getSource("ve-wind-parcels-selection").data.features.length),2);
   await p.locator("#veWindBoxResult button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features.length===2);
   assert.equal(writes,4);assert.ok(data.features.every(f=>f.properties.wind_status==="prepared"));assert.equal(await p.locator("#veWindBoxResult").count(),0);

@@ -70,7 +70,10 @@ function remote(fetcher){
   if(!token)throw new ParcelError("permission");
   const {stage="read",accept,...init}=options;
   const r=await fetcher(url,{cache:"no-store",redirect:"error",...init,headers:{...headers(token,accept),...init.headers}});
-  if(!r.ok)throw new ParcelError(r.status===409?"conflict":r.status===401||r.status===403||r.status===404?"permission":"network",r.status,stage);return r;
+  if(!r.ok){
+   if(r.status===429||r.status===403&&r.headers.get("x-ratelimit-remaining")==="0")throw new ParcelError("rate",r.status,stage);
+   throw new ParcelError(r.status===409?"conflict":r.status===401||r.status===403||r.status===404?"permission":"network",r.status,stage);
+  }return r;
  }
  async function read(token){
   const r=await request(path+"?ref="+BRANCH,token,{accept:"application/vnd.github.object+json"});
@@ -83,6 +86,11 @@ function remote(fetcher){
   if(typeof token!=="string"||!token.startsWith("github_pat_"))throw new ParcelError("token");
   const user=await (await request(API+"/user",token,{stage:"identity"})).json();
   if(String(user.login).toLowerCase()!==OWNER)throw new ParcelError("owner");
+  // A token scoped only to the old private repository can read PUBLIC data
+  // but cannot edit it. Check Contents:write with an already-existing,
+  // content-addressed empty GeoJSON blob; no file, branch or commit changes.
+  const probe=await (await request(API+"/repos/"+REPO+"/git/blobs",token,{stage:"authorize",method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content:'{"type":"FeatureCollection","features":[]}\n',encoding:"utf-8"})})).json();
+  if(probe.sha!=="66b7952b5620e1b78e0b4962e73e13f1151f6918")throw new ParcelError("network",0,"authorize");
   const result=await read(token);return result;
  }
  async function saveMany(token,changes){
@@ -142,7 +150,10 @@ const MSG={
  identityDenied:"GitHub отказа проверката на профила (HTTP 403). Проверете ключа и акаунта си.",
  missingRepo:"GitHub не намира слоя (HTTP 404). Изберете Resource owner: Via-Eolica и хранилище via-eolica.github.io.",
  readDenied:"GitHub отказа четене (HTTP 403). Проверете дали ключът е за Via-Eolica/via-eolica.github.io с Contents: Read and write.",
- writeDenied:"GitHub отказа запис. Ключът трябва да е за Via-Eolica/via-eolica.github.io с Contents: Read and write.",
+ writeDenied:"GitHub отказа запис. Ключът трябва да е за Via-Eolica/via-eolica.github.io с Contents: Read and write. Избраните имоти не са записани.",
+ authorizeDenied:"Ключът няма право за запис в Via-Eolica/via-eolica.github.io. Създайте или коригирайте fine-grained ключа за тази организация с Contents: Read and write; проверете дали е одобрен.",
+ rate:"Достигнат е временен лимит на GitHub. Изчакайте и опитайте отново.",
+ unconfirmed:"Записът не е потвърден. Проверете слоя и опитайте отново.",
  owner:"Ключът не е на собственика на Via Eolica.",
  changed:"Имотът е променен от друго устройство. Последните данни са заредени; изберете отново.",
  conflict:"Едновременен запис. Опитайте отново.",
@@ -239,7 +250,7 @@ function mount(m,host){
  const href=node("a","Създай ограничен GitHub ключ");href.href="https://github.com/settings/personal-access-tokens/new?name=Via-Eolica+parcel+editor&target_name=Via-Eolica&expires_in=30&contents=write";href.target="_blank";href.rel="noopener noreferrer";
  const password=node("input");password.type="password";password.autocomplete="off";password.spellcheck=false;password.placeholder="Ограничен GitHub ключ";password.setAttribute("aria-label","Ограничен GitHub ключ");password.style.cssText="width:100%;box-sizing:border-box";
  const unlockButton=node("button","Отключи редактирането"),cancelButton=node("button","Към публичната карта");unlockButton.type=cancelButton.type="button";
- const loginStatus=node("div");loginStatus.setAttribute("role","status");loginStatus.style.cssText="font-size:12px;overflow-wrap:anywhere";
+ const loginStatus=node("div");loginStatus.setAttribute("role","status");loginStatus.setAttribute("aria-live","assertive");loginStatus.style.cssText="font-size:13px;font-weight:600;overflow-wrap:anywhere";
  auth.append(node("strong","Личен достъп"),help,warning,href,password,loginStatus,unlockButton,cancelButton);modal.append(auth);document.body.append(modal);
  function showLogin(){modal.hidden=false;modal.style.display="grid";password.focus();}
  function renderAuth(){unlockButton.disabled=authBusy;cancelButton.disabled=authBusy;lockButton.disabled=saving;boxButton.disabled=!token||!loaded||saving||authBusy;}
@@ -253,12 +264,15 @@ function mount(m,host){
   if(e?.code==="permission"){
    if(e.status===401)return MSG.expired;
    if(e.stage==="identity"&&e.status===403)return MSG.identityDenied;
+   if(e.stage==="authorize")return MSG.authorizeDenied;
    if(e.stage==="write")return MSG.writeDenied;
    if(e.status===404)return MSG.missingRepo;
    if(e.status===403)return MSG.readDenied;
   }
+  if(e?.code==="network"&&e?.stage==="write")return MSG.unconfirmed;
   return MSG[e?.code]||MSG.network;
  }
+ const expired=e=>e?.code==="permission"&&e.status===401;
  function clearSession(message){
   ++generation;token="";password.value="";collection=blank();sha=null;loaded=false;toggle.checked=false;
   cancelBox();
@@ -266,7 +280,7 @@ function mount(m,host){
   try{for(const id of [LINE,FILL])if(m.getLayer(id))m.removeLayer(id);if(m.getSource(SOURCE))m.removeSource(SOURCE);}catch(_){try{m.getSource(SOURCE)?.setData(blank());for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility","none");}catch(__){}}
   section.remove();listeners.clear();root.dispatchEvent(new Event("ve-private-layer-locked"));
   document.querySelectorAll(".ve-wind-parcels-popup").forEach(el=>el.remove());
-  root.veRefreshMapLegend?.();loginStatus.textContent=message||"Редактирането е заключено.";showLogin();
+  root.veRefreshMapLegend?.();loginStatus.textContent=message||"Редактирането е заключено.";loginStatus.style.borderLeft=message?"3px solid #e35d55":"";loginStatus.style.padding=message?"6px 8px":"";showLogin();
  }
  cancelButton.onclick=()=>{const url=new URL(root.location.href);url.searchParams.delete("private");root.location.replace(url.href);};
  function applyVisibility(){
@@ -293,16 +307,16 @@ function mount(m,host){
   try{
    const result=await service.read(authToken);
    if(gen===generation&&token===authToken){setData(result);say("Слоят е обновен.");}
-  }catch(e){if(gen===generation&&token===authToken){if(e.code==="permission")clearSession(errorText(e));else say(errorText(e));}}
+  }catch(e){if(gen===generation&&token===authToken){if(expired(e))clearSession(errorText(e));else say(errorText(e));}}
   finally{loading=false;}
  }
  toggle.onchange=()=>{if(!token||!loaded)return;try{ensure();}catch(_){}applyVisibility();if(toggle.checked)reload();};
  unlockButton.onclick=async()=>{
-  if(authBusy||saving)return;const candidate=password.value.trim();password.value="";authBusy=true;++generation;renderAuth();loginStatus.textContent="Проверка на личния достъп…";
+  if(authBusy||saving)return;const candidate=password.value.trim();password.value="";authBusy=true;++generation;renderAuth();loginStatus.style.borderLeft="";loginStatus.style.padding="";loginStatus.textContent="Проверка на правото за запис…";
   try{
    const result=await service.unlock(candidate);token=candidate;setData(result);
    toggle.checked=true;applyVisibility();section.hidden=false;section.style.display="";host.append(section);
-   modal.hidden=true;modal.style.display="none";loginStatus.textContent="";say("Профилът е потвърден. Промените ще се публикуват.");
+   modal.hidden=true;modal.style.display="none";loginStatus.textContent="";say("Правото за запис е потвърдено. Промените ще се публикуват.");
    setTimeout(openLayerMenu,0);
   }catch(e){clearSession(errorText(e));}
   finally{authBusy=false;renderAuth();emit();}
@@ -351,7 +365,7 @@ function mount(m,host){
   const unset=node("option","Без класификация");unset.value="remove";select.append(unset);select.value="";
   const actions=node("div");actions.style.cssText="display:flex;gap:6px;flex-wrap:wrap";
   const saveButton=node("button","Запази в публичния слой"),cancel=node("button","Отказ");saveButton.type=cancel.type="button";saveButton.disabled=true;actions.append(saveButton,cancel);
-  panel.append(count,select,actions);document.body.append(panel);
+  const feedback=node("small");feedback.setAttribute("role","status");panel.append(count,select,actions,feedback);document.body.append(panel);
   select.onchange=()=>{saveButton.disabled=!select.value||saving;};
   cancel.onclick=()=>cancelBox();
   saveButton.onclick=async()=>{
@@ -367,15 +381,18 @@ function mount(m,host){
      changes.push({id,expected:signature(prior),record});
     }
    }catch(e){cancelBox(errorText(e));return;}
-   saving=true;++generation;renderAuth();emit();cancelBox();say("Записване в публичния слой…");
+   saving=true;++generation;renderAuth();emit();select.disabled=saveButton.disabled=cancel.disabled=true;feedback.textContent="Записване в публичния слой…";say("Записване в публичния слой…");
    try{
     const result=await service.saveMany(authToken,changes);if(token!==authToken)return;
-    setData(result);toggle.checked=true;applyVisibility();say("Избраните имоти са записани в публичния слой.");
+    setData(result);cancelBox();toggle.checked=true;applyVisibility();say("Избраните имоти са записани в публичния слой.");
    }catch(e){
     if(token!==authToken)return;
-    if(e.code==="permission")clearSession(errorText(e));
-    else{if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(err.code==="permission")clearSession(errorText(err));}}if(token)say(errorText(e));}
-   }finally{saving=false;renderAuth();emit();}
+    if(expired(e))clearSession(errorText(e));
+    else{
+     if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(expired(err))clearSession(errorText(err));}cancelBox(errorText(e));}
+     if(token){say(errorText(e));feedback.textContent=errorText(e);}
+    }
+   }finally{saving=false;renderAuth();emit();if(panel.isConnected){select.disabled=cancel.disabled=false;saveButton.disabled=!select.value;}}
   };
  }
  function startBox(){
@@ -457,8 +474,8 @@ function mount(m,host){
    try{
     const result=await service.save(authToken,id,old,record);setData(result);dirty=false;toggle.checked=true;applyVisibility();say("Промяната е записана в публичния слой.");feedback.textContent="Промяната е записана в публичния слой.";
    }catch(e){
-    if(e.code==="permission")clearSession(errorText(e));
-    else{if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(err.code==="permission")clearSession(errorText(err));}}
+    if(expired(e))clearSession(errorText(e));
+    else{if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(expired(err))clearSession(errorText(err));}}
     say(errorText(e));feedback.textContent=errorText(e);}
    }finally{saving=false;renderAuth();emit();}
   };
