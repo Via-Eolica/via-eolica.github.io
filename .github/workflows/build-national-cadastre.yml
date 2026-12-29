@@ -1,0 +1,184 @@
+name: Build and verify national cadastre
+on:
+  push:
+    branches: [feature/national-cadastre-20261229]
+    paths:
+      - 'scripts/build-national-cadastre.py'
+      - 'scripts/cadastre_label_metrics.py'
+      - '.github/workflows/build-national-cadastre.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  REVISION: 296efca23147b49bfce72134bed9dbff382ee2f6
+  RELEASE: national-cadastre-20261229-v1
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            data/cadastre/national_report.csv
+            data/ekatte-2025.json
+            scripts/build-national-cadastre.py
+            scripts/cadastre_label_metrics.py
+          sparse-checkout-cone-mode: false
+      - run: |
+          curl -fL --retry 4 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$REVISION/manifest.json" -o /tmp/source.json
+          python3 scripts/build-national-cadastre.py index /tmp/source.json data/cadastre/national_report.csv data/ekatte-2025.json /tmp/index.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: national-index
+          path: /tmp/index.json
+          if-no-files-found: error
+  province:
+    needs: index
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        province: [BLG,BGS,VAR,VTR,VID,VRC,GAB,DOB,KRZ,KNL,LOV,MON,PAZ,PER,PVN,PDV,RAZ,RSE,SLS,SLV,SML,SFO,SOF,SZR,TGV,HKV,SHU,JAM]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/build-national-cadastre.py
+            scripts/cadastre_label_metrics.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: national-index
+          path: /tmp/index
+      - name: Fetch only the immutable source parts for this worker
+        env:
+          PROVINCE: ${{ matrix.province }}
+        run: |
+          set -euo pipefail
+          python3 scripts/build-national-cadastre.py paths /tmp/index/index.json "$PROVINCE" /tmp/paths.txt
+          git init /tmp/original
+          git -C /tmp/original remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -C /tmp/original config remote.origin.promisor true
+          git -C /tmp/original config remote.origin.partialclonefilter blob:none
+          git -C /tmp/original -c protocol.version=2 fetch --no-tags --filter=blob:none --depth=1 origin "$REVISION"
+          git -C /tmp/original sparse-checkout init --no-cone
+          git -C /tmp/original sparse-checkout set --no-cone --stdin < /tmp/paths.txt
+          git -C /tmp/original checkout --detach FETCH_HEAD
+          test "$(find /tmp/original/parts -name '*.geojsonl.gz' | wc -l)" -eq "$(wc -l < /tmp/paths.txt)"
+      - name: Install vector build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth=1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j2
+          sudo make -C /tmp/tippecanoe install
+          python3 -m pip install shapely mapbox-vector-tile
+      - name: Check every source shard and aggregate original AREA and classifications
+        env:
+          PROVINCE: ${{ matrix.province }}
+        run: |
+          python3 scripts/build-national-cadastre.py scan /tmp/index/index.json "$PROVINCE" /tmp/original /tmp/worker
+          rm -rf /tmp/original
+      - name: Build derived overview and representative points
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/result
+          cp /tmp/worker/province.json /tmp/result/
+          tippecanoe -P --force -Z 9 -z 10 -d 13 -D 13 -m 13 --drop-smallest-as-needed --maximum-tile-bytes=350000 --no-tiny-polygon-reduction -l parcels -o /tmp/overview.mbtiles /tmp/worker/overview.jsonl
+          rm /tmp/worker/overview.jsonl
+          tippecanoe -P --force -Z 0 -z 8 -d 11 -D 11 -m 11 --coalesce --reorder --drop-smallest-as-needed --maximum-tile-bytes=35000 --no-tiny-polygon-reduction -l parcels -o /tmp/far.mbtiles /tmp/worker/far.jsonl
+          rm /tmp/worker/far.jsonl
+          for pair in 'overview 9 10' 'far 0 8'; do
+            read -r name lo hi <<< "$pair"
+            python3 scripts/build-national-cadastre.py points "/tmp/$name.mbtiles" /tmp/worker/reps.jsonl /tmp/worker/province.json "$lo" "$hi" /tmp/points.jsonl
+            if test -s /tmp/points.jsonl; then
+              tippecanoe -P --force -Z "$lo" -z "$hi" -r1 --no-feature-limit --no-tile-size-limit -l scope_points -o /tmp/points.mbtiles /tmp/points.jsonl
+              tile-join --force --no-tile-size-limit -o "/tmp/result/$name.mbtiles" "/tmp/$name.mbtiles" /tmp/points.mbtiles
+            else
+              cp "/tmp/$name.mbtiles" "/tmp/result/$name.mbtiles"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: province-${{ matrix.province }}
+          path: /tmp/result/
+          compression-level: 0
+          if-no-files-found: error
+  combine:
+    needs: [index, province]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/build-national-cadastre.py
+            scripts/cadastre_label_metrics.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: national-index
+          path: /tmp/index
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: province-*
+          path: /tmp/provinces
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth=1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j2
+          sudo make -C /tmp/tippecanoe install
+          python3 -m pip install mapbox-vector-tile
+      - name: Combine all administrative workers into one national layer
+        run: |
+          python3 scripts/build-national-cadastre.py combine /tmp/index/index.json /tmp/provinces output
+          for name in overview far; do
+            tile-join --force --no-tile-size-limit -o "/tmp/national-$name.mbtiles" /tmp/provinces/province-*/"$name.mbtiles"
+          done
+          tile-join --force --no-tile-size-limit -o output/overview-axis.pmtiles /tmp/national-overview.mbtiles
+          tile-join --force --no-tile-size-limit -o output/overview-far.pmtiles /tmp/national-far.mbtiles
+      - name: Verify decoded scope and thematic codes at every zoom, size and checksums
+        run: |
+          python3 - <<'PY'
+          import gzip,sqlite3,json,mapbox_vector_tile
+          from pathlib import Path
+          m=json.load(open("output/manifest.json"))
+          scopes={r["code"] for r in m["settlements"]}
+          groups={k:{str(x["code"]) for x in m["classification"][k]} for k in ["purp","use","prop"]}
+          for name,filename,lo,hi,budget in [("overview","overview-axis.pmtiles",9,10,350000000),("far","overview-far.pmtiles",0,8,60000000)]:
+              f=Path("output")/filename
+              with f.open("rb") as h: header=h.read(127)
+              assert header[:8]==b"PMTiles\x03" and header[100]==lo and header[101]==hi
+              assert 1000<f.stat().st_size<budget,(filename,f.stat().st_size)
+              byzoom={z:set() for z in range(lo,hi+1)}
+              with sqlite3.connect("/tmp/national-"+name+".mbtiles") as db:
+                  for z,x,y,data in db.execute("SELECT zoom_level,tile_column,tile_row,tile_data FROM tiles"):
+                      assert len(data)<=5000000,(z,x,y,len(data))
+                      data=gzip.decompress(data) if data[:2]==b"\x1f\x8b" else data
+                      for layer,features in mapbox_vector_tile.decode(data).items():
+                          assert layer in ("parcels","scope_points"),layer
+                          for feat in features["features"]:
+                              p=feat["properties"]
+                              assert p["scope_ekatte"] in scopes
+                              for key in groups:
+                                  assert p[key+"code"] in groups[key],(key,p[key+"code"])
+                              if name=="far" or layer=="scope_points":
+                                  assert p["generalized"]==1 and "cadnum" not in p
+                              else:
+                                  assert p["cadnum"].startswith(p["scope_ekatte"]+".")
+                                  assert "label_angle" in p and "label_minzoom" in p
+                              byzoom[z].add(p["scope_ekatte"])
+              for z,actual in byzoom.items():assert actual==scopes,(name,z,len(scopes-actual),sorted(scopes-actual)[:20])
+              print("PASS",filename,f.stat().st_size,"bytes, all",len(scopes),"scope codes at each zoom",lo,hi)
+          PY
+          (cd output && sha256sum manifest.json scope-statistics.json overview-axis.pmtiles overview-far.pmtiles > SHA256SUMS.txt)
+      - name: Publish only after all national acceptance checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$RELEASE" output/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "National cadastre — 2026-12-29" --notes "Single national cadastre index and derived overview tiles; exact original geometries remain pinned to $REVISION. Full original-AREA statistics and all classifications verified against every source shard."
