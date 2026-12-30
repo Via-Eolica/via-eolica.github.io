@@ -18,21 +18,23 @@ m.on('load',()=>{
 });</script></body></html>`;
 // Synthetic software-test data only. No actual bird positions, identities or archive data.
 const crypto=require('node:crypto'),zlib=require('node:zlib');
-const gpsColumns=['id','source','source_keys','track_id','timestamp_utc','lon','lat','h_egm96_m','h_ellipsoid_m','behaviour_code','vertical_qc'];
+const gpsColumns=['id','source','source_keys','track_id','timestamp_utc','lon','lat','h_egm96_m','h_ellipsoid_m','dem_m','agl_m','behaviour_code','vertical_qc'];
 const gpsRows=[
- ['synthetic-a','rotics',['rotics'],'TEST:tag-a','2000-01-01T10:00:00Z',25.000,42.000,250,290,null,'dem_not_sampled'],
- ['synthetic-b','rotics',['rotics'],'TEST:tag-a','2000-01-01T10:01:00Z',25.001,42.001,300,340,null,'dem_not_sampled'],
- ['synthetic-c','kosova',['kosova'],'TEST:tag-b','2000-01-01T10:02:00Z',25.002,42.002,7000,7040,null,'height_review_high'],
- ['synthetic-d','niches',['niches'],'TEST:tag-c','2000-01-01T10:03:00Z',25.003,42.003,null,null,'TEST','no_confirmed_height']
+ ['synthetic-a','rotics',['rotics'],'TEST:tag-a','2000-01-01T10:00:00Z',25.000,42.000,250,290,100,150,null,'agl_checked'],
+ ['synthetic-b','rotics',['rotics'],'TEST:tag-a','2000-01-01T10:01:00Z',25.001,42.001,300,340,120,180,null,'agl_checked'],
+ ['synthetic-c','kosova',['kosova'],'TEST:tag-b','2000-01-01T10:02:00Z',25.002,42.002,7000,7040,1000,6000,null,'height_review_high'],
+ ['synthetic-d','niches',['niches'],'TEST:tag-c','2000-01-01T10:03:00Z',25.003,42.003,null,null,80,null,'TEST','no_confirmed_height'],
+ ['synthetic-e','kosova',['kosova'],'TEST:tag-d','2000-01-01T10:04:00Z',25.004,42.004,150,190,100,50,null,'agl_checked'],
+ ['synthetic-f','rotics',['rotics'],'TEST:tag-e','2000-01-01T10:05:00Z',25.005,42.005,90,130,100,-10,null,'height_review_below_dem']
 ];
 const gpsAssets=new Map();
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function gpsPart(name,data){const raw=Buffer.from(JSON.stringify(data)),gzip=zlib.gzipSync(raw);gpsAssets.set(name+'.gz',gzip);return {path:name,bytes:raw.length,sha256:hash(raw),count:data.length,remote_path:name+'.gz',compressed_bytes:gzip.length,compressed_sha256:hash(gzip)};}
-const gpsManifest={schema:'via-eolica-private-bird-gps-v1',private_only:true,branch:'bird-gps-private-2026-12-30',columns:gpsColumns,summary:{unique_points:4,altitude_confirmed:3,links_3d:1,sources:{rotics:['Synthetic A','TEST'],kosova:['Synthetic B','TEST'],niches:['Synthetic C','TEST']}},point_files:[gpsPart('gps-points-00.json',gpsRows)],link_files:[gpsPart('gps-links-00.json',[[0,1]])]};
+const gpsManifest={schema:'via-eolica-private-bird-gps-v1',private_only:true,branch:'bird-gps-agl-2026-12-30',columns:gpsColumns,summary:{unique_points:6,altitude_confirmed:5,agl_points:5,default_3d_points:3,links_3d:1,sources:{rotics:['Synthetic A','TEST'],kosova:['Synthetic B','TEST'],niches:['Synthetic C','TEST']}},point_files:[gpsPart('gps-points-00.json',gpsRows)],link_files:[gpsPart('gps-links-00.json',[[0,1]])]};
 gpsAssets.set('manifest.json',Buffer.from(JSON.stringify(gpsManifest)));
 const gpsHtml=`<!DOCTYPE html><html lang="bg"><meta charset="utf-8"><link rel="stylesheet" href="/maplibre.css"><style>body{margin:0}#panel{position:absolute;z-index:5;left:8px;top:8px;background:#fff;padding:6px;max-width:330px}#map{position:absolute;inset:0}</style><div id="map"></div><div id="panel"></div><script src="/maplibre.js"></script><script src="/three.js"></script><script src="/wind-parcels.js"></script><script>
-window.wxMode="3d";window.ST={};window.gpsRender={points:0,links:0,frames:0};window.mapErrors=[];
-const original=THREE.WebGLRenderer;THREE.WebGLRenderer=function(...a){const r=new original(...a),f=r.render.bind(r);r.render=function(scene,cam){for(const x of scene.children){if(x.isPoints)gpsRender.points=x.geometry.attributes.position.count;if(x.isLineSegments)gpsRender.links=x.geometry.attributes.position.count;}const v=f(scene,cam);if(r.info.render.calls>0)gpsRender.frames++;return v;};return r;};
+window.wxMode="3d";window.ST={};window.gpsRender={points:0,links:0,frames:0,width:0,animate:0,time:0,errors:[]};window.mapErrors=[];
+const original=THREE.WebGLRenderer;THREE.WebGLRenderer=function(...a){const r=new original(...a),f=r.render.bind(r);r.debug.onShaderError=(gl,program,vertex,fragment)=>gpsRender.errors.push(gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment));r.render=function(scene,cam){gpsRender.points=gpsRender.links=0;for(const x of scene.children){if(x.isPoints)gpsRender.points=x.geometry.attributes.position.count;if(x.userData.veBirdGpsLineQuads){gpsRender.links=x.userData.segmentCount;gpsRender.vertices=x.geometry.attributes.position.count;gpsRender.width=x.material.uniforms.uWidth.value;gpsRender.animate=x.material.uniforms.uAnimate.value;gpsRender.time=x.material.uniforms.uTime.value;}}const v=f(scene,cam);if(r.info.render.calls>0)gpsRender.frames++;return v;};return r;};
 window.m=new maplibregl.Map({container:"map",style:{version:8,sources:{},layers:[{id:"background",type:"background",paint:{"background-color":"#273845"}}]},center:[25.001,42.001],zoom:13,pitch:55,attributionControl:false,renderWorldCopies:false});
 m.on("error",e=>mapErrors.push(e.error?.message||String(e.error||e)));
 window.fixtureToken="";window.auth=()=>fixtureToken;window.startGps=()=>window.editor=veMountPrivateBirdGPS(m,document.getElementById("panel"),auth,()=>{fixtureToken="";editor?.dispose();});m.on("load",()=>window.gpsReady=true);
@@ -40,7 +42,7 @@ window.fixtureToken="";window.auth=()=>fixtureToken;window.startGps=()=>window.e
 async function verifyPrivateGps(browser,base){
  const p=await browser.newPage({viewport:{width:1000,height:700}});let api=0,unexpected=0;const pageErrors=[];p.on('pageerror',e=>pageErrors.push(e.message));
  await p.route('**/*',async r=>{const req=r.request(),u=new URL(req.url());if(u.origin===base)return r.continue();
-  if(u.origin==='https://api.github.com'&&u.pathname.startsWith('/repos/'+REPO+'/contents/')&&u.searchParams.get('ref')==='bird-gps-private-2026-12-30'){
+  if(u.origin==='https://api.github.com'&&u.pathname.startsWith('/repos/'+REPO+'/contents/')&&u.searchParams.get('ref')==='bird-gps-agl-2026-12-30'){
    const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'authorization,accept'};if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
    api++;assert.equal(req.headers().authorization,'Bearer github_pat_synthetic_fixture');assert.equal(req.headers().accept,'application/vnd.github.raw+json');
    const name=u.pathname.split('/').at(-1);assert.ok(gpsAssets.has(name));return r.fulfill({status:200,contentType:'application/octet-stream',body:gpsAssets.get(name),headers});
@@ -53,10 +55,17 @@ async function verifyPrivateGps(browser,base){
   await p.evaluate(()=>{ST.shared=null;startGps();});assert.equal(api,0);
   await p.getByText('GPS на птици · личен 3D слой',{exact:true}).click();
   await p.getByRole('button',{name:'Зареди от частното хранилище'}).click();
-  await p.waitForFunction(()=>gpsRender.points===2&&gpsRender.links===2&&gpsRender.frames>0&&m.getSource('ve-private-bird-gps-footprints'));
+  await p.waitForFunction(()=>gpsRender.points===3&&gpsRender.links===1&&gpsRender.vertices===6&&gpsRender.width>1&&gpsRender.animate===1&&gpsRender.frames>0&&m.getSource('ve-private-bird-gps-footprints'));
   assert.equal(api,3);assert.equal(await p.evaluate(()=>m.getLayoutProperty('ve-private-bird-gps-footprints-known','visibility')),'none');
-  await p.getByLabel('GPS източник',{exact:true}).selectOption('kosova');await p.getByLabel('Покажи височини за проверка (под 0 / над 6000 m)').check();await p.waitForFunction(()=>gpsRender.points===1);
+  const t=await p.evaluate(()=>gpsRender.time);await p.waitForFunction(t=>gpsRender.time>t+.1,t);
+  await p.getByLabel('Анимирай посоката на връзките').uncheck();await p.waitForFunction(()=>gpsRender.animate===0);
+  await p.getByLabel('GPS източник',{exact:true}).selectOption('kosova');await p.getByLabel('Покажи височини за проверка (само 2D)').check();await p.waitForFunction(()=>gpsRender.points===1&&gpsRender.links===0);
+  await p.waitForFunction(()=>document.querySelector('#vePrivateBirdGPS [role=status]').textContent.includes('2 GPS точки'));
   await p.getByLabel('GPS източник',{exact:true}).selectOption('');await p.waitForFunction(()=>gpsRender.points===3);
+  await p.getByLabel('AGL от (m)').fill('100');await p.getByLabel('AGL от (m)').press('Tab');await p.waitForFunction(()=>gpsRender.points===2&&gpsRender.links===1);
+  await p.getByLabel('AGL от (m)').fill('');await p.getByLabel('AGL от (m)').press('Tab');await p.waitForFunction(()=>gpsRender.points===3);
+  assert.deepEqual(await p.evaluate(()=>gpsRender.errors),[]);
+
   await p.evaluate(()=>{wxMode='2d';m.setPitch(0);m.triggerRepaint();});await p.waitForFunction(()=>m.getLayoutProperty('ve-private-bird-gps-footprints-known','visibility')==='visible');
   await p.evaluate(()=>{wxMode='3d';m.setPitch(55);m.setStyle({version:8,sources:{},layers:[{id:'new-bg',type:'background',paint:{'background-color':'#273845'}}]},{diff:false});});
   await p.waitForFunction(()=>m.getLayer('ve-private-bird-gps')&&m.getLayer('ve-private-bird-gps-footprints-known')&&m.getLayoutProperty('ve-private-bird-gps-footprints-known','visibility')==='none');
