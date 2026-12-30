@@ -1,3 +1,140 @@
+/* Private data loader. No bird data is bundled here. Intended for Via Eolica's
+   authenticated private route only. Keep the data files in the private repository. */
+(function(root){
+"use strict";
+const REPO="ladenspark-beep/Via-Eolica",BRANCH="bird-gps-private-2026-12-30",SCHEMA="via-eolica-private-bird-gps-v1";
+const ID="ve-private-bird-gps",POINTS=ID+"-footprints",KNOWN=POINTS+"-known",UNKNOWN=POINTS+"-unknown",COLORS={rotics:0x00d9ff,kosova:0x00df87,niches:0xffbd42,eight_stork:0xc2a2ff,argos_stork:0xff7f9d};
+const route=()=>{const q=new URLSearchParams(root.location?.search||"");return q.get("private")==="1"&&!q.has("v")&&!root.ST?.shared&&!root.VeShareCodec?.hasShare?.(root.location);};
+const fc=features=>({type:"FeatureCollection",features});
+function validateManifest(m){
+ if(m?.schema!==SCHEMA||m.private_only!==true||m.branch!==BRANCH||!Array.isArray(m.columns)||new Set(m.columns).size!==m.columns.length||!["id","source","source_keys","track_id","timestamp_utc","lon","lat","h_egm96_m","h_ellipsoid_m","behaviour_code"].every(k=>m.columns.includes(k)))throw Error("Invalid private GPS manifest");
+ const files=[...m.point_files,...m.link_files],seen=new Set();
+ if(!files.length||files.some(f=>!/^gps-(points|links)-\d{2}\.json$/.test(f.path)||seen.has(f.path)||(seen.add(f.path),false)||!Number.isInteger(f.bytes)||f.bytes<2||f.bytes>5e6||!/^[a-f0-9]{64}$/.test(f.sha256)||!Number.isInteger(f.count)||f.count<0))throw Error("Invalid file table");
+ if(m.point_files.some(f=>!f.path.startsWith("gps-points-"))||m.link_files.some(f=>!f.path.startsWith("gps-links-")))throw Error("Incorrect file type");
+ return m;
+}
+function decode(m,arrays){
+ const rows=arrays.slice(0,m.point_files.length).flat(),links=arrays.slice(m.point_files.length).flat(),seen=new Set();
+ if(rows.length!==m.summary.unique_points||links.length!==m.summary.links_3d)throw Error("Record count mismatch");
+ const points=rows.map(r=>{
+  if(!Array.isArray(r)||r.length!==m.columns.length)throw Error("Invalid row");
+  const p=Object.fromEntries(m.columns.map((k,i)=>[k,r[i]]));
+  if(typeof p.id!=="string"||seen.has(p.id)||!Object.hasOwn(COLORS,p.source)||!Array.isArray(p.source_keys)||typeof p.track_id!=="string"||!Number.isFinite(Date.parse(p.timestamp_utc))||!Number.isFinite(p.lon)||!Number.isFinite(p.lat)||p.lon<22||p.lon>29||p.lat<41||p.lat>45||!(p.h_egm96_m===null||Number.isFinite(p.h_egm96_m)))throw Error("Invalid GPS row");
+  seen.add(p.id);return p;
+ });
+ if(points.filter(p=>p.h_egm96_m!==null).length!==m.summary.altitude_confirmed)throw Error("Height count mismatch");
+ for(const v of links){if(!Array.isArray(v)||v.length!==2||!v.every(i=>Number.isSafeInteger(i)&&i>=0&&i<points.length)||v[1]!==v[0]+1||points[v[0]].track_id!==points[v[1]].track_id||v.some(i=>points[i].h_egm96_m===null))throw Error("Invalid sample connections");}
+ return {manifest:m,points,links};
+}
+async function loadFiles(read){
+ const parse=b=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(b));
+ const m=validateManifest(parse(await read("manifest.json")));
+ const arrays=[],files=[...m.point_files,...m.link_files];for(let i=0;i<files.length;i+=4){
+  const batch=await Promise.all(files.slice(i,i+4).map(async f=>{
+  const b=await read(f.path,f);if(b.byteLength!==f.bytes)throw Error("Size mismatch "+f.path);
+  const digest=Array.from(new Uint8Array(await root.crypto.subtle.digest("SHA-256",b)),v=>v.toString(16).padStart(2,"0")).join("");
+  if(digest!==f.sha256)throw Error("Hash mismatch "+f.path);
+  const a=parse(b);if(!Array.isArray(a)||a.length!==f.count)throw Error("Count mismatch "+f.path);return a;
+  }));arrays.push(...batch);
+ }return decode(m,arrays);
+}
+function remoteRead(auth,signal){
+ return async (path,meta)=>{
+  const token=auth();if(!route()||!token)throw Error("Private session required");
+  if(!/^(?:manifest\.json|gps-(?:points|links)-\d{2}\.json)$/.test(path))throw Error("Invalid path");
+  const remotePath=path==="manifest.json"?path:path+".gz";
+  if(meta&&meta.remote_path!==remotePath)throw Error("Invalid compressed file path");
+  const url="https://api.github.com/repos/"+REPO+"/contents/"+remotePath+"?ref="+BRANCH;
+  const r=await root.fetch(url,{headers:{Accept:"application/vnd.github.raw+json",Authorization:"Bearer "+token},cache:"no-store",redirect:"error",signal});
+  if(!r.ok){const e=Error("Private repository HTTP "+r.status);e.status=r.status;throw e;}if(!route()||auth()!==token)throw Error("Private session closed");
+  const bytes=new Uint8Array(await r.arrayBuffer());
+  if(path==="manifest.json")return bytes;
+  if(!meta||bytes.byteLength!==meta.compressed_bytes||!/^[a-f0-9]{64}$/.test(meta.compressed_sha256))throw Error("Compressed size mismatch");
+  const digest=Array.from(new Uint8Array(await root.crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
+  if(digest!==meta.compressed_sha256)throw Error("Compressed hash mismatch");
+  if(!root.DecompressionStream)throw Error("Браузърът не поддържа gzip. Използвайте локалната папка.");
+  const output=await new Response(new Blob([bytes]).stream().pipeThrough(new root.DecompressionStream("gzip"))).arrayBuffer();
+  if(!route()||auth()!==token)throw Error("Private session closed");
+  return new Uint8Array(output);
+ };
+}
+function filtered(data,{source="",track="",start="",end="",includeReview=false}={}){
+ const chosen=new Set();
+ data.points.forEach((p,i)=>{const d=p.timestamp_utc.slice(0,10);if((includeReview||!p.vertical_qc?.startsWith("height_review"))&&(!source||p.source_keys.includes(source))&&(!track||p.track_id===track)&&(!start||d>=start)&&(!end||d<=end))chosen.add(i);});
+ return {indices:[...chosen],links:data.links.filter(l=>chosen.has(l[0])&&chosen.has(l[1]))};
+}
+function mount(map,host,auth,onExpired){
+ if(!route()||!auth())return null;
+ const abort=new AbortController(),doc=root.document,T=root.THREE,ML=root.maplibregl;
+ let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,popup=null;
+ const make=(tag,label)=>{const e=doc.createElement(tag);if(label)e.textContent=label;return e;};
+ const panel=make("details");panel.id="vePrivateBirdGPS";panel.append(make("summary","GPS на птици · личен 3D слой"));
+ const body=make("div");body.style.cssText="display:grid;gap:7px;min-width:0;margin:6px 0";
+ const status=make("small","Данните не се зареждат автоматично.");status.setAttribute("role","status");
+ const remote=make("button","Зареди от частното хранилище");remote.type="button";
+ const local=make("input");local.type="file";local.multiple=true;local.setAttribute("webkitdirectory","");local.setAttribute("aria-label","Избери локална папка private-branch");const ll=make("label","Или избери локалната папка private-branch");ll.append(local);
+ const source=make("select"),track=make("select"),start=make("input"),end=make("input");start.type=end.type="date";
+ source.setAttribute("aria-label","GPS източник");track.setAttribute("aria-label","Предавател / серия");start.setAttribute("aria-label","От дата");end.setAttribute("aria-label","До дата");
+ const opt=(s,v,l)=>{const o=make("option",l);o.value=v;s.append(o);};
+ const check=(caption,initial)=>{const l=make("label"),c=make("input");c.type="checkbox";c.checked=initial;l.append(c,doc.createTextNode(" "+caption));return [l,c];};
+ const [visL,visible]=check("Покажи GPS",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",true),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без потвърдена височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (под 0 / над 6000 m)",false);
+ const zoom=make("button","Обхват на избраните GPS");zoom.type="button";const clear=make("button","Изчисти личния GPS слой");clear.type="button";
+ const note=make("small","Z: EGM96 надморска височина, без вертикално преувеличаване. Не е височина над терена. Линиите са условни връзки между измервания, не непрекъснат полет.");
+ const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,source,track,start,end,linksL,footL,unknownL,reviewL,zoom,clear,note);
+ body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
+ function active(){return !disposed&&route()&&!!auth()&&!!db&&visible.checked;}
+ function remove(){
+  popup?.remove();popup=null;
+  for(const id of [ID,KNOWN,UNKNOWN])if(map.getLayer(id))map.removeLayer(id);
+  if(map.getSource(POINTS))map.removeSource(POINTS);
+ }
+ function disposeGeometry(){for(const g of geometry)g.dispose();geometry=[];if(pointObject){scene?.remove(pointObject);pointObject.material.dispose();pointObject=null;}if(lineObject){scene?.remove(lineObject);lineObject.material.dispose();lineObject=null;}}
+ const layer={id:ID,type:"custom",renderingMode:"3d",
+ onAdd(m,gl){if(!T||!ML)return;scene=new T.Scene();camera=new T.Camera();renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});renderer.autoClear=false;rebuild3d();},
+ render(gl,matrix){if(!active()||!renderer||root.wxMode!=="3d"||!originMatrix)return;const mat=matrix?.defaultProjectionData?.mainMatrix||matrix;if(!mat||mat.length!==16)return;camera.projectionMatrix.fromArray(mat).multiply(originMatrix);renderer.resetState();renderer.render(scene,camera);},
+ onRemove(){disposeGeometry();renderer?.dispose();scene=camera=renderer=originMatrix=null;}
+ };
+ let view={indices:[],links:[]};
+ function rebuild3d(){
+  if(!scene||!db)return;disposeGeometry();
+  const indices=view.indices.filter(i=>db.points[i].h_egm96_m!==null);if(!indices.length){originMatrix=null;return;}
+  const first=db.points[indices[0]],base=ML.MercatorCoordinate.fromLngLat([first.lon,first.lat],0),xy=i=>{const p=db.points[i],v=ML.MercatorCoordinate.fromLngLat([p.lon,p.lat],p.h_egm96_m);return [v.x-base.x,v.y-base.y,v.z];};
+  originMatrix=new T.Matrix4().makeTranslation(base.x,base.y,0);
+  const pos=[],col=[];for(const i of indices){pos.push(...xy(i));const c=new T.Color(COLORS[db.points[i].source]);col.push(c.r,c.g,c.b);}
+  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(pos,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));geometry.push(g);
+  pointObject=new T.Points(g,new T.PointsMaterial({vertexColors:true,size:4,sizeAttenuation:false}));pointObject.frustumCulled=false;scene.add(pointObject);
+  if(showLinks.checked&&view.links.length){const a=[],b=[];for(const [i,j] of view.links){a.push(...xy(i),...xy(j));const c=new T.Color(COLORS[db.points[i].source]);b.push(c.r,c.g,c.b,c.r,c.g,c.b);}
+   const lg=new T.BufferGeometry();lg.setAttribute("position",new T.Float32BufferAttribute(a,3));lg.setAttribute("color",new T.Float32BufferAttribute(b,3));geometry.push(lg);lineObject=new T.LineSegments(lg,new T.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.50,depthWrite:false}));lineObject.frustumCulled=false;scene.add(lineObject);}
+ }
+ function sync(){
+  if(!active()){remove();return;}
+  view=filtered(db,{source:source.value,track:track.value,start:start.value,end:end.value,includeReview:review.checked});
+  const data=fc(view.indices.map(i=>{const p=db.points[i];return {type:"Feature",id:i,geometry:{type:"Point",coordinates:[p.lon,p.lat]},properties:{idx:i,hasZ:p.h_egm96_m!==null,color:"#"+COLORS[p.source].toString(16).padStart(6,"0")}};}));
+  if(!map.getSource(POINTS))map.addSource(POINTS,{type:"geojson",data});else map.getSource(POINTS).setData(data);
+  if(!map.getLayer(KNOWN))map.addLayer({id:KNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],true],paint:{"circle-color":["get","color"],"circle-radius":3,"circle-opacity":0.65}});
+  if(!map.getLayer(UNKNOWN))map.addLayer({id:UNKNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],false],paint:{"circle-color":"#a8a8a8","circle-radius":3,"circle-stroke-width":1,"circle-stroke-color":"#333333","circle-opacity":0.8}});
+  if(T&&ML&&!map.getLayer(ID))map.addLayer(layer);
+  viewVisibility();rebuild3d();map.triggerRepaint();
+  const zCount=view.indices.reduce((sum,i)=>sum+(db.points[i].h_egm96_m!==null?1:0),0);status.textContent=view.indices.length.toLocaleString("bg-BG")+" GPS точки · "+zCount.toLocaleString("bg-BG")+" с Z · "+view.links.length.toLocaleString("bg-BG")+" връзки.";
+ }
+ function viewVisibility(){if(!active()){if(db)remove();return;}const set=(id,value)=>{if(map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!==value)map.setLayoutProperty(id,"visibility",value);};set(KNOWN,root.wxMode!=="3d"||footprints.checked||!T?"visible":"none");set(UNKNOWN,unknown.checked?"visible":"none");}
+ function click(e){if(!active()||root.wxRulerOn||root.wxAreaMode||e.originalEvent?.shiftKey||e.defaultPrevented)return;const layers=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");if(!layers.length)return;
+ const f=map.queryRenderedFeatures(e.point,{layers})[0];if(!f)return;const p=db.points[Number(f.properties.idx)];if(!p)return;
+ const box=make("div");for(const [k,v] of [["Бял щъркел",p.track_id],["UTC",p.timestamp_utc],["Източник",p.source_keys.join(", ")],["GPS елипсоид (m)",p.h_ellipsoid_m],["EGM96 (m)",p.h_egm96_m],["Над терена (m)",p.agl_m],["Контрол на височината",p.vertical_qc],["Скорост m/s",p.ground_speed_mps],["Поведение (код)",p.behaviour_code]]){box.append(make("div",k+": "+(v??"неуточнено")));}popup?.remove();popup=new ML.Popup({maxWidth:"300px"}).setLngLat([p.lon,p.lat]).setDOMContent(box).addTo(map);}
+ async function load(read){if(!route()||!auth()||disposed||loading)return;loading=true;const g=++generation;remote.disabled=local.disabled=true;status.textContent="Проверка и зареждане на личния архив…";try{
+  const result=await loadFiles(read);if(disposed||g!==generation||!route()||!auth())return;remove();db=result;source.replaceChildren();track.replaceChildren();opt(source,"","Всички източници");for(const [k,a] of Object.entries(db.manifest.summary.sources))opt(source,k,a[0]);opt(track,"","Всички серии");for(const id of [...new Set(db.points.map(p=>p.track_id))].sort())opt(track,id,id);start.value=end.value="";controls.style.display="grid";if(!registered){map.on("style.load",sync);map.on("moveend",viewVisibility);map.on("idle",viewVisibility);map.on("click",click);registered=true;}sync();
+ }catch(e){if(!disposed&&g===generation){status.textContent="GPS: "+e.message;if(e.status===401)onExpired?.();}}finally{loading=false;if(!disposed){remote.disabled=local.disabled=false;}}}
+ remote.onclick=()=>load(remoteRead(auth,abort.signal));
+ local.onchange=()=>{const files=new Map([...local.files].map(f=>[f.name,f]));load(async name=>{const f=files.get(name);if(!f)throw Error("Липсва "+name);return new Uint8Array(await f.arrayBuffer());});};
+ for(const c of [visible,source,track,start,end,showLinks,footprints,unknown,review])c.onchange=sync;
+ zoom.onclick=()=>{if(!active()||!view.indices.length)return;const b=new ML.LngLatBounds();for(const i of view.indices){const p=db.points[i];b.extend([p.lon,p.lat]);}map.fitBounds(b,{padding:50,maxZoom:14});};
+ clear.onclick=()=>{generation++;db=null;view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
+ return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",viewVisibility);map.off?.("idle",viewVisibility);map.off?.("click",click);registered=false;}db=null;view={indices:[],links:[]};local.value="";panel.remove();}};
+}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,remoteRead,route};return;}
+root.veMountPrivateBirdGPS=mount;
+})(typeof window==="object"?window:globalThis);
+
 /* Via Eolica — publicly visible, owner-edited wind-development parcel layer.
  * Original verified geometry only. The private source is edited by its owner;
  * public visitors read an independently synchronized mirror. Credentials stay in page memory. */
@@ -734,7 +871,7 @@ function mount(m,host){
  // The private route opens the owner editor; public visitors have read-only access.
  if(new URLSearchParams(root.location.search).get("private")!=="1")return mountPublic(m,host);
  if(root.veWindParcels)return root.veWindParcels;
- let collection=blank(),sha=null,loaded=false,token="",saving=false,loading=false,authBusy=false,generation=0,historyEditor=null,registryEditor=null;
+ let collection=blank(),sha=null,loaded=false,token="",saving=false,loading=false,authBusy=false,generation=0,historyEditor=null,registryEditor=null,birdGpsEditor=null;
  const service=remote((...args)=>root.fetch(...args)),listeners=new Set();
  const emit=()=>{for(const fn of [...listeners])fn();};
  const section=node("section");section.className="psec";section.id="veWindParcelsPanel";section.hidden=true;section.style.display="none";
@@ -786,7 +923,7 @@ function mount(m,host){
  }
  const expired=e=>e?.code==="permission"&&e.status===401;
  function clearSession(message){
-  historyEditor?.dispose();historyEditor=null;registryEditor?.dispose();registryEditor=null;
+  historyEditor?.dispose();historyEditor=null;registryEditor?.dispose();registryEditor=null;birdGpsEditor?.dispose();birdGpsEditor=null;
   ++generation;token="";password.value="";collection=blank();sha=null;loaded=false;toggle.checked=false;
   cancelBox();clearClickNotice();restoreBoxZoom();
   // Do not retain classified geometries in the map or any popup after logout.
@@ -841,6 +978,7 @@ function mount(m,host){
    toggle.checked=true;clickToggle.checked=true;disableBoxZoom();applyVisibility();section.hidden=false;section.style.display="";host.append(section);
    historyEditor=mountPrivateHistory(m,section,()=>token,openLayerMenu,()=>clearSession(MSG.expired),renderAuth);
    registryEditor=mountPrivateRegistry(m,host,()=>token,()=>clearSession(MSG.expired));
+   birdGpsEditor=root.veMountPrivateBirdGPS?.(m,host,()=>token,()=>clearSession(MSG.expired));
    modal.hidden=true;modal.style.display="none";loginStatus.textContent="";say("Правото за запис в личния слой е потвърдено.");
    setTimeout(openLayerMenu,0);
   }catch(e){clearSession(errorText(e));}
@@ -994,7 +1132,7 @@ function mount(m,host){
   if(!token||!loaded||saving||authBusy||drag||root.wxRulerOn||root.wxAreaMode||(!multiple&&!clickToggle.checked)||event?.button>0||!point)return false;
   // Explicit historical-point placement and private registry/point popups
   // keep their priority for an ordinary click. Shift is parcel-only.
-  if(!multiple&&(historyEditor?.ownsClick?.(point)||registryEditor?.ownsClick?.(point)))return false;
+  if(!multiple&&(historyEditor?.ownsClick?.(point)||registryEditor?.ownsClick?.(point)||birdGpsEditor?.ownsClick?.(point)))return false;
   try{
    const marked=hit(point),markedID=String(marked?.properties?.cadnum||""),record=markedID?at(collection,markedID):null;
    const readyCode=boxSelector?.ready()||(!boxSelector?"boxLoading":null);
@@ -1087,7 +1225,7 @@ function mount(m,host){
  }
  const safeEnsure=()=>{try{ensure();}catch(_){}};
  m.on("style.load",safeEnsure);m.on("idle",()=>{if(!m.getLayer(FILL))safeEnsure();});
- root.veWindParcels={editor:true,hit,isHit,popupContent,handleParcelClick,setBoxSelector(selector){boxSelector=selector;},invalidateBoxSelection,isBoxSelecting:()=>!!drag,reset(){cancelBox();toggle.checked=false;applyVisibility();historyEditor?.reset();registryEditor?.reset();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
+ root.veWindParcels={editor:true,hit,isHit,popupContent,handleParcelClick,setBoxSelector(selector){boxSelector=selector;},invalidateBoxSelection,isBoxSelecting:()=>!!drag,reset(){cancelBox();toggle.checked=false;applyVisibility();historyEditor?.reset();registryEditor?.reset();birdGpsEditor?.reset();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
  root.addEventListener("focus",()=>{if(token&&!document.hidden)reload();});
  // A back/forward-cached page must never resurrect an unlocked private session.
  root.addEventListener("pagehide",()=>{if(token)clearSession();});
