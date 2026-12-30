@@ -5,7 +5,7 @@ const {encode,OWNER,REPO,PUBLIC_REPO}=require('../wind-parcels.js');
 // Pure animation math verified using the first (GPS) adapter, separate from the existing editor CommonJS export.
 const vm=require('node:vm');const adapter=fs.readFileSync(require.resolve('../wind-parcels.js'),'utf8').split('})(typeof window==="object"?window:globalThis);')[0]+'})(typeof window==="object"?window:globalThis);';
 const sandbox={module:{exports:{}},URLSearchParams,atob};vm.runInNewContext(adapter,sandbox);
-const {makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonClock,commonFactor,trackOffset,inverseProgress,lineKDE,kdeRGBA}=sandbox.module.exports;
+const {makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonClock,commonFactor,trackOffset,inverseProgress,lineKDE,pointKDE,authorFlight,classifyFlight,selectTrajectoryPoints,kdeRGBA}=sandbox.module.exports;
 const pos=(lon,speed,sec=0,id='synthetic-track',year=2000)=>({lon,lat:42,h_egm96_m:200,track_id:id,source:'rotics',ground_speed_mps:speed,timestamp_utc:new Date(Date.UTC(year,2,1)+sec*1000).toISOString()});
 const ps=[pos(25,2,0),pos(25.001,4,60),pos(25.002,4,180),pos(25.003,null,240),pos(25.004,4,600),pos(25.005,4,900),pos(25.006,5,0,'synthetic-other',2001),pos(25.007,5,1800,'synthetic-other',2001),pos(25.008,5,100000),pos(25.009,5,100300)];
 const md=(ps,i,j)=>[i,j,0,0,0,horizontalDistance(ps[i],ps[j]),[1000,1000]];
@@ -41,6 +41,27 @@ assert.equal(lineKDE(kps,[],5),null);assert.equal(lineKDE(kps,[[0,0]],5),null);
 assert.ok(lineKDE(kps,[[0,1]],2).max>lineKDE(kps,[[0,1]],10).max);
 const one=lineKDE(kps,[[0,2]],5),split=lineKDE(kps,[[0,1],[1,2]],5);assert.ok(Math.abs(one.total-split.total)<.0001);assert.ok(Math.abs(one.max-split.max)<.01*one.max);
 console.log('PASS: line-length Gaussian KDE, physical km/km² grid, mass conservation, bandwidth settings, no extra geometry from gaps or point frequency.');
+
+// Point KDE counts each endpoint exactly once (not each link or simulated node).
+for(const bandwidth of [.25,.5,1,2,5,10,20]){
+ const g=pointKDE(kps,[0,1,1,2],bandwidth),mass=g.values.reduce((a,b)=>a+b,0)*g.cell*g.cell;
+ assert.equal(g.total,3);assert.ok(Math.abs(mass-3)<1e-8);assert.ok(g.east-g.west<200);
+ assert.equal(g.cell,Math.min(1,bandwidth/2));assert.ok(g.values.every(v=>Number.isFinite(v)&&v>=0));
+}
+assert.equal(pointKDE(kps,[],1),null);
+const sample=(t,h,hd,code=null,source='niches',speed=10,agl=150)=>({...pos(25+t/1e6,speed,t),h_egm96_m:h,agl_m:agl,heading_deg:hd,source_keys:[source],behaviour_code:code});
+const observed=[sample(0,200,0,'3'),sample(300,350,50,'3'),sample(600,500,90,'3'),sample(0,400,40,'3'),sample(300,250,42,'3'),sample(0,200,0,'2'),sample(300,350,90,'2'),sample(0,200,0,'4'),sample(300,350,90,'4'),sample(0,200,0,null,'rotics'),sample(300,350,90,null,'rotics'),sample(0,400,40,null,'kosova'),sample(300,250,42,null,'kosova'),sample(0,200,0,'3'),sample(600,500,90,'3'),sample(0,200,0,'2','rotics'),sample(0,200,0,null,'rotics'),sample(300,205,2,null,'rotics'),sample(0,200,0,null,'rotics',10,10),sample(300,350,90,null,'rotics',10,10)];
+const obsLinks=[[0,1],[1,2],[3,4],[5,6],[7,8],[9,10],[11,12],[13,14],[16,17],[18,19]];
+const classes=classifyFlight(observed,obsLinks);
+assert.equal(classes.get(1).mode,'soaring');assert.equal(classes.get(1).evidence,'author+gps');
+assert.equal(classes.get(3).mode,'gliding');assert.equal(classes.get(5).mode,'active');assert.equal(classes.get(7).mode,'nonflight');
+assert.equal(classes.get(9).mode,'soaring');assert.equal(classes.get(9).evidence,'gps');assert.equal(classes.get(12).mode,'gliding');
+assert.equal(classes.get(13).mode,'passive');assert.equal(classes.get(15),undefined);assert.equal(classes.get(16).mode,'unknown');assert.equal(classes.get(18).mode,'unknown');
+assert.equal(authorFlight(observed[15]),null);
+const sel=selectTrajectoryPoints(obsLinks,classes,'soaring');assert.equal(sel.indices.length,5);assert.equal(sel.counts.get('active'),2);
+assert.equal(selectTrajectoryPoints(obsLinks,classes).indices.length,19);
+assert.deepEqual(Array.from(selectTrajectoryPoints([[0,1]],classes,'gliding').indices),[]);
+console.log('PASS: point Gaussian KDE mass conservation and unique trajectory endpoints; author codes, GPS-only conservative modes, insufficient interval, low AGL and unresolved behavior.');
 assert.equal(sandbox.module.exports.volumeKDE,undefined);
 assert.ok(!/kde3d-meta|bird-gps-kde3d|veBirdGpsVolume/.test(adapter));
 console.log('PASS: shared actual GPS intervals, single factor, cumulative finished tracks, held gaps, seasonal and historical chronology, DEM model and 50 km trail.');
@@ -62,7 +83,7 @@ m.on('load',()=>{
 const crypto=require('node:crypto'),zlib=require('node:zlib');
 const gpsColumns=['id','source','source_keys','track_id','timestamp_utc','lon','lat','h_egm96_m','h_ellipsoid_m','dem_m','agl_m','ground_speed_mps','behaviour_code','vertical_qc'];
 const gpsRows=[
- ['synthetic-a','rotics',['rotics'],'TEST:tag-a','2000-01-01T10:00:00Z',25.000,42.000,250,290,100,150,2,null,'agl_checked'],
+ ['synthetic-a','rotics',['rotics','niches'],'TEST:tag-a','2000-01-01T10:00:00Z',25.000,42.000,250,290,100,150,2,'2','agl_checked'],
  ['synthetic-b','rotics',['rotics'],'TEST:tag-a','2000-01-01T10:01:00Z',25.001,42.001,300,340,120,180,4,null,'agl_checked'],
  ['synthetic-c','kosova',['kosova'],'TEST:tag-b','2000-01-01T10:02:00Z',25.002,42.002,7000,7040,1000,6000,10,null,'height_review_high'],
  ['synthetic-d','niches',['niches'],'TEST:tag-c','2000-01-01T10:03:00Z',25.003,42.003,null,null,80,null,null,'TEST','no_confirmed_height'],
@@ -157,7 +178,7 @@ async function verifyPrivateGps(browser,base){
   await p.getByLabel('Kernel density на траекториите').check();
   await p.waitForFunction(([id,src])=>m.getLayer(id)?.type==='raster'&&m.isSourceLoaded(src),[kdeId,kdeSrc]);
   assert.equal(await p.evaluate(id=>m.getPaintProperty(id,'raster-opacity'),kdeId),.75);
-  await p.getByLabel('Непрозрачност на KDE').evaluate(e=>{e.value='40';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await p.getByLabel('Непрозрачност на KDE',{exact:true}).evaluate(e=>{e.value='40';e.dispatchEvent(new Event('input',{bubbles:true}));});
   assert.equal(await p.evaluate(id=>m.getPaintProperty(id,'raster-opacity'),kdeId),.4);
   await p.getByLabel('Покажи всички GPS точки').uncheck();await p.waitForFunction(()=>gpsRender.points===0);assert.equal(await p.evaluate(id=>!!m.getLayer(id),kdeId),true);
   await p.getByLabel('Покажи всички GPS точки').check();
@@ -168,17 +189,44 @@ async function verifyPrivateGps(browser,base){
   await p.getByLabel('GPS източник',{exact:true}).selectOption('');await p.waitForFunction(src=>m.isSourceLoaded(src),kdeSrc);
   await p.getByLabel('Kernel density на траекториите').uncheck();await p.waitForFunction(src=>!m.getSource(src),kdeSrc);
   await p.getByLabel('Kernel density на траекториите').check();await p.waitForFunction(src=>m.isSourceLoaded(src),kdeSrc);
+
+  const pk='ve-private-bird-gps-point-kde',pkSrc=pk+'-image';
+  assert.equal(await p.evaluate(id=>!!m.getSource(id),pkSrc),false);
+  await p.getByLabel('Kernel density на GPS точките по траекториите',{exact:true}).check();
+  await p.waitForFunction(([id,src])=>m.getLayer(id)?.type==='raster'&&m.isSourceLoaded(src),[pk,pkSrc]);
+  await p.getByText('2 уникални GPS точки · клетка 500 m',{exact:true}).waitFor();
+  await p.getByLabel('Непрозрачност на KDE на точки',{exact:true}).evaluate(e=>{e.value='33';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  assert.equal(await p.evaluate(id=>m.getPaintProperty(id,'raster-opacity'),pk),.33);
+  await p.getByLabel('Полетен режим за KDE на точки').selectOption('active');
+  await p.getByText('1 уникални GPS точки · клетка 500 m',{exact:true}).waitFor();
+  await p.waitForFunction(src=>m.isSourceLoaded(src),pkSrc);
+  await p.getByLabel('Полетен режим за KDE на точки').selectOption('gliding');
+  await p.getByText('Няма GPS точки по траекториите за избраните филтри и режим.',{exact:true}).waitFor();
+  assert.equal(await p.evaluate(id=>!!m.getSource(id),pkSrc),false);
+  assert.equal(await p.evaluate(id=>!!m.getLayer(id),kdeId),true);
+  await p.getByLabel('Полетен режим за KDE на точки').selectOption('all');
+  await p.getByLabel('KDE на точки изглаждане (σ, km)').selectOption('0.25');
+  await p.getByText('2 уникални GPS точки · клетка 125 m',{exact:true}).waitFor();
+  await p.waitForFunction(src=>m.isSourceLoaded(src),pkSrc);
+  await p.getByLabel('Kernel density на траекториите',{exact:true}).uncheck();
+  assert.equal(await p.evaluate(id=>!!m.getLayer(id),pk),true);
+  await p.getByLabel('Kernel density на траекториите',{exact:true}).check();
+  await p.getByLabel('GPS източник',{exact:true}).selectOption('kosova');
+  await p.waitForFunction(src=>!m.getSource(src),pkSrc);
+  await p.getByLabel('GPS източник',{exact:true}).selectOption('');
+  await p.waitForFunction(src=>m.isSourceLoaded(src),pkSrc);
   assert.equal(await p.getByLabel('KDE 3D — обемна плътност по AGL',{exact:true}).count(),0);
   assert.equal(await p.getByLabel('3D хоризонтално σ',{exact:true}).count(),0);
   await p.evaluate(()=>{wxMode='2d';m.setPitch(0);m.triggerRepaint();});await p.waitForFunction(()=>m.getLayoutProperty('ve-private-bird-gps-footprints-known','visibility')==='visible');
   await p.evaluate(()=>{wxMode='3d';m.setPitch(55);m.setStyle({version:8,sources:{},layers:[{id:'new-bg',type:'background',paint:{'background-color':'#273845'}}]},{diff:false});});
   await p.waitForFunction(()=>m.getLayer('ve-private-bird-gps')&&m.getLayer('ve-private-bird-gps-footprints-known')&&m.getLayoutProperty('ve-private-bird-gps-footprints-known','visibility')==='none');
   await p.waitForFunction(([id,src])=>m.getLayer(id)?.type==='raster'&&m.isSourceLoaded(src),[kdeId,kdeSrc]);
+  await p.waitForFunction(src=>m.isSourceLoaded(src),pkSrc);
   assert.equal(await p.getByLabel("KDE 3D — обемна плътност по AGL",{exact:true}).count(),0);assert.deepEqual(await p.evaluate(()=>gpsRender.errors),[]);
   assert.deepEqual(await p.evaluate(()=>mapErrors),[]);
-  await p.evaluate(()=>{fixtureToken='';editor.dispose();});await p.waitForFunction(()=>!m.getLayer('ve-private-bird-gps')&&!m.getSource('ve-private-bird-gps-footprints')&&!m.getSource('ve-private-bird-gps-kde-image'));assert.equal(await p.locator('#vePrivateBirdGPS').count(),0);
+  await p.evaluate(()=>{fixtureToken='';editor.dispose();});await p.waitForFunction(()=>!m.getLayer('ve-private-bird-gps')&&!m.getSource('ve-private-bird-gps-footprints')&&!m.getSource('ve-private-bird-gps-kde-image')&&!m.getSource('ve-private-bird-gps-point-kde-image'));assert.equal(await p.locator('#vePrivateBirdGPS').count(),0);
   assert.equal(api,4);assert.equal(unexpected,0);assert.deepEqual(pageErrors,[]);
-  console.log('PASS: Real MapLibre + Three.js private GPS (synthetic fixture only), anonymous/shared/no-token routes send no GPS requests, authenticated gzip validated, actual WebGL points, static ribbons, small dots, persistent cumulative model trail, 50 km fade, master point visibility, instanced DEM curtains, optional static accumulated DEM curtain and independent toggles, zoom and theme, filters, visibility/style reset, session removal, private line KDE raster, opacity, bandwidth, filters and style reload, sub-km KDE and removed volume controls and no volume data requests.');
+  console.log('PASS: Real MapLibre + Three.js private GPS (synthetic fixture only), anonymous/shared/no-token routes send no GPS requests, authenticated gzip validated, actual WebGL points, static ribbons, small dots, persistent cumulative model trail, 50 km fade, master point visibility, instanced DEM curtains, optional static accumulated DEM curtain and independent toggles, zoom and theme, filters, visibility/style reset, session removal, private line KDE raster, opacity, bandwidth, filters and style reload, sub-km KDE, independent point KDE + author flight filter, style reload, cleanup, and no volume data requests.');
  }finally{await p.close();}
 }
 const server=http.createServer((req,res)=>{if(req.url.startsWith('/?')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(new URL(req.url,'http://127.0.0.1').searchParams.has('gps-test')?gpsHtml:html);}const f={'/maplibre.js':vendor+'/maplibre-gl-4.7.1.js','/maplibre.css':vendor+'/maplibre-gl-4.7.1.css','/three.js':vendor+'/three-0.160.1.min.js','/wind-parcels.js':'wind-parcels.js'}[req.url];if(!f){res.writeHead(404);return res.end();}res.writeHead(200,{'Content-Type':req.url.endsWith('.css')?'text/css':'application/javascript'});res.end(fs.readFileSync(f));});
