@@ -9,7 +9,7 @@ import shutil
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = {"wind-parcels.js": ("private-bird-gps-kde3d-follow-11", "private-bird-gps-2d-kde-12")}
+MODULES = {"wind-parcels.js": ("private-bird-gps-2d-kde-12", "private-bird-gps-point-kde-13")}
 CHANGED = set(MODULES) | {"index.html"}
 CAMERA = "if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname + (new URLSearchParams(location.search).get('private') === '1' ? '?private=1' : ''));"
 
