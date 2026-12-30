@@ -178,12 +178,12 @@ async function verifyPrivateGps(browser,base){
   await p.getByLabel('Общ момент от прелета').evaluate(e=>{e.value="10000";e.dispatchEvent(new Event("input",{bubbles:true}));});
   await p.waitForFunction(()=>gpsRender.cumulative===0&&gpsRender.heads===1&&gpsRender.headOpacity>0&&gpsRender.headOpacity<.99&&gpsRender.trail>0);
   await p.waitForFunction(()=>gpsRender.cumulative===0&&gpsRender.heads===0&&gpsRender.trail===0&&gpsRender.curtain===0&&gpsRender.column===0);
-  // History is explicitly enabled only when the animation is turned off.
+  // Both accumulated layers work independently with animation on or off.
   const cumProjection=p.getByLabel('Полупрозрачна проекция на натрупаната следа до DEM',{exact:true});
   const cumTrail=p.getByLabel('Натрупана следа до общото време');
-  assert.equal(await cumProjection.isDisabled(),true);assert.equal(await cumTrail.isDisabled(),true);
+  assert.equal(await cumProjection.isDisabled(),false);assert.equal(await cumTrail.isDisabled(),false);assert.equal(await cumTrail.isChecked(),false);assert.equal(await cumProjection.isChecked(),false);
   assert.equal(await p.evaluate(()=>gpsRender.cumulativeCurtainMeshes),0);
-  await p.getByLabel('Анимирай точки и следи (3D, модел)').uncheck();await cumTrail.check();
+  await cumTrail.check();
   await p.waitForFunction(()=>gpsRender.cumulative===16&&gpsRender.cumulativeInstances===16&&gpsRender.heads===0&&gpsRender.trail===0);
   await cumProjection.check();await p.waitForFunction(()=>gpsRender.cumulativeCurtain===32&&gpsRender.cumulativeCurtainInstances===32&&gpsRender.cumulativeCurtainGrounded&&gpsRender.cumulativeCurtainStatic&&gpsRender.cumulativeCurtainAlpha>0&&gpsRender.cumulativeCurtainAlpha<.15);
   await p.getByLabel('Полупрозрачна проекция до DEM',{exact:true}).uncheck();await p.waitForFunction(()=>gpsRender.curtain===0&&gpsRender.cumulativeCurtain===32);
@@ -192,7 +192,19 @@ async function verifyPrivateGps(browser,base){
   await p.getByLabel('Полупрозрачна проекция до DEM',{exact:true}).check();
   await p.getByLabel('Връзки между измерени точки (3D)').uncheck();await p.waitForFunction(()=>gpsRender.links===0&&gpsRender.cumulative===16&&gpsRender.cumulativeInstances===16);
   await p.getByLabel('Връзки между измерени точки (3D)').check();await p.waitForFunction(()=>gpsRender.links===1);
-  await p.getByLabel('Анимирай точки и следи (3D, модел)').check();await p.waitForFunction(()=>gpsRender.cumulative===0&&gpsRender.cumulativeCurtainMeshes===0&&gpsRender.heads===0);
+  await cumTrail.uncheck();await p.waitForFunction(()=>gpsRender.cumulative===0&&gpsRender.cumulativeCurtain===32);
+  await cumTrail.check();await cumProjection.uncheck();await p.waitForFunction(()=>gpsRender.cumulative===16&&gpsRender.cumulativeCurtainMeshes===0);
+  await cumProjection.check();await p.getByLabel('Анимирай точки и следи (3D, модел)').uncheck();
+  await p.waitForFunction(()=>gpsRender.cumulative===16&&gpsRender.cumulativeCurtain===32&&gpsRender.heads===0);
+  await p.getByLabel('Режим на възпроизвеждане').selectOption('gps:120');
+  await p.getByRole('button',{name:'Отначало',exact:true}).click();
+  await p.waitForFunction(()=>gpsRender.cumulative>0&&gpsRender.heads===0&&gpsRender.trail===0);
+  await p.waitForFunction(()=>gpsRender.cumulative===16&&gpsRender.cumulativeCurtain===32&&gpsRender.heads===0);
+  await p.getByLabel('Режим на възпроизвеждане').selectOption('gps:1');
+  await p.getByLabel('Анимирай точки и следи (3D, модел)').check();
+  await p.waitForFunction(()=>gpsRender.cumulative===16&&gpsRender.cumulativeCurtain===32);
+  // While the re-enabled animation is running, both histories follow the same time.
+  await cumTrail.uncheck();await cumProjection.uncheck();
   await p.getByRole('button',{name:'Отначало',exact:true}).click();await p.waitForFunction(()=>gpsRender.cumulative===0&&gpsRender.heads===1&&gpsRender.headOpacity===1&&gpsRender.cumulativeCurtain===0);
   await p.getByLabel('Анимирай точки и следи (3D, модел)').uncheck();
   await cumProjection.uncheck();await cumTrail.uncheck();await p.waitForFunction(()=>gpsRender.cumulativeCurtainMeshes===0&&gpsRender.heads===0&&gpsRender.trail===0&&gpsRender.curtain===0&&gpsRender.column===0&&gpsRender.links===1);
@@ -288,7 +300,7 @@ async function verifyPrivateGps(browser,base){
   await p.waitForFunction(()=>gpsRender.pulse===0&&gpsRender.heads===0&&gpsRender.trail===0);
   assert.deepEqual(await p.evaluate(()=>gpsRender.errors),[]);assert.deepEqual(pageErrors,[]);
   console.log('PASS: real WebGL zoom-adaptive 500 m nominal expanding stop ring, no retained trail during a stop, new trail on restart, gradual clean end.');
-  console.log('PASS: Real MapLibre + Three.js private GPS (synthetic fixture only), anonymous/shared/no-token routes send no GPS requests, authenticated gzip validated, actual WebGL points, static ribbons, small dots, separate optional history, completed tracks faded, 50 km fade, master point visibility, instanced DEM curtains, optional static accumulated DEM curtain and independent toggles, zoom and theme, filters, visibility/style reset, session removal, private line KDE raster, opacity, bandwidth, filters and style reload, sub-km KDE, independent point KDE + author flight filter, style reload, cleanup, and no volume data requests.');
+  console.log('PASS: Real MapLibre + Three.js private GPS (synthetic fixture only), anonymous/shared/no-token routes send no GPS requests, authenticated gzip validated, actual WebGL points, static ribbons, small dots, independently switchable optional history, completed tracks faded, 50 km fade, master point visibility, instanced DEM curtains, optional static accumulated DEM curtain and independent toggles, zoom and theme, filters, visibility/style reset, session removal, private line KDE raster, opacity, bandwidth, filters and style reload, sub-km KDE, independent point KDE + author flight filter, style reload, cleanup, and no volume data requests.');
  }finally{await p.close();}
 }
 const server=http.createServer((req,res)=>{if(req.url.startsWith('/?')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(new URL(req.url,'http://127.0.0.1').searchParams.has('gps-test')?gpsHtml:html);}const f={'/maplibre.js':vendor+'/maplibre-gl-4.7.1.js','/maplibre.css':vendor+'/maplibre-gl-4.7.1.css','/three.js':vendor+'/three-0.160.1.min.js','/wind-parcels.js':'wind-parcels.js'}[req.url];if(!f){res.writeHead(404);return res.end();}res.writeHead(200,{'Content-Type':req.url.endsWith('.css')?'text/css':'application/javascript'});res.end(fs.readFileSync(f));});

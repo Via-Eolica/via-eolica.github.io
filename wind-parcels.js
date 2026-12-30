@@ -394,7 +394,7 @@ function mount(map,host,auth,onExpired){
  const timeControls=make("div");timeControls.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:4px";timeControls.append(playPause,restart);
  const live=make("small");live.hidden=true;
  const zoom=make("button","Обхват на избраните GPS");zoom.type="button";const clear=make("button","Изчисти личния GPS слой");clear.type="button";
- const note=make("small","AGL = GPS EGM96 − DEM. Подвижната следа е до 50 km и постепенно затихва към последната измерена точка за до 4 s екранно време. При прекъсване или край без наземно наблюдение точката също избледнява; не се продължава извън границата. При вероятно кацане точката пулсира с номинален радиус 500 m, адаптиран към мащаба (символ, не точен буфер). Оценка: същият предавател, близко възобновяване до 500 m след 10 min–7 дни и наземно наблюдение (авторски неполетен клас или AGL 0–20 m и скорост до 2 m/s); при край или до 2 km от границата изискваме авторски клас или две наземни измервания през ≥10 min. Това не доказва непрекъснат престой. Натрупаната следа е отделен исторически изглед при изключена анимация. Спиралите са условен DEM-проверен модел, не измерено поведение.");
+ const note=make("small","AGL = GPS EGM96 − DEM. Подвижната следа е до 50 km и постепенно затихва към последната измерена точка за до 4 s екранно време. При прекъсване или край без наземно наблюдение точката също избледнява; не се продължава извън границата. При вероятно кацане точката пулсира с номинален радиус 500 m, адаптиран към мащаба (символ, не точен буфер). Оценка: същият предавател, близко възобновяване до 500 m след 10 min–7 дни и наземно наблюдение (авторски неполетен клас или AGL 0–20 m и скорост до 2 m/s); при край или до 2 km от границата изискваме авторски клас или две наземни измервания през ≥10 min. Това не доказва непрекъснат престой. Натрупаната следа и натрупаната DEM проекция се включват независимо, по избор, със или без анимация; показват изминатия път до плъзгача на общото време. Спиралите са условен DEM-проверен модел, не измерено поведение.");
  const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,pointTypes,source,track,start,end,minAGL,maxAGL,kdeL,kdeSettings,pointKdeL,pointKdeSettings,linksL,animateL,cumL,cumCurtainL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
  body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
  const currentTheme=()=>doc.documentElement.getAttribute("data-theme")==="light"?"light":"dark";
@@ -454,7 +454,7 @@ function mount(map,host,auth,onExpired){
   camera.projectionMatrix.fromArray(mat).multiply(originMatrix);
   const c=map.getCanvas(),dpr=c.clientWidth?c.width/c.clientWidth:1;
   for(const o of [lineObject,trailObject,birdObject,columnObject,pulseObject,cumulativeObject])if(o){const u=o.material.uniforms;if(u.uResolution)u.uResolution.value.set(c.width,c.height);if(u.uWidth)u.uWidth.value=(o===columnObject?4.5:1.75)*dpr;if(u.uSize)u.uSize.value=4*dpr;}
-  const now=(root.performance?.now?.()||0)/1000,factor=commonFactor(clockMeta.total,playbackSpeed.value),endTime=factor>0?clockMeta.total/factor+FADE_SECONDS:0,playing=animate.checked&&!paused&&animationTime<endTime&&animationTracks.length>0&&doc.visibilityState!=="hidden";
+  const now=(root.performance?.now?.()||0)/1000,factor=commonFactor(clockMeta.total,playbackSpeed.value),endTime=factor>0?clockMeta.total/factor+(animate.checked?FADE_SECONDS:0):0,playing=(animate.checked||showCum.checked||showCumCurtain.checked)&&!paused&&animationTime<endTime&&animationTracks.length>0&&doc.visibilityState!=="hidden";
   if(playing){if(lastFrame!==null)animationTime+=Math.min(.2,Math.max(0,now-lastFrame));lastFrame=now;}else lastFrame=null;
   for(const [mode,o] of pointObjects)o.visible=showPoints.checked&&modeVisible(mode);if(lineObject)lineObject.visible=showLinks.checked;
   updatePlayback();renderer.resetState();renderer.render(scene,camera);
@@ -495,7 +495,7 @@ function mount(map,host,auth,onExpired){
     trailObject=makeRibbon(playback.maxPieces,true);birdObject=makeDots(animationTracks.length);curtainObject=makeCurtain(playback.maxPieces);
     columnObject=makeRibbon(animationTracks.length,true);columnObject.userData.veBirdGpsTrail=false;columnObject.userData.veBirdGpsColumn=true;columnObject.renderOrder=4;
     pulseObject=makeRibbon(animationTracks.length*PULSE_STEPS,true);pulseObject.userData.veBirdGpsTrail=false;pulseObject.userData.veBirdGpsStopPulse=true;pulseObject.material.depthTest=false;pulseObject.renderOrder=5;
-    // Keep an OPTIONAL historical view of model geometry, not visible during animation.
+    // Optional historical view, independently switchable during or without animation.
     // 8 vertices per turn in cumulative history are sufficient for a readable faint overview;
     // current trails keep the detailed model. Each piece enters at its own common-clock time.
     const all=[];
@@ -643,9 +643,8 @@ function mount(map,host,auth,onExpired){
   const formatted=axisSelect.value==="relative"?hh+" h "+String(mm).padStart(2,"0")+" m "+String(ss).padStart(2,"0")+" s":new Date((clockMeta.start+clock)*1000).toISOString().slice(axisSelect.value==="season"?5:0,16).replace("T"," ")+" UTC";
   const label="Общо време: "+formatted;if(clockLabel.textContent!==label)clockLabel.textContent=label;
   playPause.textContent=clock>=clockMeta.total?"Повтори":paused?"Продължи":"Пауза";
-  showCum.disabled=showCumCurtain.disabled=animate.checked;
-  if(cumulativeObject){let lo=0,hi=cumTimes.length;while(lo<hi){const mid=(lo+hi)>>1;if(cumTimes[mid]<=clock)lo=mid+1;else hi=mid;}flushRibbon(cumulativeObject,lo,false);cumulativeObject.visible=!animate.checked&&showCum.checked;
-   if(!animate.checked&&showCumCurtain.checked){buildCumCurtain();if(cumulativeCurtainObject){flushCurtain(cumulativeCurtainObject,cumCurtainOffsets[lo],false);cumulativeCurtainObject.visible=true;}}
+  if(cumulativeObject){let lo=0,hi=cumTimes.length;while(lo<hi){const mid=(lo+hi)>>1;if(cumTimes[mid]<=clock)lo=mid+1;else hi=mid;}flushRibbon(cumulativeObject,lo,false);cumulativeObject.visible=showCum.checked;
+   if(showCumCurtain.checked){buildCumCurtain();if(cumulativeCurtainObject){flushCurtain(cumulativeCurtainObject,cumCurtainOffsets[lo],false);cumulativeCurtainObject.visible=true;}}
    else dropCumCurtain();
   }
   pulseCount=0;
