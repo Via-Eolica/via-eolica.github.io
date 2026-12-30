@@ -9,7 +9,7 @@ import shutil
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = {"wind-parcels.js": ("private-bird-gps-theme-3", "private-bird-gps-flight-4")}
+MODULES = {"wind-parcels.js": ("private-bird-gps-flight-4", "private-bird-gps-model-5")}
 CHANGED = set(MODULES) | {"index.html"}
 CAMERA = "if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname + (new URLSearchParams(location.search).get('private') === '1' ? '?private=1' : ''));"
 
@@ -19,7 +19,7 @@ def inventory(site):
         if p.is_symlink():
             raise ValueError(f"Unexpected symlink in Pages output: {p}")
         if p.is_file():
-            if re.fullmatch(r"gps-(?:points|links)-\d+\.json(?:\.gz)?", p.name):
+            if re.fullmatch(r"gps-(?:points|links|model)-\d+\.json(?:\.gz)?", p.name):
                 raise ValueError("Private GPS file must never be in Pages output")
             rel = p.relative_to(site).as_posix()
             if rel not in CHANGED:
