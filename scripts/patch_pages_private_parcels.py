@@ -1,16 +1,15 @@
-"""One-time private parcel UI patch of the exact last deployed Pages package.
+"""One-time private GPS UI patch of the exact last deployed Pages package.
 Every non-UI file (including the original cadastral layers) must remain identical.
 """
 import argparse
 import hashlib
+import re
 from pathlib import Path, PurePosixPath
 import shutil
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = {"wind-parcels.js": ("shift-selection-1", "click-selection-2"),
-           "regional-cadastre.js": ("shift-selection-1", "click-selection-2"),
-           "ve-language.js": ("shift-selection-1", "click-selection-2")}
+MODULES = {"wind-parcels.js": ("click-selection-2", "private-bird-gps-1")}
 CHANGED = set(MODULES) | {"index.html"}
 CAMERA = "if (!window.VeShareCodec.hasShare(location)) history.replaceState(history.state, '', location.pathname + (new URLSearchParams(location.search).get('private') === '1' ? '?private=1' : ''));"
 
@@ -20,6 +19,8 @@ def inventory(site):
         if p.is_symlink():
             raise ValueError(f"Unexpected symlink in Pages output: {p}")
         if p.is_file():
+            if re.fullmatch(r"gps-(?:points|links)-\d+\.json(?:\.gz)?", p.name):
+                raise ValueError("Private GPS file must never be in Pages output")
             rel = p.relative_to(site).as_posix()
             if rel not in CHANGED:
                 with p.open("rb") as f:
