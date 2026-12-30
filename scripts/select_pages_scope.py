@@ -26,7 +26,7 @@ MIGRATION = {".github/workflows/pages.yml", "build_map_mosv.py",
 
 # One-time private GPS UI migration from the verified deployed public package.
 # Precisely four code/test files, never any telemetry or other data.
-PRIVATE_BASE = "e93a4c351b1fdddf402d9b2432e0901a7d9f1aea"
+PRIVATE_BASE = "20807ff733ce5867cd1edb05ea0d2668ed50caac"
 PRIVATE_BEFORE = PRIVATE_BASE
 PRIVATE_FILES = {"wind-parcels.js", "tests/wind-parcels-maplibre.cjs",
     "scripts/select_pages_scope.py", "scripts/patch_pages_private_parcels.py"}
