@@ -3,7 +3,7 @@
 (function(root){
 "use strict";
 const REPO="ladenspark-beep/Via-Eolica",BRANCH="bird-gps-model-2026-12-30",SCHEMA="via-eolica-private-bird-gps-v1";
-const ID="ve-private-bird-gps",KDE=ID+"-kde",KDE_SOURCE=KDE+"-image",POINTS=ID+"-footprints",KNOWN=POINTS+"-known",UNKNOWN=POINTS+"-unknown",COLORS={rotics:0x00d9ff,kosova:0x00df87,niches:0xffbd42,eight_stork:0xc2a2ff,argos_stork:0xff7f9d};
+const ID="ve-private-bird-gps",KDE=ID+"-kde",KDE_SOURCE=KDE+"-image",POINT_KDE=ID+"-point-kde",POINT_KDE_SOURCE=POINT_KDE+"-image",POINTS=ID+"-footprints",KNOWN=POINTS+"-known",UNKNOWN=POINTS+"-unknown",COLORS={rotics:0x00d9ff,kosova:0x00df87,niches:0xffbd42,eight_stork:0xc2a2ff,argos_stork:0xff7f9d};
 const DAY_ROTICS=0x640a91;
 function themeColor(source,theme){return source==="rotics"&&theme==="light"?DAY_ROTICS:COLORS[source];}
 const route=()=>{const q=new URLSearchParams(root.location?.search||"");return q.get("private")==="1"&&!q.has("v")&&!root.ST?.shared&&!root.VeShareCodec?.hasShare?.(root.location);};
@@ -81,6 +81,51 @@ function horizontalDistance(a,b){
  const h=Math.sin(dy/2)**2+Math.cos(a.lat*RAD)*Math.cos(b.lat*RAD)*Math.sin(dx/2)**2;
  return EARTH*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
 }
+// Original Movebank deployment metadata, Carlson et al. (2021), DOI 10.5441/001/1.rj21g1p1:
+// 2=active_flight;3=passive_flight;4=walking_pecking;5=standing_preening;6=sitting.
+// Passive flight is not split by the authors. Use only observed endpoint kinematics,
+// never simulated 3D geometry. Five-minute fixes cannot resolve individual manoeuvres.
+const FLIGHT_MODES=[["all","Всички точки по траекториите"],["soaring","Реещ / набиращ височина (оценка)"],["gliding","Планиращ (оценка)"],["active","Активен (авторска класификация)"],["passive","Пасивен — неуточнен подвид (авторски)"],["nonflight","Неполетно поведение (авторско)"],["unknown","Неопределен режим"]];
+function authorFlight(p){
+ if(!p.source_keys?.includes("niches"))return null;
+ const c=String(p.behaviour_code);return c==="2"?"active":c==="3"?"passive":["4","5","6"].includes(c)?"nonflight":null;
+}
+function trajectoryIndices(links){return [...new Set(links.flat())];}
+function classifyFlight(points,links){
+ const adjacent=new Map(),turn=(a,b)=>Math.abs(((b-a)%360+540)%360-180);
+ for(const [i,j] of links){
+  const a=points[i],b=points[j],dt=(Date.parse(b.timestamp_utc)-Date.parse(a.timestamp_utc))/1000;
+  if(!(dt>0&&dt<=360)||![a.ground_speed_mps,b.ground_speed_mps].every(v=>Number.isFinite(v)&&v>=4&&v<=MAX_GPS_SPEED)||[a,b].some(p=>["active","nonflight"].includes(authorFlight(p))))continue;
+  const vertical=(b.h_egm96_m-a.h_egm96_m)/dt;
+  if(!Number.isFinite(vertical)||Math.abs(vertical)>10)continue;
+  const heading=[a.heading_deg,b.heading_deg].every(v=>Number.isFinite(v)&&v>=0&&v<=360)?turn(a.heading_deg,b.heading_deg):null;
+  const airborne=[a,b].every(p=>Number.isFinite(p.agl_m)&&p.agl_m>=30);
+  const observation={vertical,heading,airborne};
+  for(const k of [i,j]){if(!adjacent.has(k))adjacent.set(k,[]);adjacent.get(k).push(observation);}
+ }
+ const modes=new Map();
+ for(const i of trajectoryIndices(links)){
+  const author=authorFlight(points[i]),steps=adjacent.get(i)||[];
+  if(author==="active"||author==="nonflight"){modes.set(i,{mode:author,evidence:"author"});continue;}
+  // Conservative, explicit rules: use concordant neighbouring slopes; unresolved
+  // if no useful interval. For unlabelled points require AGL >=30 m at both fixes
+  // and a turn for climb, never infer flapping from level flight or ground speed.
+  const usable=author==="passive"?steps:steps.filter(v=>v.airborne);
+  const rise=usable.length&&usable.every(v=>v.vertical>=.25);
+  const descent=usable.length&&usable.every(v=>v.vertical<=-.25);
+  const turning=usable.some(v=>v.heading!==null&&v.heading>=30);
+  const straight=usable.length&&usable.every(v=>v.heading!==null&&v.heading<=30);
+  if(rise&&(author==="passive"||turning))modes.set(i,{mode:"soaring",evidence:author?"author+gps":"gps"});
+  else if(descent&&straight)modes.set(i,{mode:"gliding",evidence:author?"author+gps":"gps"});
+  else modes.set(i,{mode:author||"unknown",evidence:author?"author":"unresolved"});
+ }
+ return modes;
+}
+function selectTrajectoryPoints(links,modes,mode="all"){
+ const indices=trajectoryIndices(links),counts=new Map();
+ for(const i of indices){const k=modes.get(i)?.mode||"unknown";counts.set(k,(counts.get(k)||0)+1);}
+ return {indices:mode==="all"?indices:indices.filter(i=>(modes.get(i)?.mode||"unknown")===mode),counts};
+}
 // Line-length KDE on a local spherical cylindrical equal-area grid, centred at 43°N.
 // A cell contains km of measured endpoint chords per km², not a population density.
 // No animated interpolations, simulated thermals, or unobserved gaps are used.
@@ -88,11 +133,13 @@ const KDE_CELL=1,KDE_LAT=43*RAD,KDE_R=EARTH/1000,KDE_C=Math.cos(KDE_LAT);
 const kdeProject=p=>[KDE_R*KDE_C*p.lon*RAD,KDE_R*Math.sin(p.lat*RAD)/KDE_C];
 const kdeLat=y=>Math.asin(Math.max(-1,Math.min(1,y*KDE_C/KDE_R)))/RAD;
 const kdeLon=x=>x/(KDE_R*KDE_C*RAD);
-function lineKDE(points,links,sigma=5){
+function lineKDE(points,links,sigma=5){return densityKDE(points,links,sigma,false);}
+function pointKDE(points,indices,sigma=5){return densityKDE(points,[...new Set(indices)].map(i=>[i,i]),sigma,true);}
+function densityKDE(points,links,sigma,pointMode){
  if(![.25,.5,1,2,5,10,20].includes(sigma))throw Error("Невалиден радиус KDE");
  const cell=Math.min(KDE_CELL,sigma/2),radius=Math.ceil(3*sigma/cell),pad=(radius+2)*cell,segments=[];
  let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity,total=0;
- for(const [i,j] of links){const a=points[i],b=points[j],length=horizontalDistance(a,b)/1000;if(!(length>0))continue;
+ for(const [i,j] of links){const a=points[i],b=points[j],length=pointMode?1:horizontalDistance(a,b)/1000;if(!(length>0))continue;
   const [x0,y0]=kdeProject(a),[x1,y1]=kdeProject(b);if(![x0,y0,x1,y1].every(Number.isFinite))continue;
   xmin=Math.min(xmin,x0,x1);xmax=Math.max(xmax,x0,x1);ymin=Math.min(ymin,y0,y1);ymax=Math.max(ymax,y0,y1);total+=length;segments.push([x0,y0,x1,y1,length]);
  }
@@ -218,7 +265,7 @@ function playbackState(track,elapsed){
 function mount(map,host,auth,onExpired){
  if(!route()||!auth())return null;
  const abort=new AbortController(),doc=root.document,T=root.THREE,ML=root.maplibregl;
- let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,cumulativeCurtainObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],cumPieces=[],cumCurtainOffsets=null,clock=0,paused=false,filterStamp="",kdeCache=null,kdeTiles=[];
+ let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,cumulativeCurtainObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],cumPieces=[],cumCurtainOffsets=null,clock=0,paused=false,filterStamp="",kdeCache=null,kdeTiles=[],pointKdeCache=null,pointKdeTiles=[],flightModes=new Map();
  const make=(tag,label)=>{const e=doc.createElement(tag);if(label)e.textContent=label;return e;};
  const panel=make("details");panel.id="vePrivateBirdGPS";panel.append(make("summary","GPS на птици · личен 3D слой"));
  const body=make("div");body.style.cssText="display:grid;gap:7px;min-width:0;margin:6px 0";
@@ -242,6 +289,19 @@ function mount(map,host,auth,onExpired){
  const kdeMin=make("span","0"),kdeMax=make("span");kdeScale.append(kdeMin,kdeMax);
  const kdeNote=make("small","Дължина на проверени GPS връзки (km/km²); Гаусово ядро, адаптивна клетка 125–1000 m. Цветовете са относителни към максимума в текущия филтър. Без моделирани спирали и без допълване на пропуски; не е численост или риск от сблъсък.");
  kdeSettings.append(bwL,opL,kdeLegend,kdeScale,kdeInfo,kdeNote);
+ const [pointKdeL,showPointKDE]=check("Kernel density на GPS точките по траекториите",false),pointKdeSettings=make("div"),pointKdeMode=make("select"),pointKdeBandwidth=make("select"),pointKdeOpacity=make("input"),pointKdeLegend=make("div"),pointKdeInfo=make("small");
+ pointKdeSettings.style.cssText=kdeSettings.style.cssText;
+ pointKdeMode.setAttribute("aria-label","Полетен режим за KDE на точки");for(const [v,label] of FLIGHT_MODES)opt(pointKdeMode,v,label);
+ const modeL=make("label","Полетен режим");modeL.append(pointKdeMode);
+ pointKdeBandwidth.setAttribute("aria-label","KDE на точки изглаждане (σ, km)");for(const n of [.25,.5,1,2,5,10,20])opt(pointKdeBandwidth,String(n),n<1?(n*1000)+" m":n+" km");pointKdeBandwidth.value="1";
+ const pointBwL=make("label","KDE на точки изглаждане (σ)");pointBwL.append(pointKdeBandwidth);
+ pointKdeOpacity.type="range";pointKdeOpacity.min="0";pointKdeOpacity.max="100";pointKdeOpacity.value="75";pointKdeOpacity.setAttribute("aria-label","Непрозрачност на KDE на точки");pointKdeOpacity.style.width="100%";
+ const pointOpL=make("label","Непрозрачност");pointOpL.append(pointKdeOpacity);
+ pointKdeLegend.style.cssText=kdeLegend.style.cssText;
+ const pointKdeScale=make("small");pointKdeScale.style.cssText=kdeScale.style.cssText;const pointKdeMax=make("span");pointKdeScale.append(make("span","0"),pointKdeMax);
+ const pointKdeEvidence=make("small");
+ const pointKdeNote=make("small","Една единица на уникална измерена GPS точка от проверените връзки (точки/km²). Без интерполация. Плътността зависи от честотата на запис и не е численост или риск. Активен и пасивен полет по авторските ACC класове (Carlson et al., 2021). Оценка на реене/планиране: съгласувана промяна на GPS EGM96 ≥ +0,25 / ≤ −0,25 m/s между съседни измервания до 6 min, скорост ≥4 m/s, при планиране промяна в курса ≤30°. Без авторски клас: AGL ≥30 m и при набиране завой ≥30°. Неустановените режими остават отделно; GPS сам не доказва махов полет. Цветовете са относителни към максимума в текущия филтър.");
+ pointKdeSettings.append(modeL,pointBwL,pointOpL,pointKdeLegend,pointKdeScale,pointKdeInfo,pointKdeEvidence,pointKdeNote);
  const axisSelect=make("select");axisSelect.setAttribute("aria-label","Обща времева ос");
  for(const [v,label] of [["relative","От началото на всеки прелет"],["season","Обща сезонна дата (без година; UTC)"],["utc","Историческо време (UTC)"]])opt(axisSelect,v,label);
  const axisL=make("label","Обща времева ос");axisL.append(axisSelect);
@@ -254,7 +314,7 @@ function mount(map,host,auth,onExpired){
  const live=make("small");live.hidden=true;
  const zoom=make("button","Обхват на избраните GPS");zoom.type="button";const clear=make("button","Изчисти личния GPS слой");clear.type="button";
  const note=make("small","AGL = GPS EGM96 − DEM. Светлата следа избледнява до нула на 50 km; натрупаната моделна траектория остава като по-бледа линия до текущия общ момент, независимо от анимацията. Нейната полупрозрачна DEM проекция се включва отделно и използва наличните моделни проби на терена. Общ часовник с един множител за всички прелети; при относително време началата се изравняват, без да се изравняват продължителностите. Сезонната ос обединява години по календарна дата, историческата пази UTC. Прекъсване >24 h отделя епизод; при липса на измервания точката е избледняла на последната известна позиция. Пропуски не се свързват. Спиралите са условен DEM-проверен модел, не измерено поведение.");
- const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,source,track,start,end,minAGL,maxAGL,kdeL,kdeSettings,linksL,animateL,cumL,cumCurtainL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
+ const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,source,track,start,end,minAGL,maxAGL,kdeL,kdeSettings,pointKdeL,pointKdeSettings,linksL,animateL,cumL,cumCurtainL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
  body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
  const currentTheme=()=>doc.documentElement.getAttribute("data-theme")==="light"?"light":"dark";
  const themeObserver=new root.MutationObserver(()=>{if(active()&&map.getSource(POINTS))sync();});
@@ -262,7 +322,7 @@ function mount(map,host,auth,onExpired){
  function active(){return !disposed&&route()&&!!auth()&&!!db&&visible.checked;}
  function remove(){
   popup?.remove();popup=null;
-  removeKDE();
+  removeKDE();removePointKDE();
   for(const id of [ID,KNOWN,UNKNOWN])if(map.getLayer(id))map.removeLayer(id);
   if(map.getSource(POINTS))map.removeSource(POINTS);
  }
@@ -282,6 +342,27 @@ function mount(map,host,auth,onExpired){
    kdeMax.textContent=max.toLocaleString("bg-BG",{maximumSignificantDigits:3})+" km/km²";
    kdeInfo.textContent=segments.toLocaleString("bg-BG")+" връзки · "+total.toLocaleString("bg-BG",{maximumFractionDigits:0})+" km обща хоризонтална дължина на връзките · клетка "+(cell*1000)+" m";
   }catch(e){removeKDE();kdeInfo.textContent="KDE: "+e.message;kdeMax.textContent="";}
+ }
+ function removePointKDE(){for(const {id,src} of pointKdeTiles){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(src))map.removeSource(src);}pointKdeTiles=[];pointKdeCache=null;}
+ function syncPointKDE(){
+  pointKdeSettings.style.display=showPointKDE.checked?"grid":"none";
+  if(!active()||!showPointKDE.checked){removePointKDE();return;}
+  const stamp=JSON.stringify([filterStamp,pointKdeBandwidth.value,pointKdeMode.value]);
+  try{
+   if(!pointKdeCache||pointKdeCache.stamp!==stamp){
+    const sel=selectTrajectoryPoints(view.links,flightModes,pointKdeMode.value);
+    const grid=pointKDE(db.points,sel.indices,Number(pointKdeBandwidth.value));removePointKDE();
+    const evidence={author:0,"author+gps":0,gps:0,unresolved:0};for(const i of sel.indices)evidence[flightModes.get(i)?.evidence||"unresolved"]++;
+    pointKdeCache={stamp,images:grid?kdeImage(grid,doc):[],max:grid?.max||0,total:sel.indices.length,cell:grid?.cell,counts:sel.counts,evidence};
+   }
+   const {images,max,total,cell,counts,evidence}=pointKdeCache;
+   const eligible=FLIGHT_MODES.slice(1).reduce((n,[v])=>n+(counts.get(v)||0),0);
+   for(const option of pointKdeMode.options){const label=FLIGHT_MODES.find(([v])=>v===option.value)?.[1];option.textContent=label+" ("+(option.value==="all"?eligible:counts.get(option.value)||0).toLocaleString("bg-BG")+")";}
+   pointKdeMax.textContent=max.toLocaleString("bg-BG",{maximumSignificantDigits:3})+" точки/km²";
+   pointKdeInfo.textContent=total?total.toLocaleString("bg-BG")+" уникални GPS точки · клетка "+(cell*1000)+" m":"Няма GPS точки по траекториите за избраните филтри и режим.";
+   pointKdeEvidence.textContent=total?Object.entries({"Авторски":evidence.author,"Пасивен (ACC) + GPS оценка":evidence["author+gps"],"Само GPS оценка":evidence.gps,"Неустановени":evidence.unresolved}).filter(([,n])=>n>0).map(([label,n])=>label+": "+n.toLocaleString("bg-BG")).join(" · "):"";
+   pointKdeTiles=[];for(let i=0;i<images.length;i++){const image=images[i],id=i?POINT_KDE+"-"+i:POINT_KDE,src=i?POINT_KDE_SOURCE+"-"+i:POINT_KDE_SOURCE;pointKdeTiles.push({id,src});if(!map.getSource(src))map.addSource(src,{type:"image",...image});if(!map.getLayer(id))map.addLayer({id,type:"raster",source:src,paint:{"raster-opacity":Number(pointKdeOpacity.value)/100,"raster-fade-duration":0,"raster-resampling":"linear"}},map.getLayer(KNOWN)?KNOWN:undefined);}
+  }catch(e){removePointKDE();pointKdeInfo.textContent="KDE на точки: "+e.message;pointKdeMax.textContent=pointKdeEvidence.textContent="";}
  }
  function disposeGeometry(){live.hidden=true;for(const g of geometry)g.dispose();geometry=[];for(const o of [pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,cumulativeCurtainObject])if(o){scene?.remove(o);o.material.dispose();}pointObject=lineObject=trailObject=birdObject=curtainObject=columnObject=cumulativeObject=cumulativeCurtainObject=null;animationTracks=[];cumTimes=[];cumPieces=[];cumCurtainOffsets=null;cachedSegments.clear();}
  const layer={id:ID,type:"custom",renderingMode:"3d",
@@ -510,7 +591,7 @@ function mount(map,host,auth,onExpired){
   if(!map.getLayer(KNOWN))map.addLayer({id:KNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],true],paint:{"circle-color":["get","color"],"circle-radius":3,"circle-opacity":0.65}});
   if(!map.getLayer(UNKNOWN))map.addLayer({id:UNKNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],false],paint:{"circle-color":"#a8a8a8","circle-radius":3,"circle-stroke-width":1,"circle-stroke-color":"#333333","circle-opacity":0.8}});
   if(T&&ML&&!map.getLayer(ID))map.addLayer(layer);
-  syncKDE();viewVisibility();rebuild3d();map.triggerRepaint();
+  syncKDE();syncPointKDE();viewVisibility();rebuild3d();map.triggerRepaint();
   const zCount=view.indices.reduce((sum,i)=>sum+(renderable(db.points[i])?1:0),0),aCount=view.indices.reduce((sum,i)=>sum+(Number.isFinite(db.points[i].agl_m)?1:0),0);status.textContent=view.indices.length.toLocaleString("bg-BG")+" GPS точки · "+aCount.toLocaleString("bg-BG")+" с AGL · "+zCount.toLocaleString("bg-BG")+" в 3D · "+view.links.length.toLocaleString("bg-BG")+" връзки · "+playbackCount.toLocaleString("bg-BG")+" в симулацията · "+thermalCount.toLocaleString("bg-BG")+" моделни спирали · "+animationTracks.length.toLocaleString("bg-BG")+" прелета." ;
  }
  function viewVisibility(){if(!active()){if(db)remove();return;}const set=(id,value)=>{if(map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!==value)map.setLayoutProperty(id,"visibility",value);};if(pointObject)pointObject.visible=showPoints.checked;set(KNOWN,showPoints.checked&&(root.wxMode!=="3d"||footprints.checked||!T)?"visible":"none");set(UNKNOWN,showPoints.checked&&unknown.checked?"visible":"none");footprints.disabled=unknown.disabled=!showPoints.checked;}
@@ -523,15 +604,17 @@ function mount(map,host,auth,onExpired){
  function onTerrainData(e){if(e.sourceId===map.getTerrain?.()?.source&&!map.isMoving?.()&&terrainReady(map.getTerrain?.()))onIdle();}
  function click(e){if(!active()||root.wxRulerOn||root.wxAreaMode||e.originalEvent?.shiftKey||e.defaultPrevented)return;const layers=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");if(!layers.length)return;
  const f=map.queryRenderedFeatures(e.point,{layers})[0];if(!f)return;const p=db.points[Number(f.properties.idx)];if(!p)return;
- const box=make("div");for(const [k,v] of [["Бял щъркел",p.track_id],["UTC",p.timestamp_utc],["Източник",p.source_keys.join(", ")],["GPS елипсоид (m)",p.h_ellipsoid_m],["Надморска височина EGM96 (m)",p.h_egm96_m],["Релеф DEM (m)",p.dem_m],["Височина над терена AGL (m)",p.agl_m],["Контрол на височината",p.vertical_qc],["Скорост m/s",p.ground_speed_mps],["Поведение (код)",p.behaviour_code]]){box.append(make("div",k+": "+(v??"неуточнено")));}popup?.remove();popup=new ML.Popup({maxWidth:"300px"}).setLngLat([p.lon,p.lat]).setDOMContent(box).addTo(map);}
+ const box=make("div");for(const [k,v] of [["Бял щъркел",p.track_id],["UTC",p.timestamp_utc],["Източник",p.source_keys.join(", ")],["GPS елипсоид (m)",p.h_ellipsoid_m],["Надморска височина EGM96 (m)",p.h_egm96_m],["Релеф DEM (m)",p.dem_m],["Височина над терена AGL (m)",p.agl_m],["Контрол на височината",p.vertical_qc],["Скорост m/s",p.ground_speed_mps],["Поведение (код)",p.behaviour_code],["Полетен режим (KDE)",FLIGHT_MODES.find(([v])=>v===flightModes.get(Number(f.properties.idx))?.mode)?.[1]]]){box.append(make("div",k+": "+(v??"неуточнено")));}popup?.remove();popup=new ML.Popup({maxWidth:"300px"}).setLngLat([p.lon,p.lat]).setDOMContent(box).addTo(map);}
  async function load(read){if(!route()||!auth()||disposed||loading)return;loading=true;const g=++generation;remote.disabled=local.disabled=true;status.textContent="Проверка и зареждане на личния архив…";try{
-  const result=await loadFiles(read);if(disposed||g!==generation||!route()||!auth())return;remove();db=result;animationTime=0;lastFrame=null;clock=0;paused=false;filterStamp="";source.replaceChildren();track.replaceChildren();opt(source,"","Всички източници");for(const [k,a] of Object.entries(db.manifest.summary.sources))opt(source,k,a[0]);opt(track,"","Всички серии");for(const id of [...new Set(db.points.map(p=>p.track_id))].sort())opt(track,id,id);start.value=end.value=minAGL.value=maxAGL.value="";controls.style.display="grid";if(!registered){map.on("style.load",sync);map.on("moveend",onIdle);map.on("sourcedata",onTerrainData);map.on("idle",onIdle);map.on("click",click);registered=true;}sync();
+  const result=await loadFiles(read);if(disposed||g!==generation||!route()||!auth())return;remove();db=result;flightModes=classifyFlight(db.points,db.links);animationTime=0;lastFrame=null;clock=0;paused=false;filterStamp="";source.replaceChildren();track.replaceChildren();opt(source,"","Всички източници");for(const [k,a] of Object.entries(db.manifest.summary.sources))opt(source,k,a[0]);opt(track,"","Всички серии");for(const id of [...new Set(db.points.map(p=>p.track_id))].sort())opt(track,id,id);start.value=end.value=minAGL.value=maxAGL.value="";controls.style.display="grid";if(!registered){map.on("style.load",sync);map.on("moveend",onIdle);map.on("sourcedata",onTerrainData);map.on("idle",onIdle);map.on("click",click);registered=true;}sync();
  }catch(e){if(!disposed&&g===generation){status.textContent="GPS: "+e.message;if(e.status===401)onExpired?.();}}finally{loading=false;if(!disposed){remote.disabled=local.disabled=false;}}}
  remote.onclick=()=>load(remoteRead(auth,abort.signal));
  local.onchange=()=>{const files=new Map([...local.files].map(f=>[f.name,f]));load(async name=>{const f=files.get(name);if(!f)throw Error("Липсва "+name);return new Uint8Array(await f.arrayBuffer());});};
  for(const c of [visible,source,track,start,end,minAGL,maxAGL,footprints,unknown,review])c.onchange=sync;
  showKDE.onchange=kdeBandwidth.onchange=()=>{syncKDE();map.triggerRepaint();};
  kdeOpacity.oninput=()=>{if(active())for(const {id} of kdeTiles)if(map.getLayer(id))map.setPaintProperty(id,"raster-opacity",Number(kdeOpacity.value)/100);};
+ showPointKDE.onchange=pointKdeBandwidth.onchange=pointKdeMode.onchange=()=>{syncPointKDE();map.triggerRepaint();};
+ pointKdeOpacity.oninput=()=>{if(active())for(const {id} of pointKdeTiles)if(map.getLayer(id))map.setPaintProperty(id,"raster-opacity",Number(pointKdeOpacity.value)/100);};
  showLinks.onchange=()=>{if(pointObject)pointObject.visible=showPoints.checked;if(lineObject)lineObject.visible=showLinks.checked;map.triggerRepaint();};
  animate.onchange=()=>{lastFrame=null;updatePlayback();map.triggerRepaint();};
  showPoints.onchange=()=>{if(!showPoints.checked){popup?.remove();popup=null;}viewVisibility();updatePlayback();map.triggerRepaint();};
@@ -543,10 +626,10 @@ function mount(map,host,auth,onExpired){
  restart.onclick=()=>{animationTime=0;clock=0;paused=false;lastFrame=null;updatePlayback();map.triggerRepaint();};
  showColumn.onchange=()=>{updatePlayback();map.triggerRepaint();};
  zoom.onclick=()=>{if(!active()||!view.indices.length)return;const b=new ML.LngLatBounds();for(const i of view.indices){const p=db.points[i];b.extend([p.lon,p.lat]);}map.fitBounds(b,{padding:50,maxZoom:14});};
- clear.onclick=()=>{generation++;db=null;view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
- return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;themeObserver.disconnect();abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;view={indices:[],links:[]};local.value="";panel.remove();}};
+ clear.onclick=()=>{generation++;db=null;flightModes.clear();view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
+ return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;themeObserver.disconnect();abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;flightModes.clear();view={indices:[],links:[]};local.value="";panel.remove();}};
 }
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonFactor,commonClock,trackOffset,inverseProgress,lineKDE,kdeRGBA,kdeImage,remoteRead,route};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonFactor,commonClock,trackOffset,inverseProgress,lineKDE,pointKDE,authorFlight,classifyFlight,selectTrajectoryPoints,kdeRGBA,kdeImage,remoteRead,route};return;}
 root.veMountPrivateBirdGPS=mount;
 })(typeof window==="object"?window:globalThis);
 
