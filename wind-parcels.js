@@ -9,7 +9,7 @@ function themeColor(source,theme){return source==="rotics"&&theme==="light"?DAY_
 const route=()=>{const q=new URLSearchParams(root.location?.search||"");return q.get("private")==="1"&&!q.has("v")&&!root.ST?.shared&&!root.VeShareCodec?.hasShare?.(root.location);};
 const fc=features=>({type:"FeatureCollection",features});
 function validateManifest(m){
- if(m?.schema!==SCHEMA||m.private_only!==true||m.branch!==BRANCH||!Array.isArray(m.columns)||new Set(m.columns).size!==m.columns.length||!["id","source","source_keys","track_id","timestamp_utc","lon","lat","h_egm96_m","h_ellipsoid_m","dem_m","agl_m","vertical_qc","behaviour_code"].every(k=>m.columns.includes(k)))throw Error("Invalid private GPS manifest");
+ if(m?.schema!==SCHEMA||m.private_only!==true||m.branch!==BRANCH||!Array.isArray(m.columns)||new Set(m.columns).size!==m.columns.length||!["id","source","source_keys","track_id","timestamp_utc","lon","lat","h_egm96_m","h_ellipsoid_m","dem_m","agl_m","vertical_qc","behaviour_code","ground_speed_mps"].every(k=>m.columns.includes(k)))throw Error("Invalid private GPS manifest");
  const files=[...m.point_files,...m.link_files],seen=new Set();
  if(!files.length||files.some(f=>!/^gps-(points|links)-\d{2}\.json$/.test(f.path)||seen.has(f.path)||(seen.add(f.path),false)||!Number.isInteger(f.bytes)||f.bytes<2||f.bytes>5e6||!/^[a-f0-9]{64}$/.test(f.sha256)||!Number.isInteger(f.count)||f.count<0))throw Error("Invalid file table");
  if(m.point_files.some(f=>!f.path.startsWith("gps-points-"))||m.link_files.some(f=>!f.path.startsWith("gps-links-")))throw Error("Incorrect file type");
@@ -68,10 +68,51 @@ function filtered(data,{source="",track="",start="",end="",includeReview=false,m
  data.points.forEach((p,i)=>{const d=p.timestamp_utc.slice(0,10);if((includeReview||!p.vertical_qc?.startsWith("height_review"))&&(!source||p.source_keys.includes(source))&&(!track||p.track_id===track)&&(!start||d>=start)&&(!end||d<=end)&&(minAGL===""||Number.isFinite(p.agl_m)&&p.agl_m>=Number(minAGL))&&(maxAGL===""||Number.isFinite(p.agl_m)&&p.agl_m<=Number(maxAGL)))chosen.add(i);});
  return {indices:[...chosen],links:data.links.filter(l=>chosen.has(l[0])&&chosen.has(l[1]))};
 }
+const MAX_GPS_SPEED=40,PLAYBACK_GAP=30,TRAIL_SECONDS=120;
+function horizontalDistance(a,b){
+ const rad=Math.PI/180,dy=(b.lat-a.lat)*rad,dx=(b.lon-a.lon)*rad;
+ const h=Math.sin(dy/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dx/2)**2;
+ return 6371008.8*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
+}
+function makePlayback(points,links){
+ const tracks=new Map();let count=0;
+ for(const [i,j] of links){
+  const a=points[i],b=points[j],v0=a.ground_speed_mps,v1=b.ground_speed_mps;
+  // Do not infer motion from absent speeds, stationary pairs or extreme measurements.
+  if(![v0,v1].every(v=>Number.isFinite(v)&&v>=0&&v<=MAX_GPS_SPEED)||v0+v1<=0)continue;
+  const d=horizontalDistance(a,b),duration=2*d/(v0+v1);if(!Number.isFinite(duration)||duration<=0)continue;
+  let tr=tracks.get(a.track_id);if(!tr){tr={segments:[],duration:0,source:a.source};tracks.set(a.track_id,tr);}
+  const segments=tr.segments,prev=segments[segments.length-1],contiguous=!!prev&&prev.j===i;
+  const start=prev?prev.end+(contiguous?0:PLAYBACK_GAP):0;
+  segments.push({i,j,v0,v1,d,duration,start,end:start+duration,chainStart:contiguous?prev.chainStart:segments.length});
+  tr.duration=start+duration+PLAYBACK_GAP;count++;
+ }
+ return {tracks:[...tracks.values()],count};
+}
+// Linear interpolation of measured endpoint horizontal speeds in playback time.
+// For each straight chord, integrated speed travels exactly its horizontal distance.
+function progressAt(seg,t){
+ const u=Math.min(1,Math.max(0,(t-seg.start)/seg.duration));
+ return Math.min(1,Math.max(0,(2*seg.v0*u+(seg.v1-seg.v0)*u*u)/(seg.v0+seg.v1)));
+}
+function playbackState(track,elapsed){
+ const t=((elapsed%track.duration)+track.duration)%track.duration,segs=track.segments;
+ let lo=0,hi=segs.length-1;
+ while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(segs[mid].start<=t)lo=mid;else hi=mid-1;}
+ const seg=segs[lo],head=t<seg.end?{seg,u:progressAt(seg,t)}:null,trail=[];
+ const earliest=t-TRAIL_SECONDS;
+ for(let k=lo;k>=seg.chainStart;k--){
+  const s=segs[k],from=Math.max(s.start,earliest),to=Math.min(s.end,t);
+  if(to>from)trail.push({seg:s,u0:progressAt(s,from),u1:progressAt(s,to),a0:.92*Math.max(0,1-(t-from)/TRAIL_SECONDS)**1.5,a1:.92*Math.max(0,1-(t-to)/TRAIL_SECONDS)**1.5});
+  if(s.start<=earliest)break;
+ }
+ return {head,trail};
+}
+
 function mount(map,host,auth,onExpired){
  if(!route()||!auth())return null;
  const abort=new AbortController(),doc=root.document,T=root.THREE,ML=root.maplibregl;
- let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,popup=null,terrainStamp="";
+ let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,popup=null,terrainStamp="",animationTracks=[],animationTime=0,lastFrame=null,playbackCount=0;
  const make=(tag,label)=>{const e=doc.createElement(tag);if(label)e.textContent=label;return e;};
  const panel=make("details");panel.id="vePrivateBirdGPS";panel.append(make("summary","GPS на птици · личен 3D слой"));
  const body=make("div");body.style.cssText="display:grid;gap:7px;min-width:0;margin:6px 0";
@@ -83,10 +124,13 @@ function mount(map,host,auth,onExpired){
  source.setAttribute("aria-label","GPS източник");track.setAttribute("aria-label","Предавател / серия");start.setAttribute("aria-label","От дата");end.setAttribute("aria-label","До дата");
  const opt=(s,v,l)=>{const o=make("option",l);o.value=v;s.append(o);};
  const check=(caption,initial)=>{const l=make("label"),c=make("input");c.type="checkbox";c.checked=initial;l.append(c,doc.createTextNode(" "+caption));return [l,c];};
- const [visL,visible]=check("Покажи GPS",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",true),[animateL,animate]=check("Анимирай посоката на връзките",!(root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без надеждна височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (само 2D)",false);
+ const [visL,visible]=check("Покажи GPS",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",true),[animateL,animate]=check("Анимирай птиците и следите (3D)",!(root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без надеждна височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (само 2D)",false);
+ const playbackSpeed=make("select");playbackSpeed.setAttribute("aria-label","Множител на GPS скоростта");
+ for(const [v,label] of [["1","1× — GPS скорост"],["5","5×"],["20","20× — ускорено"],["60","60×"],["120","120×"]])opt(playbackSpeed,v,label);playbackSpeed.value="20";
+ const speedL=make("label","Скорост на възпроизвеждане");speedL.append(playbackSpeed);
  const zoom=make("button","Обхват на избраните GPS");zoom.type="button";const clear=make("button","Изчисти личния GPS слой");clear.type="button";
- const note=make("small","AGL = GPS надморска височина (EGM96) − Mapzen/AWS DEM (~30 m). В 3D: терен + AGL. Измервания под DEM и други съмнителни стойности остават само в 2D. 0–20 m е зона близо до повърхността, не доказателство за полет. Линиите са условни връзки. Светлинният импулс показва реда на измерванията, не реална скорост или непрекъснат полет.");
- const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,source,track,start,end,minAGL,maxAGL,linksL,animateL,footL,unknownL,reviewL,zoom,clear,note);
+ const note=make("small","AGL = GPS надморска височина (EGM96) − Mapzen/AWS DEM (~30 m). В 3D: терен + AGL. Измервания под DEM и други съмнителни стойности остават само в 2D. 0–20 m е зона близо до повърхността, не доказателство за полет. Линиите са условни връзки. Птицата се движи по условните връзки с интерполация между измерените GPS хоризонтални скорости; следата избледнява за 120 s симулирано време. Всяка серия се възпроизвежда независимо, с пауза при пропуск; не е синхронизиран исторически полет. Без валидни скорости (0–40 m/s, поне една >0) няма анимация.");
+ const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,source,track,start,end,minAGL,maxAGL,linksL,animateL,speedL,footL,unknownL,reviewL,zoom,clear,note);
  body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
  const currentTheme=()=>doc.documentElement.getAttribute("data-theme")==="light"?"light":"dark";
  const themeObserver=new root.MutationObserver(()=>{if(active()&&map.getSource(POINTS))sync();});
@@ -97,19 +141,28 @@ function mount(map,host,auth,onExpired){
   for(const id of [ID,KNOWN,UNKNOWN])if(map.getLayer(id))map.removeLayer(id);
   if(map.getSource(POINTS))map.removeSource(POINTS);
  }
- function disposeGeometry(){for(const g of geometry)g.dispose();geometry=[];if(pointObject){scene?.remove(pointObject);pointObject.material.dispose();pointObject=null;}if(lineObject){scene?.remove(lineObject);lineObject.material.dispose();lineObject=null;}}
+ function disposeGeometry(){for(const g of geometry)g.dispose();geometry=[];for(const o of [pointObject,lineObject,trailObject,birdObject])if(o){scene?.remove(o);o.material.dispose();}pointObject=lineObject=trailObject=birdObject=null;animationTracks=[];}
  const layer={id:ID,type:"custom",renderingMode:"3d",
  onAdd(m,gl){if(!T||!ML)return;scene=new T.Scene();camera=new T.Camera();renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});renderer.autoClear=false;rebuild3d();},
- render(gl,matrix){if(!active()||!renderer||root.wxMode!=="3d"||!originMatrix)return;const mat=matrix?.defaultProjectionData?.mainMatrix||matrix;if(!mat||mat.length!==16)return;camera.projectionMatrix.fromArray(mat).multiply(originMatrix);if(lineObject){const u=lineObject.material.uniforms,c=map.getCanvas();u.uResolution.value.set(c.width,c.height);u.uWidth.value=1.75*(c.clientWidth?c.width/c.clientWidth:1);u.uAnimate.value=animate.checked?1:0;u.uTime.value=(root.performance?.now?.()||0)/1000;}
-  renderer.resetState();renderer.render(scene,camera);
-  if(lineObject&&animate.checked&&doc.visibilityState!=="hidden")map.triggerRepaint();},
- onRemove(){disposeGeometry();renderer?.dispose();scene=camera=renderer=originMatrix=null;}
+ render(gl,matrix){
+  if(!active()||!renderer||root.wxMode!=="3d"||!originMatrix){lastFrame=null;return;}
+  const mat=matrix?.defaultProjectionData?.mainMatrix||matrix;if(!mat||mat.length!==16)return;
+  camera.projectionMatrix.fromArray(mat).multiply(originMatrix);
+  const c=map.getCanvas(),dpr=c.clientWidth?c.width/c.clientWidth:1;
+  for(const o of [lineObject,trailObject,birdObject])if(o){const u=o.material.uniforms;u.uResolution.value.set(c.width,c.height);if(u.uWidth)u.uWidth.value=1.75*dpr;if(u.uSize)u.uSize.value=10*dpr;}
+  const now=(root.performance?.now?.()||0)/1000,playing=animate.checked&&animationTracks.length>0&&doc.visibilityState!=="hidden";
+  if(playing){if(lastFrame!==null)animationTime+=Math.min(.2,Math.max(0,now-lastFrame))*Number(playbackSpeed.value);lastFrame=now;}else lastFrame=null;
+  if(lineObject)lineObject.visible=showLinks.checked;
+  updatePlayback();renderer.resetState();renderer.render(scene,camera);
+  if(playing)map.triggerRepaint();
+ },
+ onRemove(){disposeGeometry();renderer?.dispose();scene=camera=renderer=originMatrix=null;lastFrame=null;}
  };
  let view={indices:[],links:[]};
  function terrainReady(terrain){try{return !!terrain&&map.getZoom?.()>=10&&!!map.isSourceLoaded?.(terrain.source);}catch(_){return false;}}
  function rebuild3d(){
   if(!scene||!db)return;disposeGeometry();
-  const indices=view.indices.filter(i=>renderable(db.points[i]));if(!indices.length){originMatrix=null;return;}
+  const indices=view.indices.filter(i=>renderable(db.points[i]));if(!indices.length){originMatrix=null;playbackCount=0;return;}
   const terrain=map.getTerrain?.(),bounds=map.getBounds?.(),canSample=terrainReady(terrain)&&!!bounds;
   const first=db.points[indices[0]],base=ML.MercatorCoordinate.fromLngLat([first.lon,first.lat],0),cache=new Map(),xy=i=>{
    if(cache.has(i))return cache.get(i);const p=db.points[i];let ground=null;
@@ -121,46 +174,120 @@ function mount(map,host,auth,onExpired){
   const pos=[],col=[];for(const i of indices){pos.push(...xy(i));const c=new T.Color(themeColor(db.points[i].source,currentTheme()));col.push(c.r,c.g,c.b);}
   const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(pos,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));geometry.push(g);
   pointObject=new T.Points(g,new T.PointsMaterial({vertexColors:true,size:4,sizeAttenuation:false}));pointObject.frustumCulled=false;scene.add(pointObject);
-  if(showLinks.checked&&view.links.length){
-   // GPU screen-space ribbons; WebGL LineBasicMaterial linewidth is typically fixed to 1px.
-   // The pulse is an aesthetic chronological arrow on each chord, not a reconstruction of flight.
-   const a=[],b=[],along=[],side=[],colors=[];
-   const corners=[[0,-1],[0,1],[1,1],[0,-1],[1,1],[1,-1]];
-   for(const [i,j] of view.links){const pa=xy(i),pb=xy(j),c=new T.Color(themeColor(db.points[i].source,currentTheme()));for(const [u,v] of corners){a.push(...pa);b.push(...pb);along.push(u);side.push(v);colors.push(c.r,c.g,c.b);}}
-   const lg=new T.BufferGeometry();lg.setAttribute("position",new T.Float32BufferAttribute(a,3));lg.setAttribute("aEnd",new T.Float32BufferAttribute(b,3));lg.setAttribute("aAlong",new T.Float32BufferAttribute(along,1));lg.setAttribute("aSide",new T.Float32BufferAttribute(side,1));lg.setAttribute("aColor",new T.Float32BufferAttribute(colors,3));geometry.push(lg);
-   const mat=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
-    uniforms:{uResolution:{value:new T.Vector2(1,1)},uWidth:{value:1.75},uTime:{value:0},uAnimate:{value:animate.checked?1:0}},
-    vertexShader:`
-      attribute vec3 aEnd;attribute float aAlong;attribute float aSide;attribute vec3 aColor;
-      uniform vec2 uResolution;uniform float uWidth;
-      varying vec3 vColor;varying float vAlong;varying float vSide;
-      void main(){
-       vColor=aColor;vAlong=aAlong;vSide=aSide;
-       vec4 pa=projectionMatrix*modelViewMatrix*vec4(position,1.0);
-       vec4 pb=projectionMatrix*modelViewMatrix*vec4(aEnd,1.0);
-       if(pa.w<=0.0000001||pb.w<=0.0000001){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
-       vec2 delta=(pb.xy/pb.w-pa.xy/pa.w)*uResolution;
-       float l=length(delta);
-       vec2 n=l>0.0001?vec2(-delta.y,delta.x)/l:vec2(0.0,1.0);
-       vec4 p=mix(pa,pb,aAlong);
-       p.xy+=n*aSide*uWidth/max(uResolution,vec2(1.0))*p.w;
-       gl_Position=p;
-      }`,
-    fragmentShader:`
-      uniform float uTime;uniform float uAnimate;
-      varying vec3 vColor;varying float vAlong;varying float vSide;
-      void main(){
-       float p=uAnimate*pow(max(0.0,cos(6.2831853*(vAlong-uTime*0.55))),10.0);
-       float edge=1.0-smoothstep(0.68,1.0,abs(vSide));
-       vec3 c=mix(vColor,vec3(1.0),0.38*p);
-       gl_FragColor=vec4(c,(0.58+0.27*p)*edge);
-       #include <tonemapping_fragment>
-       #include <colorspace_fragment>
-      }`
-   });
-   lineObject=new T.Mesh(lg,mat);lineObject.frustumCulled=false;lineObject.userData.veBirdGpsLineQuads=true;lineObject.userData.segmentCount=view.links.length;scene.add(lineObject);
-  }
+  if(view.links.length){
+   lineObject=makeRibbon(view.links.length,false);
+   for(let k=0;k<view.links.length;k++){const [i,j]=view.links[k],c=new T.Color(themeColor(db.points[i].source,currentTheme()));writeRibbon(lineObject,k,xy(i),xy(j),c,.58,.58);}
+   flushRibbon(lineObject,view.links.length,false);lineObject.visible=showLinks.checked;
+   const playback=makePlayback(db.points,view.links);playbackCount=playback.count;
+   animationTracks=playback.tracks.map(tr=>({...tr,xyz:xy,color:new T.Color(themeColor(tr.source,currentTheme()))}));
+   if(playbackCount){trailObject=makeRibbon(playbackCount,true);birdObject=makeBirds(animationTracks.length);updatePlayback();}
+  }else playbackCount=0;
  }
+ // Screen-space ribbons are clipped segment-by-segment at the camera's near plane.
+ // A partially visible chord must not vanish just because the other endpoint is behind the camera.
+ const corners=[[0,-1],[0,1],[1,1],[0,-1],[1,1],[1,-1]];
+ function makeRibbon(capacity,dynamic){
+  const g=new T.BufferGeometry(),attrs={};
+  for(const [name,size] of Object.entries({position:3,aEnd:3,aColor:3,aAlong:1,aSide:1,aAlpha:2})){
+   const a=new T.BufferAttribute(new Float32Array(capacity*6*size),size);if(dynamic&&name!=="aAlong"&&name!=="aSide")a.setUsage(T.DynamicDrawUsage);g.setAttribute(name,a);attrs[name]=a;
+  }
+  for(let k=0;k<capacity;k++)for(let q=0;q<6;q++){attrs.aAlong.array[k*6+q]=corners[q][0];attrs.aSide.array[k*6+q]=corners[q][1];}
+  const mat=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+   uniforms:{uResolution:{value:new T.Vector2(1,1)},uWidth:{value:1.75}},
+   vertexShader:`
+    attribute vec3 aEnd;attribute float aAlong;attribute float aSide;attribute vec3 aColor;attribute vec2 aAlpha;
+    uniform vec2 uResolution;uniform float uWidth;
+    varying vec3 vColor;varying float vAlpha;varying float vSide;
+    bool clipPlane(inout vec4 a,inout vec4 b,inout float ta,inout float tb,float da,float db){
+     if(da<0.0&&db<0.0)return false;
+     if(da<0.0){float t=da/(da-db);a=mix(a,b,t);ta=mix(ta,tb,t);}
+     else if(db<0.0){float t=da/(da-db);b=mix(a,b,t);tb=mix(ta,tb,t);}
+     return true;
+    }
+    void main(){
+     vColor=aColor;vSide=aSide;vAlpha=0.0;
+     vec4 pa=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+     vec4 pb=projectionMatrix*modelViewMatrix*vec4(aEnd,1.0);
+     float ta=0.0,tb=1.0;
+     if(!clipPlane(pa,pb,ta,tb,pa.w-0.0000001,pb.w-0.0000001)){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
+     if(!clipPlane(pa,pb,ta,tb,pa.z+pa.w,pb.z+pb.w)){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
+     vec2 delta=(pb.xy/pb.w-pa.xy/pa.w)*uResolution;
+     float l=length(delta);vec2 n=l>0.0001?vec2(-delta.y,delta.x)/l:vec2(0.0,1.0);
+     vec4 p=mix(pa,pb,aAlong);p.xy+=n*aSide*uWidth/max(uResolution,vec2(1.0))*p.w;
+     vAlpha=mix(aAlpha.x,aAlpha.y,mix(ta,tb,aAlong));gl_Position=p;
+    }`,
+   fragmentShader:`
+    varying vec3 vColor;varying float vAlpha;varying float vSide;
+    void main(){float edge=1.0-smoothstep(0.68,1.0,abs(vSide));gl_FragColor=vec4(vColor,vAlpha*edge);
+     #include <tonemapping_fragment>
+     #include <colorspace_fragment>
+    }`
+  });
+  const mesh=new T.Mesh(g,mat);mesh.frustumCulled=false;mesh.renderOrder=dynamic?3:1;
+  mesh.userData.veBirdGpsLineQuads=!dynamic;mesh.userData.veBirdGpsTrail=dynamic;mesh.userData.segmentCount=0;
+  g.setDrawRange(0,0);geometry.push(g);scene.add(mesh);return mesh;
+ }
+ function writeRibbon(mesh,k,pa,pb,c,a0,a1){
+  const attrs=mesh.geometry.attributes;
+  for(let q=0;q<6;q++){const n=k*6+q;attrs.position.array.set(pa,n*3);attrs.aEnd.array.set(pb,n*3);attrs.aColor.setXYZ(n,c.r,c.g,c.b);attrs.aAlpha.setXY(n,a0,a1);}
+ }
+ function flushRibbon(mesh,count,dynamic){
+  mesh.geometry.setDrawRange(0,count*6);mesh.userData.segmentCount=count;
+  if(dynamic&&count){for(const name of ["position","aEnd","aColor","aAlpha"]){const a=mesh.geometry.attributes[name];a.clearUpdateRanges?.();a.addUpdateRange?.(0,count*6*a.itemSize);a.needsUpdate=true;}}
+ }
+ // Original, top-down white-stork-inspired silhouette: long neck/beak and broad wings.
+ // A screen-space symbol stays readable across zoom levels, oriented along each visible chord.
+ const birdOutline=[[1,0],[.57,.055],[.40,.14],[.20,.12],[.08,.61],[-.10,1.00],[-.36,.91],[-.52,.62],[-.30,.19],[-.52,.11],[-.90,.12],[-.96,.06],[-.69,0],[-.96,-.06],[-.90,-.12],[-.52,-.11],[-.30,-.19],[-.52,-.62],[-.36,-.91],[-.10,-1.00],[.08,-.61],[.20,-.12],[.40,-.14],[.57,-.055]];
+ function makeBirds(capacity){
+  const poly=birdOutline.map(([x,y])=>new T.Vector2(x,y)),faces=T.ShapeUtils.triangulateShape(poly,[]),shape=faces.flatMap(f=>f.map(i=>poly[i]));
+  const per=shape.length*2,g=new T.BufferGeometry(),attrs={};
+  for(const [name,size] of Object.entries({position:3,aDirection:3,aColor:3,aShape:2,aOutline:1})){
+   const a=new T.BufferAttribute(new Float32Array(capacity*per*size),size);if(["position","aDirection","aColor"].includes(name))a.setUsage(T.DynamicDrawUsage);g.setAttribute(name,a);attrs[name]=a;
+  }
+  for(let k=0;k<capacity;k++)for(let q=0;q<per;q++){const outline=q<shape.length,v=shape[q%shape.length],n=k*per+q;attrs.aShape.setXY(n,v.x*(outline?1.15:1),v.y*(outline?1.15:1));attrs.aOutline.setX(n,outline?1:0);}
+  const mat=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+   uniforms:{uResolution:{value:new T.Vector2(1,1)},uSize:{value:10},uOutline:{value:new T.Color(currentTheme()==="light"?0xffffff:0x102025)}},
+   vertexShader:`
+    attribute vec3 aDirection;attribute vec3 aColor;attribute vec2 aShape;attribute float aOutline;
+    uniform vec2 uResolution;uniform float uSize;uniform vec3 uOutline;varying vec3 vColor;
+    void main(){
+     vColor=mix(aColor,uOutline,aOutline);vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+     vec4 q=projectionMatrix*modelViewMatrix*vec4(aDirection,0.0);
+     if(p.w<=0.0000001||p.z+p.w<0.0){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}
+     vec2 delta=(q.xy*p.w-p.xy*q.w)*uResolution;float l=length(delta);
+     vec2 d=l>0.00000001?delta/l:vec2(1.0,0.0);vec2 n=vec2(-d.y,d.x);
+     p.xy+=2.0*(d*aShape.x+n*aShape.y)*uSize/max(uResolution,vec2(1.0))*p.w;gl_Position=p;
+    }`,
+   fragmentShader:`varying vec3 vColor;void main(){gl_FragColor=vec4(vColor,1.0);
+     #include <tonemapping_fragment>
+     #include <colorspace_fragment>
+    }`
+  });
+  const mesh=new T.Mesh(g,mat);mesh.frustumCulled=false;mesh.renderOrder=4;mesh.userData.veBirdGpsHeads=true;mesh.userData.birdCount=0;mesh.userData.perBird=per;
+  g.setDrawRange(0,0);geometry.push(g);scene.add(mesh);return mesh;
+ }
+ function writeBird(mesh,k,p,dir,c){
+  const a=mesh.geometry.attributes,per=mesh.userData.perBird;
+  for(let i=0;i<per;i++){const n=k*per+i;a.position.array.set(p,n*3);a.aDirection.array.set(dir,n*3);a.aColor.setXYZ(n,c.r,c.g,c.b);}
+ }
+ function flushBirds(mesh,count){
+  const n=count*mesh.userData.perBird;mesh.geometry.setDrawRange(0,n);mesh.userData.birdCount=count;
+  if(n)for(const name of ["position","aDirection","aColor"]){const a=mesh.geometry.attributes[name];a.clearUpdateRanges?.();a.addUpdateRange?.(0,n*a.itemSize);a.needsUpdate=true;}
+ }
+ const lerp=(a,b,u)=>[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];
+ function updatePlayback(){
+  if(!trailObject||!birdObject)return;
+  trailObject.visible=birdObject.visible=animate.checked;
+  if(!animate.checked)return;
+  let tails=0,heads=0;
+  for(const tr of animationTracks){
+   const state=playbackState(tr,animationTime),c=tr.color;
+   for(const t of state.trail){const a=tr.xyz(t.seg.i),b=tr.xyz(t.seg.j);writeRibbon(trailObject,tails++,lerp(a,b,t.u0),lerp(a,b,t.u1),c,t.a0,t.a1);}
+   if(state.head){const {seg,u}=state.head,a=tr.xyz(seg.i),b=tr.xyz(seg.j);writeBird(birdObject,heads++,lerp(a,b,u),[b[0]-a[0],b[1]-a[1],b[2]-a[2]],c);}
+  }
+  flushRibbon(trailObject,tails,true);flushBirds(birdObject,heads);
+ }
+
  function sync(){
   if(!active()){remove();return;}
   view=filtered(db,{source:source.value,track:track.value,start:start.value,end:end.value,includeReview:review.checked,minAGL:minAGL.value,maxAGL:maxAGL.value});terrainStamp="";
@@ -170,7 +297,7 @@ function mount(map,host,auth,onExpired){
   if(!map.getLayer(UNKNOWN))map.addLayer({id:UNKNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],false],paint:{"circle-color":"#a8a8a8","circle-radius":3,"circle-stroke-width":1,"circle-stroke-color":"#333333","circle-opacity":0.8}});
   if(T&&ML&&!map.getLayer(ID))map.addLayer(layer);
   viewVisibility();rebuild3d();map.triggerRepaint();
-  const zCount=view.indices.reduce((sum,i)=>sum+(renderable(db.points[i])?1:0),0),aCount=view.indices.reduce((sum,i)=>sum+(Number.isFinite(db.points[i].agl_m)?1:0),0);status.textContent=view.indices.length.toLocaleString("bg-BG")+" GPS точки · "+aCount.toLocaleString("bg-BG")+" с AGL · "+zCount.toLocaleString("bg-BG")+" в 3D · "+view.links.length.toLocaleString("bg-BG")+" връзки.";
+  const zCount=view.indices.reduce((sum,i)=>sum+(renderable(db.points[i])?1:0),0),aCount=view.indices.reduce((sum,i)=>sum+(Number.isFinite(db.points[i].agl_m)?1:0),0);status.textContent=view.indices.length.toLocaleString("bg-BG")+" GPS точки · "+aCount.toLocaleString("bg-BG")+" с AGL · "+zCount.toLocaleString("bg-BG")+" в 3D · "+view.links.length.toLocaleString("bg-BG")+" връзки · "+playbackCount.toLocaleString("bg-BG")+" със скорости за анимация.";
  }
  function viewVisibility(){if(!active()){if(db)remove();return;}const set=(id,value)=>{if(map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!==value)map.setLayoutProperty(id,"visibility",value);};set(KNOWN,root.wxMode!=="3d"||footprints.checked||!T?"visible":"none");set(UNKNOWN,unknown.checked?"visible":"none");}
  function onIdle(){
@@ -184,17 +311,19 @@ function mount(map,host,auth,onExpired){
  const f=map.queryRenderedFeatures(e.point,{layers})[0];if(!f)return;const p=db.points[Number(f.properties.idx)];if(!p)return;
  const box=make("div");for(const [k,v] of [["Бял щъркел",p.track_id],["UTC",p.timestamp_utc],["Източник",p.source_keys.join(", ")],["GPS елипсоид (m)",p.h_ellipsoid_m],["Надморска височина EGM96 (m)",p.h_egm96_m],["Релеф DEM (m)",p.dem_m],["Височина над терена AGL (m)",p.agl_m],["Контрол на височината",p.vertical_qc],["Скорост m/s",p.ground_speed_mps],["Поведение (код)",p.behaviour_code]]){box.append(make("div",k+": "+(v??"неуточнено")));}popup?.remove();popup=new ML.Popup({maxWidth:"300px"}).setLngLat([p.lon,p.lat]).setDOMContent(box).addTo(map);}
  async function load(read){if(!route()||!auth()||disposed||loading)return;loading=true;const g=++generation;remote.disabled=local.disabled=true;status.textContent="Проверка и зареждане на личния архив…";try{
-  const result=await loadFiles(read);if(disposed||g!==generation||!route()||!auth())return;remove();db=result;source.replaceChildren();track.replaceChildren();opt(source,"","Всички източници");for(const [k,a] of Object.entries(db.manifest.summary.sources))opt(source,k,a[0]);opt(track,"","Всички серии");for(const id of [...new Set(db.points.map(p=>p.track_id))].sort())opt(track,id,id);start.value=end.value=minAGL.value=maxAGL.value="";controls.style.display="grid";if(!registered){map.on("style.load",sync);map.on("moveend",onIdle);map.on("sourcedata",onTerrainData);map.on("idle",onIdle);map.on("click",click);registered=true;}sync();
+  const result=await loadFiles(read);if(disposed||g!==generation||!route()||!auth())return;remove();db=result;animationTime=0;lastFrame=null;source.replaceChildren();track.replaceChildren();opt(source,"","Всички източници");for(const [k,a] of Object.entries(db.manifest.summary.sources))opt(source,k,a[0]);opt(track,"","Всички серии");for(const id of [...new Set(db.points.map(p=>p.track_id))].sort())opt(track,id,id);start.value=end.value=minAGL.value=maxAGL.value="";controls.style.display="grid";if(!registered){map.on("style.load",sync);map.on("moveend",onIdle);map.on("sourcedata",onTerrainData);map.on("idle",onIdle);map.on("click",click);registered=true;}sync();
  }catch(e){if(!disposed&&g===generation){status.textContent="GPS: "+e.message;if(e.status===401)onExpired?.();}}finally{loading=false;if(!disposed){remote.disabled=local.disabled=false;}}}
  remote.onclick=()=>load(remoteRead(auth,abort.signal));
  local.onchange=()=>{const files=new Map([...local.files].map(f=>[f.name,f]));load(async name=>{const f=files.get(name);if(!f)throw Error("Липсва "+name);return new Uint8Array(await f.arrayBuffer());});};
- for(const c of [visible,source,track,start,end,minAGL,maxAGL,showLinks,footprints,unknown,review])c.onchange=sync;
- animate.onchange=()=>{if(lineObject)lineObject.material.uniforms.uAnimate.value=animate.checked?1:0;map.triggerRepaint();};
+ for(const c of [visible,source,track,start,end,minAGL,maxAGL,footprints,unknown,review])c.onchange=sync;
+ showLinks.onchange=()=>{if(lineObject)lineObject.visible=showLinks.checked;map.triggerRepaint();};
+ animate.onchange=()=>{lastFrame=null;updatePlayback();map.triggerRepaint();};
+ playbackSpeed.onchange=()=>{lastFrame=null;map.triggerRepaint();};
  zoom.onclick=()=>{if(!active()||!view.indices.length)return;const b=new ML.LngLatBounds();for(const i of view.indices){const p=db.points[i];b.extend([p.lon,p.lat]);}map.fitBounds(b,{padding:50,maxZoom:14});};
  clear.onclick=()=>{generation++;db=null;view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
  return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;themeObserver.disconnect();abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;view={indices:[],links:[]};local.value="";panel.remove();}};
 }
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,remoteRead,route};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,makePlayback,progressAt,playbackState,horizontalDistance,remoteRead,route};return;}
 root.veMountPrivateBirdGPS=mount;
 })(typeof window==="object"?window:globalThis);
 
