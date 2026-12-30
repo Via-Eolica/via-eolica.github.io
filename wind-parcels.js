@@ -3,7 +3,7 @@
 (function(root){
 "use strict";
 const REPO="ladenspark-beep/Via-Eolica",BRANCH="bird-gps-model-2026-12-30",SCHEMA="via-eolica-private-bird-gps-v1";
-const ID="ve-private-bird-gps",POINTS=ID+"-footprints",KNOWN=POINTS+"-known",UNKNOWN=POINTS+"-unknown",COLORS={rotics:0x00d9ff,kosova:0x00df87,niches:0xffbd42,eight_stork:0xc2a2ff,argos_stork:0xff7f9d};
+const ID="ve-private-bird-gps",KDE=ID+"-kde",KDE_SOURCE=KDE+"-image",POINTS=ID+"-footprints",KNOWN=POINTS+"-known",UNKNOWN=POINTS+"-unknown",COLORS={rotics:0x00d9ff,kosova:0x00df87,niches:0xffbd42,eight_stork:0xc2a2ff,argos_stork:0xff7f9d};
 const DAY_ROTICS=0x640a91;
 function themeColor(source,theme){return source==="rotics"&&theme==="light"?DAY_ROTICS:COLORS[source];}
 const route=()=>{const q=new URLSearchParams(root.location?.search||"");return q.get("private")==="1"&&!q.has("v")&&!root.ST?.shared&&!root.VeShareCodec?.hasShare?.(root.location);};
@@ -81,6 +81,51 @@ function horizontalDistance(a,b){
  const h=Math.sin(dy/2)**2+Math.cos(a.lat*RAD)*Math.cos(b.lat*RAD)*Math.sin(dx/2)**2;
  return EARTH*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
 }
+// Line-length KDE on a local spherical cylindrical equal-area grid, centred at 43°N.
+// A cell contains km of measured endpoint chords per km², not a population density.
+// No animated interpolations, simulated thermals, or unobserved gaps are used.
+const KDE_CELL=1,KDE_LAT=43*RAD,KDE_R=EARTH/1000,KDE_C=Math.cos(KDE_LAT);
+const kdeProject=p=>[KDE_R*KDE_C*p.lon*RAD,KDE_R*Math.sin(p.lat*RAD)/KDE_C];
+const kdeLat=y=>Math.asin(Math.max(-1,Math.min(1,y*KDE_C/KDE_R)))/RAD;
+const kdeLon=x=>x/(KDE_R*KDE_C*RAD);
+function lineKDE(points,links,sigma=5){
+ if(![2,5,10,20].includes(sigma))throw Error("Невалиден радиус KDE");
+ const cell=KDE_CELL,radius=Math.ceil(3*sigma/cell),pad=(radius+2)*cell,segments=[];
+ let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity,total=0;
+ for(const [i,j] of links){const a=points[i],b=points[j],length=horizontalDistance(a,b)/1000;if(!(length>0))continue;
+  const [x0,y0]=kdeProject(a),[x1,y1]=kdeProject(b);if(![x0,y0,x1,y1].every(Number.isFinite))continue;
+  xmin=Math.min(xmin,x0,x1);xmax=Math.max(xmax,x0,x1);ymin=Math.min(ymin,y0,y1);ymax=Math.max(ymax,y0,y1);total+=length;segments.push([x0,y0,x1,y1,length]);
+ }
+ if(!segments.length)return null;
+ const west=Math.floor((xmin-pad)/cell)*cell,south=Math.floor((ymin-pad)/cell)*cell,w=Math.ceil((xmax+pad-west)/cell),h=Math.ceil((ymax+pad-south)/cell),east=west+w*cell,north=south+h*cell;
+ if(w*h>1500000||w>2048||h>2048)throw Error("KDE извън допустимия обхват");
+ const mass=new Float64Array(w*h),tmp=new Float64Array(w*h),values=new Float64Array(w*h);
+ // Sample every half cell (or finer) and deposit length conservatively to adjacent centres.
+ for(const [x0,y0,x1,y1,len] of segments){const n=Math.max(1,Math.ceil(Math.hypot(x1-x0,y1-y0)/(cell/2))),weight=len/n;
+  for(let k=0;k<n;k++){const t=(k+.5)/n,x=(x0+(x1-x0)*t-west)/cell-.5,y=(y0+(y1-y0)*t-south)/cell-.5,i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,idx=j*w+i;
+   mass[idx]+=weight*(1-u)*(1-v);mass[idx+1]+=weight*u*(1-v);mass[idx+w]+=weight*(1-u)*v;mass[idx+w+1]+=weight*u*v;
+  }
+ }
+ const kernel=new Float64Array(2*radius+1);let sum=0;for(let i=-radius;i<=radius;i++){kernel[i+radius]=Math.exp(-.5*(i*cell/sigma)**2);sum+=kernel[i+radius];}for(let i=0;i<kernel.length;i++)kernel[i]/=sum;
+ // Separable Gaussian convolution. Iterate occupied input cells, not every kernel position.
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const m=mass[j*w+i];if(!m)continue;for(let k=Math.max(-radius,-i);k<=Math.min(radius,w-1-i);k++)tmp[j*w+i+k]+=m*kernel[k+radius];}
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const m=tmp[j*w+i];if(!m)continue;for(let k=Math.max(-radius,-j);k<=Math.min(radius,h-1-j);k++)values[(j+k)*w+i]+=m*kernel[k+radius]/(cell*cell);}
+ let max=0;for(const v of values)max=Math.max(max,v);
+ return {values,w,h,west,south,east,north,cell,max,total,segments:segments.length,sigma};
+}
+const KDE_COLORS=[[0,37,57,120],[.12,35,119,235],[.35,0,226,223],[.60,245,237,53],[.82,253,132,22],[1,225,22,44]];
+function kdeRGBA(v,max){if(!(v>0)||!(max>0))return [0,0,0,0];const t=Math.min(1,v/max);if(t<.001)return [0,0,0,0];let i=1;while(i<KDE_COLORS.length-1&&t>KDE_COLORS[i][0])i++;const a=KDE_COLORS[i-1],b=KDE_COLORS[i],u=(t-a[0])/(b[0]-a[0]);return [Math.round(a[1]+u*(b[1]-a[1])),Math.round(a[2]+u*(b[2]-a[2])),Math.round(a[3]+u*(b[3]-a[3])),Math.round(255*Math.min(1,t/.10))];}
+function kdeImage(grid,doc){
+ const {w,h,west,south,north,east,cell,max,values}=grid,canvas=doc.createElement("canvas");canvas.width=w;canvas.height=h;
+ const ctx=canvas.getContext("2d"),im=ctx.createImageData(w,h),latN=kdeLat(north),latS=kdeLat(south),merc=deg=>Math.log(Math.tan(Math.PI/4+deg*RAD/2)),top=merc(latN),bottom=merc(latS);
+ // ImageSource uses Web Mercator; reproject every row so the density stays registered.
+ for(let j=0;j<h;j++){const lat=(2*Math.atan(Math.exp(top+(bottom-top)*(j+.5)/h))-Math.PI/2),y=KDE_R*Math.sin(lat)/KDE_C,fy=Math.max(0,Math.min(h-1,(y-south)/cell-.5)),k=Math.floor(fy),l=Math.min(h-1,k+1),f=fy-k;
+  for(let i=0;i<w;i++){const v=values[k*w+i]*(1-f)+values[l*w+i]*f;im.data.set(kdeRGBA(v,max),(j*w+i)*4);}
+ }
+ ctx.putImageData(im,0,0);
+ return {url:canvas.toDataURL("image/png"),coordinates:[[kdeLon(west),latN],[kdeLon(east),latN],[kdeLon(east),latS],[kdeLon(west),latS]]};
+}
+
 function modelGeo(seg,u){
  const a=seg.a,b=seg.b,turns=seg.model[3],r=seg.model[4];
  let lon=a.lon+(b.lon-a.lon)*u,lat=a.lat+(b.lat-a.lat)*u;
@@ -171,7 +216,7 @@ function playbackState(track,elapsed){
 function mount(map,host,auth,onExpired){
  if(!route()||!auth())return null;
  const abort=new AbortController(),doc=root.document,T=root.THREE,ML=root.maplibregl;
- let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],clock=0,paused=false,filterStamp="";
+ let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],clock=0,paused=false,filterStamp="",kdeCache=null;
  const make=(tag,label)=>{const e=doc.createElement(tag);if(label)e.textContent=label;return e;};
  const panel=make("details");panel.id="vePrivateBirdGPS";panel.append(make("summary","GPS на птици · личен 3D слой"));
  const body=make("div");body.style.cssText="display:grid;gap:7px;min-width:0;margin:6px 0";
@@ -184,6 +229,17 @@ function mount(map,host,auth,onExpired){
  const opt=(s,v,l)=>{const o=make("option",l);o.value=v;s.append(o);};
  const check=(caption,initial)=>{const l=make("label"),c=make("input");c.type="checkbox";c.checked=initial;l.append(c,doc.createTextNode(" "+caption));return [l,c];};
  const [visL,visible]=check("Покажи GPS",true),[pointL,showPoints]=check("Покажи всички GPS точки",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",false),[animateL,animate]=check("Анимирай точки и следи (3D, модел)",!(root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)),[cumL,showCum]=check("Натрупана следа до общото време",true),[columnL,showColumn]=check("Полупрозрачна проекция до DEM",true),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без надеждна височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (само 2D)",false);
+ const [kdeL,showKDE]=check("Kernel density на траекториите",false),kdeSettings=make("div"),kdeBandwidth=make("select"),kdeOpacity=make("input"),kdeLegend=make("div"),kdeInfo=make("small");
+ kdeSettings.style.cssText="display:none;gap:4px;padding:5px 0 7px 12px";kdeBandwidth.setAttribute("aria-label","KDE изглаждане (σ, km)");
+ for(const n of [2,5,10,20])opt(kdeBandwidth,String(n),n+" km");kdeBandwidth.value="5";
+ const bwL=make("label","KDE изглаждане (σ)");bwL.append(kdeBandwidth);
+ kdeOpacity.type="range";kdeOpacity.min="0";kdeOpacity.max="100";kdeOpacity.value="75";kdeOpacity.setAttribute("aria-label","Непрозрачност на KDE");kdeOpacity.style.width="100%";
+ const opL=make("label","Непрозрачност");opL.append(kdeOpacity);
+ kdeLegend.style.cssText="height:10px;border-radius:4px;background:linear-gradient(to right,#253978 0%,#2377eb 12%,#00e2df 35%,#f5ed35 60%,#fd8416 82%,#e1162c 100%)";
+ const kdeScale=make("small");kdeScale.style.cssText="display:flex;justify-content:space-between;font-variant-numeric:tabular-nums";
+ const kdeMin=make("span","0"),kdeMax=make("span");kdeScale.append(kdeMin,kdeMax);
+ const kdeNote=make("small","Дължина на проверени GPS връзки (km/km²); клетка 1 km², Гаусово ядро. Цветовете са относителни към максимума в текущия филтър. Без моделирани спирали и без допълване на пропуски; не е численост или риск от сблъсък.");
+ kdeSettings.append(bwL,opL,kdeLegend,kdeScale,kdeInfo,kdeNote);
  const axisSelect=make("select");axisSelect.setAttribute("aria-label","Обща времева ос");
  for(const [v,label] of [["relative","От началото на всеки прелет"],["season","Обща сезонна дата (без година; UTC)"],["utc","Историческо време (UTC)"]])opt(axisSelect,v,label);
  const axisL=make("label","Обща времева ос");axisL.append(axisSelect);
@@ -196,7 +252,7 @@ function mount(map,host,auth,onExpired){
  const live=make("small");live.hidden=true;
  const zoom=make("button","Обхват на избраните GPS");zoom.type="button";const clear=make("button","Изчисти личния GPS слой");clear.type="button";
  const note=make("small","AGL = GPS EGM96 − DEM. Светлата следа избледнява до нула на 50 km; натрупаната моделна траектория остава като по-бледа линия до текущия общ момент, независимо от анимацията. Общ часовник с един множител за всички прелети; при относително време началата се изравняват, без да се изравняват продължителностите. Сезонната ос обединява години по календарна дата, историческата пази UTC. Прекъсване >24 h отделя епизод; при липса на измервания точката е избледняла на последната известна позиция. Пропуски не се свързват. Спиралите са условен DEM-проверен модел, не измерено поведение.");
- const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,source,track,start,end,minAGL,maxAGL,linksL,animateL,cumL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
+ const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,source,track,start,end,minAGL,maxAGL,kdeL,kdeSettings,linksL,animateL,cumL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
  body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
  const currentTheme=()=>doc.documentElement.getAttribute("data-theme")==="light"?"light":"dark";
  const themeObserver=new root.MutationObserver(()=>{if(active()&&map.getSource(POINTS))sync();});
@@ -204,8 +260,27 @@ function mount(map,host,auth,onExpired){
  function active(){return !disposed&&route()&&!!auth()&&!!db&&visible.checked;}
  function remove(){
   popup?.remove();popup=null;
+  removeKDE();
   for(const id of [ID,KNOWN,UNKNOWN])if(map.getLayer(id))map.removeLayer(id);
   if(map.getSource(POINTS))map.removeSource(POINTS);
+ }
+ function removeKDE(){if(map.getLayer(KDE))map.removeLayer(KDE);if(map.getSource(KDE_SOURCE))map.removeSource(KDE_SOURCE);kdeCache=null;}
+ function syncKDE(){
+  kdeSettings.style.display=showKDE.checked?"grid":"none";
+  if(!active()||!showKDE.checked){removeKDE();return;}
+  const stamp=JSON.stringify([filterStamp,kdeBandwidth.value]);
+  try{
+   if(!kdeCache||kdeCache.stamp!==stamp){
+    const grid=lineKDE(db.points,view.links,Number(kdeBandwidth.value));removeKDE();
+    kdeCache=grid?{stamp,image:kdeImage(grid,doc),max:grid.max,total:grid.total,segments:grid.segments}:{stamp,image:null};
+   }
+   if(!kdeCache.image){kdeMax.textContent="0 km/km²";kdeInfo.textContent="Няма проверени връзки за избраните филтри.";return;}
+   const {image,max,total,segments}=kdeCache;
+   if(!map.getSource(KDE_SOURCE))map.addSource(KDE_SOURCE,{type:"image",...image});
+   if(!map.getLayer(KDE))map.addLayer({id:KDE,type:"raster",source:KDE_SOURCE,paint:{"raster-opacity":Number(kdeOpacity.value)/100,"raster-fade-duration":0,"raster-resampling":"linear"}},map.getLayer(KNOWN)?KNOWN:undefined);
+   kdeMax.textContent=max.toLocaleString("bg-BG",{maximumSignificantDigits:3})+" km/km²";
+   kdeInfo.textContent=segments.toLocaleString("bg-BG")+" връзки · "+total.toLocaleString("bg-BG",{maximumFractionDigits:0})+" km обща хоризонтална дължина на връзките";
+  }catch(e){removeKDE();kdeInfo.textContent="KDE: "+e.message;kdeMax.textContent="";}
  }
  function disposeGeometry(){live.hidden=true;for(const g of geometry)g.dispose();geometry=[];for(const o of [pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject])if(o){scene?.remove(o);o.material.dispose();}pointObject=lineObject=trailObject=birdObject=curtainObject=columnObject=cumulativeObject=null;animationTracks=[];cumTimes=[];cachedSegments.clear();}
  const layer={id:ID,type:"custom",renderingMode:"3d",
@@ -416,7 +491,7 @@ function mount(map,host,auth,onExpired){
   if(!map.getLayer(KNOWN))map.addLayer({id:KNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],true],paint:{"circle-color":["get","color"],"circle-radius":3,"circle-opacity":0.65}});
   if(!map.getLayer(UNKNOWN))map.addLayer({id:UNKNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],false],paint:{"circle-color":"#a8a8a8","circle-radius":3,"circle-stroke-width":1,"circle-stroke-color":"#333333","circle-opacity":0.8}});
   if(T&&ML&&!map.getLayer(ID))map.addLayer(layer);
-  viewVisibility();rebuild3d();map.triggerRepaint();
+  syncKDE();viewVisibility();rebuild3d();map.triggerRepaint();
   const zCount=view.indices.reduce((sum,i)=>sum+(renderable(db.points[i])?1:0),0),aCount=view.indices.reduce((sum,i)=>sum+(Number.isFinite(db.points[i].agl_m)?1:0),0);status.textContent=view.indices.length.toLocaleString("bg-BG")+" GPS точки · "+aCount.toLocaleString("bg-BG")+" с AGL · "+zCount.toLocaleString("bg-BG")+" в 3D · "+view.links.length.toLocaleString("bg-BG")+" връзки · "+playbackCount.toLocaleString("bg-BG")+" в симулацията · "+thermalCount.toLocaleString("bg-BG")+" моделни спирали · "+animationTracks.length.toLocaleString("bg-BG")+" прелета." ;
  }
  function viewVisibility(){if(!active()){if(db)remove();return;}const set=(id,value)=>{if(map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!==value)map.setLayoutProperty(id,"visibility",value);};if(pointObject)pointObject.visible=showPoints.checked;set(KNOWN,showPoints.checked&&(root.wxMode!=="3d"||footprints.checked||!T)?"visible":"none");set(UNKNOWN,showPoints.checked&&unknown.checked?"visible":"none");footprints.disabled=unknown.disabled=!showPoints.checked;}
@@ -436,6 +511,8 @@ function mount(map,host,auth,onExpired){
  remote.onclick=()=>load(remoteRead(auth,abort.signal));
  local.onchange=()=>{const files=new Map([...local.files].map(f=>[f.name,f]));load(async name=>{const f=files.get(name);if(!f)throw Error("Липсва "+name);return new Uint8Array(await f.arrayBuffer());});};
  for(const c of [visible,source,track,start,end,minAGL,maxAGL,footprints,unknown,review])c.onchange=sync;
+ showKDE.onchange=kdeBandwidth.onchange=()=>{syncKDE();map.triggerRepaint();};
+ kdeOpacity.oninput=()=>{if(active()&&map.getLayer(KDE))map.setPaintProperty(KDE,"raster-opacity",Number(kdeOpacity.value)/100);};
  showLinks.onchange=()=>{if(pointObject)pointObject.visible=showPoints.checked;if(lineObject)lineObject.visible=showLinks.checked;map.triggerRepaint();};
  animate.onchange=()=>{lastFrame=null;updatePlayback();map.triggerRepaint();};
  showPoints.onchange=()=>{if(!showPoints.checked){popup?.remove();popup=null;}viewVisibility();updatePlayback();map.triggerRepaint();};
@@ -450,7 +527,7 @@ function mount(map,host,auth,onExpired){
  clear.onclick=()=>{generation++;db=null;view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
  return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;themeObserver.disconnect();abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;view={indices:[],links:[]};local.value="";panel.remove();}};
 }
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonFactor,commonClock,trackOffset,inverseProgress,remoteRead,route};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonFactor,commonClock,trackOffset,inverseProgress,lineKDE,kdeRGBA,kdeImage,remoteRead,route};return;}
 root.veMountPrivateBirdGPS=mount;
 })(typeof window==="object"?window:globalThis);
 
