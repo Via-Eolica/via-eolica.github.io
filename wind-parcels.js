@@ -216,7 +216,7 @@ function playbackState(track,elapsed){
 function mount(map,host,auth,onExpired){
  if(!route()||!auth())return null;
  const abort=new AbortController(),doc=root.document,T=root.THREE,ML=root.maplibregl;
- let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],clock=0,paused=false,filterStamp="",kdeCache=null;
+ let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,cumulativeCurtainObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],cumPieces=[],cumCurtainOffsets=null,clock=0,paused=false,filterStamp="",kdeCache=null;
  const make=(tag,label)=>{const e=doc.createElement(tag);if(label)e.textContent=label;return e;};
  const panel=make("details");panel.id="vePrivateBirdGPS";panel.append(make("summary","GPS на птици · личен 3D слой"));
  const body=make("div");body.style.cssText="display:grid;gap:7px;min-width:0;margin:6px 0";
@@ -228,7 +228,7 @@ function mount(map,host,auth,onExpired){
  source.setAttribute("aria-label","GPS източник");track.setAttribute("aria-label","Предавател / серия");start.setAttribute("aria-label","От дата");end.setAttribute("aria-label","До дата");
  const opt=(s,v,l)=>{const o=make("option",l);o.value=v;s.append(o);};
  const check=(caption,initial)=>{const l=make("label"),c=make("input");c.type="checkbox";c.checked=initial;l.append(c,doc.createTextNode(" "+caption));return [l,c];};
- const [visL,visible]=check("Покажи GPS",true),[pointL,showPoints]=check("Покажи всички GPS точки",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",false),[animateL,animate]=check("Анимирай точки и следи (3D, модел)",!(root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)),[cumL,showCum]=check("Натрупана следа до общото време",true),[columnL,showColumn]=check("Полупрозрачна проекция до DEM",true),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без надеждна височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (само 2D)",false);
+ const [visL,visible]=check("Покажи GPS",true),[pointL,showPoints]=check("Покажи всички GPS точки",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",false),[animateL,animate]=check("Анимирай точки и следи (3D, модел)",!(root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)),[cumL,showCum]=check("Натрупана следа до общото време",true),[cumCurtainL,showCumCurtain]=check("Полупрозрачна проекция на натрупаната следа до DEM",false),[columnL,showColumn]=check("Полупрозрачна проекция до DEM",true),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без надеждна височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (само 2D)",false);
  const [kdeL,showKDE]=check("Kernel density на траекториите",false),kdeSettings=make("div"),kdeBandwidth=make("select"),kdeOpacity=make("input"),kdeLegend=make("div"),kdeInfo=make("small");
  kdeSettings.style.cssText="display:none;gap:4px;padding:5px 0 7px 12px";kdeBandwidth.setAttribute("aria-label","KDE изглаждане (σ, km)");
  for(const n of [2,5,10,20])opt(kdeBandwidth,String(n),n+" km");kdeBandwidth.value="5";
@@ -251,8 +251,8 @@ function mount(map,host,auth,onExpired){
  const timeControls=make("div");timeControls.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:4px";timeControls.append(playPause,restart);
  const live=make("small");live.hidden=true;
  const zoom=make("button","Обхват на избраните GPS");zoom.type="button";const clear=make("button","Изчисти личния GPS слой");clear.type="button";
- const note=make("small","AGL = GPS EGM96 − DEM. Светлата следа избледнява до нула на 50 km; натрупаната моделна траектория остава като по-бледа линия до текущия общ момент, независимо от анимацията. Общ часовник с един множител за всички прелети; при относително време началата се изравняват, без да се изравняват продължителностите. Сезонната ос обединява години по календарна дата, историческата пази UTC. Прекъсване >24 h отделя епизод; при липса на измервания точката е избледняла на последната известна позиция. Пропуски не се свързват. Спиралите са условен DEM-проверен модел, не измерено поведение.");
- const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,source,track,start,end,minAGL,maxAGL,kdeL,kdeSettings,linksL,animateL,cumL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
+ const note=make("small","AGL = GPS EGM96 − DEM. Светлата следа избледнява до нула на 50 km; натрупаната моделна траектория остава като по-бледа линия до текущия общ момент, независимо от анимацията. Нейната полупрозрачна DEM проекция се включва отделно и използва наличните моделни проби на терена. Общ часовник с един множител за всички прелети; при относително време началата се изравняват, без да се изравняват продължителностите. Сезонната ос обединява години по календарна дата, историческата пази UTC. Прекъсване >24 h отделя епизод; при липса на измервания точката е избледняла на последната известна позиция. Пропуски не се свързват. Спиралите са условен DEM-проверен модел, не измерено поведение.");
+ const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,source,track,start,end,minAGL,maxAGL,kdeL,kdeSettings,linksL,animateL,cumL,cumCurtainL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
  body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
  const currentTheme=()=>doc.documentElement.getAttribute("data-theme")==="light"?"light":"dark";
  const themeObserver=new root.MutationObserver(()=>{if(active()&&map.getSource(POINTS))sync();});
@@ -282,7 +282,7 @@ function mount(map,host,auth,onExpired){
    kdeInfo.textContent=segments.toLocaleString("bg-BG")+" връзки · "+total.toLocaleString("bg-BG",{maximumFractionDigits:0})+" km обща хоризонтална дължина на връзките";
   }catch(e){removeKDE();kdeInfo.textContent="KDE: "+e.message;kdeMax.textContent="";}
  }
- function disposeGeometry(){live.hidden=true;for(const g of geometry)g.dispose();geometry=[];for(const o of [pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject])if(o){scene?.remove(o);o.material.dispose();}pointObject=lineObject=trailObject=birdObject=curtainObject=columnObject=cumulativeObject=null;animationTracks=[];cumTimes=[];cachedSegments.clear();}
+ function disposeGeometry(){live.hidden=true;for(const g of geometry)g.dispose();geometry=[];for(const o of [pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,cumulativeCurtainObject])if(o){scene?.remove(o);o.material.dispose();}pointObject=lineObject=trailObject=birdObject=curtainObject=columnObject=cumulativeObject=cumulativeCurtainObject=null;animationTracks=[];cumTimes=[];cumPieces=[];cumCurtainOffsets=null;cachedSegments.clear();}
  const layer={id:ID,type:"custom",renderingMode:"3d",
  onAdd(m,gl){if(!T||!ML)return;scene=new T.Scene();camera=new T.Camera();renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});renderer.autoClear=false;rebuild3d();},
  render(gl,matrix){
@@ -340,7 +340,7 @@ function mount(map,host,auth,onExpired){
       let prev=0;for(let k=1;k<=parts;k++){const next=Math.round(k*n/parts),end=seg.start+seg.duration*inverseProgress(seg,arc[next])+offset;all.push({seg,tr,prev,next,end});prev=next;}
      }
     }
-    all.sort((a,b)=>a.end-b.end);cumulativeObject=makeRibbon(all.length,false);cumulativeObject.userData.veBirdGpsLineQuads=false;cumulativeObject.userData.veBirdGpsCumulative=true;cumulativeObject.renderOrder=0;
+    all.sort((a,b)=>a.end-b.end);cumPieces=all;cumulativeObject=makeRibbon(all.length,false);cumulativeObject.userData.veBirdGpsLineQuads=false;cumulativeObject.userData.veBirdGpsCumulative=true;cumulativeObject.renderOrder=0;
     for(let k=0;k<all.length;k++){const {seg,tr,prev,next,end}=all[k],n=seg.model[6].length-1,projectNode=q=>tr.project(modelGeo(seg,q/n),seg.model[6][q]/10).top;cumTimes.push(end);writeRibbon(cumulativeObject,k,projectNode(prev),projectNode(next),tr.color,.34,.34);}
     flushRibbon(cumulativeObject,0,false);updatePlayback();
    }
@@ -414,12 +414,12 @@ function mount(map,host,auth,onExpired){
  function writeDot(mesh,k,p,c,opacity){const a=mesh.geometry.attributes;a.position.array.set(p,k*3);a.aColor.setXYZ(k,c.r,c.g,c.b);a.aOpacity.setX(k,opacity);}
  function flushDots(mesh,count){mesh.geometry.setDrawRange(0,count);mesh.userData.birdCount=count;if(count)for(const a of Object.values(mesh.geometry.attributes)){a.clearUpdateRanges?.();a.addUpdateRange?.(0,count*a.itemSize);a.needsUpdate=true;}}
  // A translucent ruled vertical surface from each simulated trace section to DEM.
- function makeCurtain(capacity){
+ function makeCurtain(capacity,dynamic=true){
   const g=new T.InstancedBufferGeometry();
   g.setAttribute("position",new T.BufferAttribute(new Float32Array(18),3));
   g.setAttribute("aAlong",new T.BufferAttribute(new Float32Array([0,0,1,0,1,1]),1));
   g.setAttribute("aAbove",new T.BufferAttribute(new Float32Array([1,0,0,1,0,1]),1));
-  for(const [name,size] of Object.entries({aTopA:3,aTopB:3,aGroundA:3,aGroundB:3,aColor:3,aAlpha:2})){const a=new T.InstancedBufferAttribute(new Float32Array(capacity*size),size).setUsage(T.DynamicDrawUsage);g.setAttribute(name,a);}
+  for(const [name,size] of Object.entries({aTopA:3,aTopB:3,aGroundA:3,aGroundB:3,aColor:3,aAlpha:2})){const a=new T.InstancedBufferAttribute(new Float32Array(capacity*size),size);if(dynamic)a.setUsage(T.DynamicDrawUsage);g.setAttribute(name,a);}
   g.setDrawRange(0,6);g.instanceCount=0;
   const mat=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
    vertexShader:`attribute vec3 aTopA;attribute vec3 aTopB;attribute vec3 aGroundA;attribute vec3 aGroundB;attribute vec3 aColor;attribute vec2 aAlpha;attribute float aAlong;attribute float aAbove;varying vec3 vColor;varying float vAlpha;void main(){vColor=aColor;vAlpha=mix(aAlpha.x,aAlpha.y,aAlong)*mix(.10,.22,aAbove);vec3 p=mix(mix(aGroundA,aGroundB,aAlong),mix(aTopA,aTopB,aAlong),aAbove);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}`,
@@ -432,7 +432,22 @@ function mount(map,host,auth,onExpired){
  function writeCurtain(mesh,k,a,b,c,a0,a1){
   const q=mesh.geometry.attributes;q.aTopA.array.set(a.top,k*3);q.aTopB.array.set(b.top,k*3);q.aGroundA.array.set(a.ground,k*3);q.aGroundB.array.set(b.ground,k*3);q.aColor.setXYZ(k,c.r,c.g,c.b);q.aAlpha.setXY(k,a0,a1);
  }
- function flushCurtain(mesh,count){mesh.geometry.instanceCount=count;mesh.userData.segmentCount=count;if(count)for(const name of ["aTopA","aTopB","aGroundA","aGroundB","aColor","aAlpha"]){const a=mesh.geometry.attributes[name];a.clearUpdateRanges?.();a.addUpdateRange?.(0,count*a.itemSize);a.needsUpdate=true;}}
+ function flushCurtain(mesh,count,dynamic=true){mesh.geometry.instanceCount=count;mesh.userData.segmentCount=count;if(dynamic&&count)for(const name of ["aTopA","aTopB","aGroundA","aGroundB","aColor","aAlpha"]){const a=mesh.geometry.attributes[name];a.clearUpdateRanges?.();a.addUpdateRange?.(0,count*a.itemSize);a.needsUpdate=true;}}
+ // Allocate the optional accumulated curtain only while requested. Static instance
+ // attributes stay on the GPU; the same completed-piece clock advances both layers.
+ function dropCumCurtain(){
+  if(!cumulativeCurtainObject)return;const o=cumulativeCurtainObject;scene?.remove(o);o.material.dispose();o.geometry.dispose();geometry=geometry.filter(g=>g!==o.geometry);cumulativeCurtainObject=null;cumCurtainOffsets=null;
+ }
+ function buildCumCurtain(){
+  if(!scene||!cumPieces.length||cumulativeCurtainObject)return;
+  const offsets=new Uint32Array(cumPieces.length+1),strides=new Uint8Array(cumPieces.length),bounds=map.getBounds(),detailed=map.getZoom()>=12;
+  for(let k=0;k<cumPieces.length;k++){const {seg,prev,next}=cumPieces[k],near=detailed&&(bounds.contains([seg.a.lon,seg.a.lat])||bounds.contains([seg.b.lon,seg.b.lat]));const stride=near?1:seg.model[3]?3:6;strides[k]=stride;offsets[k+1]=offsets[k]+Math.ceil((next-prev)/stride);}
+  const mesh=makeCurtain(offsets[offsets.length-1],false);mesh.userData.veBirdGpsCurtain=false;mesh.userData.veBirdGpsCumulativeCurtain=true;mesh.renderOrder=-1;
+  for(let k=0;k<cumPieces.length;k++){const {seg,tr,prev,next}=cumPieces[k],n=seg.model[6].length-1,step=strides[k],node=q=>tr.project(modelGeo(seg,q/n),seg.model[6][q]/10);let a=node(prev),i=offsets[k];
+   for(let q=prev;q<next;q+=step){const b=node(Math.min(next,q+step));writeCurtain(mesh,i++,a,b,tr.color,.42,.42);a=b;}
+  }
+  cumulativeCurtainObject=mesh;cumCurtainOffsets=offsets;flushCurtain(mesh,0,false);
+ }
  const lerp=(a,b,u)=>[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];
  function nodeAt(tr,seg,k){
   if(!seg.renderNodes)seg.renderNodes=new Map();
@@ -453,7 +468,10 @@ function mount(map,host,auth,onExpired){
   const formatted=axisSelect.value==="relative"?hh+" h "+String(mm).padStart(2,"0")+" m "+String(ss).padStart(2,"0")+" s":new Date((clockMeta.start+clock)*1000).toISOString().slice(axisSelect.value==="season"?5:0,16).replace("T"," ")+" UTC";
   const label="Общо време: "+formatted;if(clockLabel.textContent!==label)clockLabel.textContent=label;
   playPause.textContent=clock>=clockMeta.total?"Повтори":paused?"Продължи":"Пауза";
-  if(cumulativeObject){let lo=0,hi=cumTimes.length;while(lo<hi){const mid=(lo+hi)>>1;if(cumTimes[mid]<=clock)lo=mid+1;else hi=mid;}flushRibbon(cumulativeObject,lo,false);cumulativeObject.visible=showCum.checked;}
+  if(cumulativeObject){let lo=0,hi=cumTimes.length;while(lo<hi){const mid=(lo+hi)>>1;if(cumTimes[mid]<=clock)lo=mid+1;else hi=mid;}flushRibbon(cumulativeObject,lo,false);cumulativeObject.visible=showCum.checked;
+   if(showCumCurtain.checked){buildCumCurtain();if(cumulativeCurtainObject){flushCurtain(cumulativeCurtainObject,cumCurtainOffsets[lo],false);cumulativeCurtainObject.visible=true;}}
+   else dropCumCurtain();
+  }
   if(!trailObject||!birdObject||!curtainObject||!columnObject){live.hidden=true;return;}
   trailObject.visible=animate.checked;birdObject.visible=animate.checked&&showPoints.checked;curtainObject.visible=animate.checked&&showColumn.checked;columnObject.visible=animate.checked&&showColumn.checked&&showPoints.checked;if(!animate.checked){live.hidden=true;return;}
   let liveText="";let tails=0,heads=0,curtains=0,columns=0;const nowCached=new Set();const zoomNow=map.getZoom(),bounds=map.getBounds();
@@ -518,7 +536,7 @@ function mount(map,host,auth,onExpired){
  showPoints.onchange=()=>{if(!showPoints.checked){popup?.remove();popup=null;}viewVisibility();updatePlayback();map.triggerRepaint();};
  playbackSpeed.onchange=()=>{const f=commonFactor(clockMeta.total,playbackSpeed.value);animationTime=f>0?clock/f:0;lastFrame=null;map.triggerRepaint();};
  axisSelect.onchange=()=>{animationTime=0;clock=0;lastFrame=null;paused=false;rebuild3d();map.triggerRepaint();};
- showCum.onchange=()=>{updatePlayback();map.triggerRepaint();};
+ showCum.onchange=showCumCurtain.onchange=()=>{updatePlayback();map.triggerRepaint();};
  seek.oninput=()=>{const f=commonFactor(clockMeta.total,playbackSpeed.value);animationTime=f>0?Number(seek.value)/10000*clockMeta.total/f:0;lastFrame=null;updatePlayback();map.triggerRepaint();};
  playPause.onclick=()=>{if(clock>=clockMeta.total){animationTime=0;clock=0;paused=false;}else paused=!paused;lastFrame=null;updatePlayback();map.triggerRepaint();};
  restart.onclick=()=>{animationTime=0;clock=0;paused=false;lastFrame=null;updatePlayback();map.triggerRepaint();};
