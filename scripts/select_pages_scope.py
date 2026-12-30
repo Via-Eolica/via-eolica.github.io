@@ -24,12 +24,12 @@ MIGRATION_BASE = "67fb38bffc0d3145b363fe0f02074640f7714966"
 MIGRATION = {".github/workflows/pages.yml", "build_map_mosv.py",
              "scripts/select_pages_scope.py", "scripts/patch_pages_audio.py"}
 
-# One-time privacy migration: reuse only the exact last successful public package.
-PRIVATE_BASE = "1e07ab56a0544ee6c05fa89d05172e29a671a0f0"
+# One-time private GPS UI migration from the verified deployed public package.
+# Precisely four code/test files, never any telemetry or other data.
+PRIVATE_BASE = "8168e5870419ca8e90f095208857630713ce32c0"
 PRIVATE_BEFORE = PRIVATE_BASE
-PRIVATE_FILES = {"wind-parcels.js", "regional-cadastre.js", "ve-language.js", "tests/wind-parcels-browser.cjs", "tests/wind-parcels-maplibre.cjs",
-    ".github/workflows/pages.yml", "scripts/select_pages_scope.py",
-    "scripts/patch_pages_private_parcels.py"}
+PRIVATE_FILES = {"wind-parcels.js", "tests/wind-parcels-maplibre.cjs",
+    "scripts/select_pages_scope.py", "scripts/patch_pages_private_parcels.py"}
 
 def eligible(paths, before):
     allowed = AUDIO | (MIGRATION if before == MIGRATION_BASE else set())
@@ -61,7 +61,7 @@ def select(event, before, head, repo):
                     if any(a.get("name") == "github-pages" and a.get("expired") is False
                            and a.get("workflow_run", {}).get("head_sha") == PRIVATE_BASE
                            for a in artifacts.get("artifacts", [])):
-                        return "private-parcels", rid, f"exact deployed base for private parcel UI patch {rid}"
+                        return "private-parcels", rid, f"exact deployed base for private GPS UI patch {rid}"
             return "full", "", "private patch base or exact changed-file set unavailable"
         try:
             git("cat-file", "-t", before)
