@@ -5,26 +5,30 @@ const {encode,OWNER,REPO,PUBLIC_REPO}=require('../wind-parcels.js');
 // Pure animation math verified using the first (GPS) adapter, separate from the existing editor CommonJS export.
 const vm=require('node:vm');const adapter=fs.readFileSync(require.resolve('../wind-parcels.js'),'utf8').split('})(typeof window==="object"?window:globalThis);')[0]+'})(typeof window==="object"?window:globalThis);';
 const sandbox={module:{exports:{}},URLSearchParams};vm.runInNewContext(adapter,sandbox);
-const {makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed}=sandbox.module.exports;
-const pos=(lon,speed)=>({lon,lat:42,h_egm96_m:200,track_id:'synthetic-track',source:'rotics',ground_speed_mps:speed});
-const ps=[pos(25,2),pos(25.001,4),pos(25.002,4),pos(25.003,null),pos(25.004,4),pos(25.005,4)];
+const {makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonClock,commonFactor,trackOffset}=sandbox.module.exports;
+const pos=(lon,speed,sec=0,id='synthetic-track',year=2000)=>({lon,lat:42,h_egm96_m:200,track_id:id,source:'rotics',ground_speed_mps:speed,timestamp_utc:new Date(Date.UTC(year,2,1)+sec*1000).toISOString()});
+const ps=[pos(25,2,0),pos(25.001,4,60),pos(25.002,4,180),pos(25.003,null,240),pos(25.004,4,600),pos(25.005,4,900),pos(25.006,5,0,'synthetic-other',2001),pos(25.007,5,1800,'synthetic-other',2001),pos(25.008,5,100000),pos(25.009,5,100300)];
 const md=(ps,i,j)=>[i,j,0,0,0,horizontalDistance(ps[i],ps[j]),[1000,1000]];
-const models=new Map([[0,1],[1,2],[2,3],[4,5]].map(([i,j])=>[i,md(ps,i,j)]));
-const playback=makePlayback(ps,[[0,1],[1,2],[2,3],[4,5]],models);assert.equal(playback.count,3);
-const tr=playback.tracks[0],seg=tr.segments[0];assert.ok(Math.abs(seg.duration-horizontalDistance(ps[0],ps[1])/3)<1e-9);
+const models=new Map([[0,1],[1,2],[2,3],[4,5],[6,7],[8,9]].map(([i,j])=>[i,md(ps,i,j)]));
+const playback=makePlayback(ps,[[0,1],[1,2],[2,3],[4,5],[6,7],[8,9]],models);assert.equal(playback.count,5);assert.equal(playback.tracks.length,3);
+const tr=playback.tracks[0],seg=tr.segments[0];assert.equal(seg.duration,60);assert.equal(tr.duration,900);
 assert.equal(progressAt(seg,0),0);assert.equal(progressAt(seg,seg.end),1);assert.ok(Math.abs(progressAt(seg,seg.duration/2)-5/12)<1e-9);
-assert.equal(tr.segments[1].start,seg.end);assert.equal(tr.segments[2].start,tr.segments[1].end+30);
+assert.equal(tr.segments[1].start,seg.end);assert.equal(tr.segments[2].start,600);
 const state=playbackState(tr,seg.duration/2);assert.ok(state.head&&state.trail[0].a1>state.trail[0].a0);
-assert.equal(playbackState(tr,tr.segments[1].end+1).head,null);assert.ok(playbackState(tr,tr.segments[2].start+1).trail.every(t=>[0,1,4].includes(t.seg.i)));
-assert.equal(makePlayback([pos(25,0),pos(25.001,0)],[[0,1]],models).count,0);
-assert.equal(makePlayback([pos(25,41),pos(25.001,1)],[[0,1]],models).count,0);
-assert.ok(Math.abs(trackElapsed(tr,90,'sync:180')-tr.duration/2)<1e-10);assert.equal(trackElapsed(tr,100,'gps:1'),100);
+const gap=playbackState(tr,181);assert.ok(gap.head.paused);assert.equal(gap.head.u,1);assert.equal(gap.head.seg.j,2);
+assert.ok(playbackState(tr,601).trail.every(t=>[0,1,4].includes(t.seg.i)));
+assert.equal(playbackState(tr,1900).head.finished,true);assert.equal(playbackState(tr,1900).distance,tr.distance);
+assert.equal(makePlayback([pos(25,0),pos(25.001,0,60)],[[0,1]],models).count,0);
+assert.equal(makePlayback([pos(25,41),pos(25.001,1,60)],[[0,1]],models).count,0);
+const axis=playback.axes.relative;assert.equal(axis.total,1800);assert.equal(commonFactor(axis.total,'sync:180'),10);assert.equal(commonClock(axis.total,90,'sync:180'),900);
+assert.equal(trackElapsed(tr,900,'relative',axis),900);assert.equal(trackElapsed(playback.tracks[1],900,'relative',axis),900);assert.equal(playbackState(playback.tracks[1],900).head.finished,false);
+assert.ok(trackOffset(playback.tracks[1],'utc',playback.axes.utc)>30000000);assert.equal(trackOffset(playback.tracks[1],'season',playback.axes.season),0);
 const thermal={a:{...ps[0],h_egm96_m:200},b:{...ps[1],h_egm96_m:300},model:[0,1,1,2,22,300,Array(33).fill(1000)]};
 assert.equal(modelGeo(thermal,0)[0],thermal.a.lon);assert.ok(Math.abs(modelGeo(thermal,1)[0]-thermal.b.lon)<1e-12);assert.ok(modelGeo(thermal,.2)[1]!==42);assert.equal(pathArc(thermal).at(-1),1);
-const longPs=[pos(25,10),pos(25.3,10),pos(25.6,10)],longModels=new Map([[0,md(longPs,0,1)],[1,md(longPs,1,2)]]),longTr=makePlayback(longPs,[[0,1],[1,2]],longModels).tracks[0];
+const longPs=[pos(25,10,0),pos(25.3,10,3600),pos(25.6,10,7200)],longModels=new Map([[0,md(longPs,0,1)],[1,md(longPs,1,2)]]),longTr=makePlayback(longPs,[[0,1],[1,2]],longModels).tracks[0];
 const trail=playbackState(longTr,longTr.segments[1].end-.001);
 const min=Math.min(...trail.trail.map(q=>q.seg.from+q.u0*q.seg.d));assert.ok(Math.abs(trail.distance-min-25000)<.001);assert.ok(trail.trail[0].a1>trail.trail.at(-1).a0);
-console.log('PASS: GPS speed interpolation, DEM-screened model endpoint/arc math, synchronized relative time, invalid speeds and gaps, 25 km trail.');
+console.log('PASS: shared actual GPS intervals, single factor, cumulative finished tracks, held gaps, seasonal and historical chronology, DEM model and 25 km trail.');
 const vendor=process.env.MAPLIBRE_PATH;
 if(!vendor||!fs.existsSync(vendor+'/maplibre-gl-4.7.1.js'))throw Error('Missing exact deployed MapLibre bundle');
 const html=`<!DOCTYPE html><html lang="bg"><head><link rel="stylesheet" href="/maplibre.css"></head><body style="margin:0"><div id="panel" style="width:340px"></div><div id="map" style="position:fixed;left:360px;right:0;top:0;bottom:0"></div><script src="/maplibre.js"></script><script src="/wind-parcels.js"></script><script>
@@ -57,7 +61,7 @@ const gpsManifest={schema:'via-eolica-private-bird-gps-v1',private_only:true,bra
 gpsAssets.set('manifest.json',Buffer.from(JSON.stringify(gpsManifest)));
 const gpsHtml=`<!DOCTYPE html><html lang="bg" data-theme="dark"><meta charset="utf-8"><link rel="stylesheet" href="/maplibre.css"><style>body{margin:0}#panel{position:absolute;z-index:5;left:8px;top:8px;background:#fff;padding:6px;max-width:330px}#map{position:absolute;inset:0}</style><div id="map"></div><div id="panel"></div><script src="/maplibre.js"></script><script src="/three.js"></script><script src="/wind-parcels.js"></script><script>
 window.wxMode="3d";window.ST={};window.gpsRender={points:0,links:0,frames:0,width:0,heads:0,trail:0,errors:[]};window.mapErrors=[];
-const original=THREE.WebGLRenderer;THREE.WebGLRenderer=function(...a){const r=new original(...a),f=r.render.bind(r);r.debug.onShaderError=(gl,program,vertex,fragment)=>gpsRender.errors.push(gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment));r.render=function(scene,cam){gpsRender.points=gpsRender.links=gpsRender.heads=gpsRender.trail=gpsRender.curtain=gpsRender.column=0;for(const x of scene.children){if(x.isPoints&&!x.userData.veBirdGpsHeads){gpsRender.points=x.geometry.attributes.position.count;gpsRender.pointColor=new THREE.Color().fromArray(x.geometry.attributes.color.array).getHexString();}if(x.userData.veBirdGpsLineQuads){gpsRender.links=x.visible?x.userData.segmentCount:0;gpsRender.vertices=x.geometry.drawRange.count;gpsRender.lineColor=new THREE.Color().fromArray(x.geometry.attributes.aColor.array).getHexString();gpsRender.width=x.material.uniforms.uWidth.value;}if(x.userData.veBirdGpsTrail&&x.visible){gpsRender.trail=x.userData.segmentCount;gpsRender.trailColor=new THREE.Color().fromArray(x.geometry.attributes.aColor.array).getHexString();gpsRender.trailAlpha=Array.from(x.geometry.attributes.aAlpha.array.slice(0,2));}if(x.userData.veBirdGpsCurtain&&x.visible){gpsRender.curtain=x.userData.segmentCount;gpsRender.curtainAlpha=x.geometry.attributes.aAlpha.array[0];}if(x.userData.veBirdGpsColumn&&x.visible){gpsRender.column=x.userData.segmentCount;gpsRender.columnZ=[x.geometry.attributes.position.array[2],x.geometry.attributes.aEnd.array[2]];}if(x.userData.veBirdGpsHeads&&x.visible){gpsRender.heads=x.userData.birdCount;gpsRender.headPos=Array.from(x.geometry.attributes.position.array.slice(0,3));gpsRender.headColor=new THREE.Color().fromArray(x.geometry.attributes.aColor.array).getHexString();}}const v=f(scene,cam);if(r.info.render.calls>0)gpsRender.frames++;return v;};return r;};
+const original=THREE.WebGLRenderer;THREE.WebGLRenderer=function(...a){const r=new original(...a),f=r.render.bind(r);r.debug.onShaderError=(gl,program,vertex,fragment)=>gpsRender.errors.push(gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment));r.render=function(scene,cam){gpsRender.points=gpsRender.links=gpsRender.heads=gpsRender.trail=gpsRender.curtain=gpsRender.column=gpsRender.cumulative=0;for(const x of scene.children){if(x.isPoints&&!x.userData.veBirdGpsHeads){gpsRender.points=x.geometry.attributes.position.count;gpsRender.pointColor=new THREE.Color().fromArray(x.geometry.attributes.color.array).getHexString();}if(x.userData.veBirdGpsLineQuads){gpsRender.links=x.visible?x.userData.segmentCount:0;gpsRender.vertices=x.geometry.drawRange.count;gpsRender.lineColor=new THREE.Color().fromArray(x.geometry.attributes.aColor.array).getHexString();gpsRender.width=x.material.uniforms.uWidth.value;}if(x.userData.veBirdGpsCumulative&&x.visible)gpsRender.cumulative=x.userData.segmentCount;if(x.userData.veBirdGpsTrail&&x.visible){gpsRender.trail=x.userData.segmentCount;gpsRender.trailColor=new THREE.Color().fromArray(x.geometry.attributes.aColor.array).getHexString();gpsRender.trailAlpha=Array.from(x.geometry.attributes.aAlpha.array.slice(0,2));}if(x.userData.veBirdGpsCurtain&&x.visible){gpsRender.curtain=x.userData.segmentCount;gpsRender.curtainAlpha=x.geometry.attributes.aAlpha.array[0];}if(x.userData.veBirdGpsColumn&&x.visible){gpsRender.column=x.userData.segmentCount;gpsRender.columnZ=[x.geometry.attributes.position.array[2],x.geometry.attributes.aEnd.array[2]];}if(x.userData.veBirdGpsHeads&&x.visible){gpsRender.heads=x.userData.birdCount;gpsRender.headOpacity=x.geometry.attributes.aOpacity.array[0];gpsRender.headSize=x.material.uniforms.uSize.value;gpsRender.headPos=Array.from(x.geometry.attributes.position.array.slice(0,3));gpsRender.headColor=new THREE.Color().fromArray(x.geometry.attributes.aColor.array).getHexString();}}const v=f(scene,cam);if(r.info.render.calls>0)gpsRender.frames++;return v;};return r;};
 window.m=new maplibregl.Map({container:"map",style:{version:8,sources:{},layers:[{id:"background",type:"background",paint:{"background-color":"#273845"}}]},center:[25.001,42.001],zoom:13,pitch:55,attributionControl:false,renderWorldCopies:false});
 m.on("error",e=>mapErrors.push(e.error?.message||String(e.error||e)));
 window.fixtureToken="";window.auth=()=>fixtureToken;window.startGps=()=>window.editor=veMountPrivateBirdGPS(m,document.getElementById("panel"),auth,()=>{fixtureToken="";editor?.dispose();});m.on("load",()=>window.gpsReady=true);
@@ -78,8 +82,9 @@ async function verifyPrivateGps(browser,base){
   await p.evaluate(()=>{ST.shared=null;startGps();});assert.equal(api,0);
   await p.getByText('GPS на птици · личен 3D слой',{exact:true}).click();
   await p.getByRole('button',{name:'Зареди от частното хранилище'}).click();
-  await p.waitForFunction(()=>gpsRender.points===3&&gpsRender.links===1&&gpsRender.vertices===6&&gpsRender.width>1&&gpsRender.heads===1&&gpsRender.trail>0&&gpsRender.curtain>0&&gpsRender.column===1&&gpsRender.frames>0&&m.getSource('ve-private-bird-gps-footprints'));
+  await p.waitForFunction(()=>gpsRender.points===3&&gpsRender.links===0&&gpsRender.vertices===6&&gpsRender.width>1&&gpsRender.heads===1&&gpsRender.trail>0&&gpsRender.curtain>0&&gpsRender.column===1&&gpsRender.frames>0&&m.getSource('ve-private-bird-gps-footprints'));
   await p.getByLabel('Режим на възпроизвеждане').selectOption('gps:1');
+  await p.getByLabel('Връзки между измерени точки (3D)').check();await p.waitForFunction(()=>gpsRender.links===1);
   assert.equal(api,4);assert.equal(await p.evaluate(()=>m.getLayoutProperty('ve-private-bird-gps-footprints-known','visibility')),'none');
   await p.waitForFunction(()=>gpsRender.pointColor==='00d9ff'&&gpsRender.lineColor==='00d9ff'&&gpsRender.headColor==='00d9ff'&&gpsRender.trailColor==='00d9ff');
   await p.evaluate(()=>document.documentElement.setAttribute('data-theme','light'));
@@ -99,6 +104,14 @@ async function verifyPrivateGps(browser,base){
    const f=await p.evaluate(()=>gpsRender.frames);await p.evaluate(z=>m.jumpTo({center:[25.0004,42.0004],zoom:z,pitch:65}),zoom);
    await p.waitForFunction(f=>gpsRender.frames>f&&gpsRender.links===1&&gpsRender.trail>0&&gpsRender.heads===1&&gpsRender.width>1,f);
   }
+  assert.ok(await p.evaluate(()=>gpsRender.headSize===4*(m.getCanvas().width/m.getCanvas().clientWidth)));
+  await p.getByLabel('Общ момент от прелета').evaluate(e=>{e.value="10000";e.dispatchEvent(new Event("input",{bubbles:true}));});
+  await p.waitForFunction(()=>gpsRender.cumulative===1&&gpsRender.heads===1&&Math.abs(gpsRender.headOpacity-.35)<.001&&gpsRender.column===0);
+  await p.getByLabel('Връзки между измерени точки (3D)').uncheck();await p.waitForFunction(()=>gpsRender.links===0&&gpsRender.cumulative===1);
+  await p.getByLabel('Връзки между измерени точки (3D)').check();await p.waitForFunction(()=>gpsRender.links===1);
+  await p.getByLabel('Натрупани връзки до общото време').uncheck();await p.waitForFunction(()=>gpsRender.cumulative===0&&gpsRender.heads===1);
+  await p.getByLabel('Натрупани връзки до общото време').check();await p.waitForFunction(()=>gpsRender.cumulative===1);
+  await p.getByRole('button',{name:'Отначало',exact:true}).click();await p.waitForFunction(()=>gpsRender.cumulative===0&&gpsRender.heads===1&&gpsRender.headOpacity===1);
   await p.getByLabel('Анимирай точки и следи (3D, модел)').uncheck();await p.waitForFunction(()=>gpsRender.heads===0&&gpsRender.trail===0&&gpsRender.curtain===0&&gpsRender.column===0&&gpsRender.links===1);
   await p.getByLabel('Връзки между измерени точки (3D)').uncheck();await p.waitForFunction(()=>gpsRender.links===0&&gpsRender.heads===0&&gpsRender.trail===0&&gpsRender.curtain===0&&gpsRender.column===0);
   await p.getByLabel('Връзки между измерени точки (3D)').check();await p.waitForFunction(()=>gpsRender.links===1);
@@ -115,7 +128,7 @@ async function verifyPrivateGps(browser,base){
   assert.deepEqual(await p.evaluate(()=>mapErrors),[]);
   await p.evaluate(()=>{fixtureToken='';editor.dispose();});await p.waitForFunction(()=>!m.getLayer('ve-private-bird-gps')&&!m.getSource('ve-private-bird-gps-footprints'));assert.equal(await p.locator('#vePrivateBirdGPS').count(),0);
   assert.equal(api,4);assert.equal(unexpected,0);assert.deepEqual(pageErrors,[]);
-  console.log('PASS: Real MapLibre + Three.js private GPS (synthetic fixture only), anonymous/shared/no-token routes send no GPS requests, authenticated gzip validated, actual WebGL points, static ribbons, GPS-speed dots, DEM curtains and fading trail, independent toggles, zoom and theme, filters, visibility/style reset, session removal.');
+  console.log('PASS: Real MapLibre + Three.js private GPS (synthetic fixture only), anonymous/shared/no-token routes send no GPS requests, authenticated gzip validated, actual WebGL points, static ribbons, small dots, shared cumulative clock, held last fix, DEM curtains and fading trail, independent toggles, zoom and theme, filters, visibility/style reset, session removal.');
  }finally{await p.close();}
 }
 const server=http.createServer((req,res)=>{if(req.url.startsWith('/?')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(new URL(req.url,'http://127.0.0.1').searchParams.has('gps-test')?gpsHtml:html);}const f={'/maplibre.js':vendor+'/maplibre-gl-4.7.1.js','/maplibre.css':vendor+'/maplibre-gl-4.7.1.css','/three.js':vendor+'/three-0.160.1.min.js','/wind-parcels.js':'wind-parcels.js'}[req.url];if(!f){res.writeHead(404);return res.end();}res.writeHead(200,{'Content-Type':req.url.endsWith('.css')?'text/css':'application/javascript'});res.end(fs.readFileSync(f));});
