@@ -75,7 +75,7 @@ function filtered(data,{source="",track="",start="",end="",includeReview=false,m
  data.points.forEach((p,i)=>{const d=p.timestamp_utc.slice(0,10);if((includeReview||!p.vertical_qc?.startsWith("height_review"))&&(!source||p.source_keys.includes(source))&&(!track||p.track_id===track)&&(!start||d>=start)&&(!end||d<=end)&&(minAGL===""||Number.isFinite(p.agl_m)&&p.agl_m>=Number(minAGL))&&(maxAGL===""||Number.isFinite(p.agl_m)&&p.agl_m<=Number(maxAGL)))chosen.add(i);});
  return {indices:[...chosen],links:data.links.filter(l=>chosen.has(l[0])&&chosen.has(l[1]))};
 }
-const MAX_GPS_SPEED=40,TRAIL_METERS=50000,EARTH=6371008.8,RAD=Math.PI/180;
+const MAX_GPS_SPEED=40,TRAIL_METERS=5000,STOP_RADIUS=500,STOP_GAP_MIN=600,STOP_GAP_MAX=7*86400,PULSE_STEPS=36,EARTH=6371008.8,RAD=Math.PI/180;
 function horizontalDistance(a,b){
  const dy=(b.lat-a.lat)*RAD,dx=(b.lon-a.lon)*RAD;
  const h=Math.sin(dy/2)**2+Math.cos(a.lat*RAD)*Math.cos(b.lat*RAD)*Math.sin(dx/2)**2;
@@ -200,20 +200,47 @@ const utcSeconds=p=>Date.parse(p.timestamp_utc)/1000;
 function seasonalSeconds(utc){
  const d=new Date(utc*1000);return Date.UTC(2000,d.getUTCMonth(),d.getUTCDate(),d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds(),d.getUTCMilliseconds())/1000;
 }
-function makePlayback(points,links,models){
+function playableSegment(points,models,i,j){
+ const a=points[i],b=points[j],v0=a.ground_speed_mps,v1=b.ground_speed_mps,model=models.get(i);
+ if(!model||model[1]!==j||![v0,v1].every(v=>Number.isFinite(v)&&v>=0&&v<=MAX_GPS_SPEED)||v0+v1<=0)return null;
+ const d=model[5],ta=utcSeconds(a),tb=utcSeconds(b),duration=tb-ta;
+ return Number.isFinite(duration)&&duration>0&&Number.isFinite(d)&&d>0?{i,j,a,b,v0,v1,model,d,ta,tb,duration}:null;
+}
+// A potential stop needs a later departure of the SAME tagged individual near
+// its arrival, with no intervening measured position outside the search radius.
+// Evaluate the full archive, not filtered links (filters can create artificial gaps).
+function detectStops(points,links,models){
+ const prev=new Map(),stops=new Map();
+ for(const [i,j] of links){
+  const seg=playableSegment(points,models,i,j);if(!seg)continue;
+  const {a,b,ta,tb}=seg,last=prev.get(a.track_id);
+  if(last&&last.j<i){
+   const gap=ta-last.tb,anchor=last.b;
+   if(gap>=STOP_GAP_MIN&&gap<=STOP_GAP_MAX&&horizontalDistance(anchor,a)<=STOP_RADIUS){
+    let nearby=true;
+    for(let k=last.j+1;k<i;k++){const p=points[k];if(p.track_id===a.track_id&&horizontalDistance(anchor,p)>STOP_RADIUS){nearby=false;break;}}
+    if(nearby)stops.set(last.j,{next:i,gap});
+   }
+  }
+  prev.set(a.track_id,seg);
+ }
+ return stops;
+}
+function makePlayback(points,links,models,stops=detectStops(points,links,models)){
  const latest=new Map(),tracks=[];let count=0,thermal=0;
  for(const [i,j] of links){
-  const a=points[i],b=points[j],v0=a.ground_speed_mps,v1=b.ground_speed_mps,model=models.get(i);
-  if(!model||model[1]!==j||![v0,v1].every(v=>Number.isFinite(v)&&v>=0&&v<=MAX_GPS_SPEED)||v0+v1<=0)continue;
-  const d=model[5],ta=utcSeconds(a),tb=utcSeconds(b),duration=tb-ta;
-  if(!Number.isFinite(duration)||duration<=0||!Number.isFinite(d)||d<=0)continue;
-  let tr=latest.get(a.track_id);
-  if(!tr||ta-tr.endUTC>PASSAGE_GAP){
+  const candidate=playableSegment(points,models,i,j);if(!candidate)continue;
+  const {a,b,v0,v1,model,d,ta,tb,duration}=candidate;
+  let tr=latest.get(a.track_id),prev=tr?.segments.at(-1),stop=prev&&stops.get(prev.j)?.next===i;
+  if(!tr||(!stop&&ta-tr.endUTC>PASSAGE_GAP)){
    tr={segments:[],duration:0,distance:0,source:a.source,trackId:a.track_id,startUTC:ta,endUTC:ta,startSeason:seasonalSeconds(ta)};
    tracks.push(tr);latest.set(a.track_id,tr);
   }
-  const start=ta-tr.startUTC,from=tr.distance;
-  tr.segments.push({i,j,a,b,v0,v1,d,duration,start,end:start+duration,from,to:from+d,model});
+  prev=tr.segments.at(-1);
+  const start=ta-tr.startUTC,from=tr.distance,continuous=!!prev&&prev.j===i&&prev.end===start;
+  if(prev&&stop)prev.stopAfter=true;
+  const runFrom=continuous?prev.runFrom:from;
+  tr.segments.push({i,j,a,b,v0,v1,d,duration,start,end:start+duration,from,to:from+d,runFrom,model});
   tr.duration=tb-tr.startUTC;tr.endUTC=tb;tr.distance+=d;count++;if(model[2]===1)thermal++;
  }
  let maxPieces=0;
@@ -221,7 +248,7 @@ function makePlayback(points,links,models){
   let left=0,pieces=0,peak=0;const segs=tr.segments;
   for(let k=0;k<segs.length;k++){
    pieces+=segs[k].model[6].length-1;
-   while(left<k&&segs[k].to-segs[left].to>=TRAIL_METERS){pieces-=segs[left++].model[6].length-1;}
+   while(left<k&&segs[k].from-segs[left].to>=TRAIL_METERS){pieces-=segs[left++].model[6].length-1;}
    peak=Math.max(peak,pieces);
   }
   maxPieces+=peak+2;
@@ -249,23 +276,28 @@ function trackOffset(track,axis,base){return axis==="relative"?0:(axis==="season
 function trackElapsed(track,clock,axis,base){return clock-trackOffset(track,axis,base);}
 function trailAlpha(distance,at){return .92*Math.max(0,1-(distance-at)/TRAIL_METERS)**.65;}
 function playbackState(track,elapsed){
- if(elapsed<0||!track.segments.length)return {head:null,trail:[],distance:0};
- const t=Math.min(elapsed,track.duration),segs=track.segments;
+ if(elapsed<0||elapsed>=track.duration||!track.segments.length)return {head:null,trail:[],distance:elapsed>=track.duration?track.distance:0,stop:false};
+ const t=elapsed,segs=track.segments;
  let lo=0,hi=segs.length-1;
  while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(segs[mid].start<=t)lo=mid;else hi=mid-1;}
- const seg=segs[lo],u=progressAt(seg,t),paused=t>=seg.end,head={seg,u,paused,finished:elapsed>=track.duration},trail=[],distance=seg.from+seg.d*u,oldest=Math.max(0,distance-TRAIL_METERS);
+ const seg=segs[lo],u=progressAt(seg,t),distance=seg.from+seg.d*u;
+ if(t>=seg.end){
+  // No interpolation over a gap. Only a matched nearby resumption yields a pulse.
+  return {head:seg.stopAfter?{seg,u:1,paused:true,finished:false}:null,trail:[],distance,stop:!!seg.stopAfter};
+ }
+ const head={seg,u,paused:false,finished:false},trail=[],oldest=Math.max(seg.runFrom,distance-TRAIL_METERS);
  for(let k=lo;k>=0;k--){
   const s=segs[k];if(s.to<=oldest)break;
   const u0=Math.max(0,(oldest-s.from)/s.d),u1=k===lo?u:1;
   if(u1>u0)trail.push({seg:s,u0,u1,a0:trailAlpha(distance,s.from+u0*s.d),a1:trailAlpha(distance,s.from+u1*s.d)});
  }
- return {head,trail,distance};
+ return {head,trail,distance,stop:false};
 }
 
 function mount(map,host,auth,onExpired){
  if(!route()||!auth())return null;
  const abort=new AbortController(),doc=root.document,T=root.THREE,ML=root.maplibregl;
- let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,cumulativeCurtainObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],cumPieces=[],cumCurtainOffsets=null,clock=0,paused=false,filterStamp="",kdeCache=null,kdeTiles=[],pointKdeCache=null,pointKdeTiles=[],flightModes=new Map();
+ let db=null,disposed=false,loading=false,generation=0,registered=false,scene,camera,renderer,geometry=[],originMatrix,pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,pulseObject,cumulativeObject,cumulativeCurtainObject,popup=null,terrainStamp="",animationTracks=[],cachedSegments=new Set(),animationTime=0,lastFrame=null,playbackCount=0,thermalCount=0,clockMeta={start:0,total:0},cumTimes=[],cumPieces=[],cumCurtainOffsets=null,clock=0,paused=false,filterStamp="",kdeCache=null,kdeTiles=[],pointKdeCache=null,pointKdeTiles=[],flightModes=new Map(),knownStops=new Map(),pulseCount=0;
  const make=(tag,label)=>{const e=doc.createElement(tag);if(label)e.textContent=label;return e;};
  const panel=make("details");panel.id="vePrivateBirdGPS";panel.append(make("summary","GPS на птици · личен 3D слой"));
  const body=make("div");body.style.cssText="display:grid;gap:7px;min-width:0;margin:6px 0";
@@ -277,7 +309,7 @@ function mount(map,host,auth,onExpired){
  source.setAttribute("aria-label","GPS източник");track.setAttribute("aria-label","Предавател / серия");start.setAttribute("aria-label","От дата");end.setAttribute("aria-label","До дата");
  const opt=(s,v,l)=>{const o=make("option",l);o.value=v;s.append(o);};
  const check=(caption,initial)=>{const l=make("label"),c=make("input");c.type="checkbox";c.checked=initial;l.append(c,doc.createTextNode(" "+caption));return [l,c];};
- const [visL,visible]=check("Покажи GPS",true),[pointL,showPoints]=check("Покажи всички GPS точки",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",false),[animateL,animate]=check("Анимирай точки и следи (3D, модел)",!(root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)),[cumL,showCum]=check("Натрупана следа до общото време",true),[cumCurtainL,showCumCurtain]=check("Полупрозрачна проекция на натрупаната следа до DEM",false),[columnL,showColumn]=check("Полупрозрачна проекция до DEM",true),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без надеждна височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (само 2D)",false);
+ const [visL,visible]=check("Покажи GPS",true),[pointL,showPoints]=check("Покажи всички GPS точки",true),[linksL,showLinks]=check("Връзки между измерени точки (3D)",false),[animateL,animate]=check("Анимирай точки и следи (3D, модел)",!(root.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)),[cumL,showCum]=check("Натрупана следа до общото време",false),[cumCurtainL,showCumCurtain]=check("Полупрозрачна проекция на натрупаната следа до DEM",false),[columnL,showColumn]=check("Полупрозрачна проекция до DEM",true),[footL,footprints]=check("2D проекции на точки с височина",false),[unknownL,unknown]=check("Точки без надеждна височина (само 2D)",true),[reviewL,review]=check("Покажи височини за проверка (само 2D)",false);
  const [kdeL,showKDE]=check("Kernel density на траекториите",false),kdeSettings=make("div"),kdeBandwidth=make("select"),kdeOpacity=make("input"),kdeLegend=make("div"),kdeInfo=make("small");
  kdeSettings.style.cssText="display:none;gap:4px;padding:5px 0 7px 12px";kdeBandwidth.setAttribute("aria-label","KDE изглаждане (σ, km)");
  for(const n of [.25,.5,1,2,5,10,20])opt(kdeBandwidth,String(n),n<1?(n*1000)+" m":n+" km");kdeBandwidth.value="5";
@@ -313,7 +345,7 @@ function mount(map,host,auth,onExpired){
  const timeControls=make("div");timeControls.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:4px";timeControls.append(playPause,restart);
  const live=make("small");live.hidden=true;
  const zoom=make("button","Обхват на избраните GPS");zoom.type="button";const clear=make("button","Изчисти личния GPS слой");clear.type="button";
- const note=make("small","AGL = GPS EGM96 − DEM. Светлата следа избледнява до нула на 50 km; натрупаната моделна траектория остава като по-бледа линия до текущия общ момент, независимо от анимацията. Нейната полупрозрачна DEM проекция се включва отделно и използва наличните моделни проби на терена. Общ часовник с един множител за всички прелети; при относително време началата се изравняват, без да се изравняват продължителностите. Сезонната ос обединява години по календарна дата, историческата пази UTC. Прекъсване >24 h отделя епизод; при липса на измервания точката е избледняла на последната известна позиция. Пропуски не се свързват. Спиралите са условен DEM-проверен модел, не измерено поведение.");
+ const note=make("small","AGL = GPS EGM96 − DEM. Подвижната следа е до 5 km и изчезва при край или прекъсване на прелета. Възможен престой: след пауза от 10 min до 7 дни същият предавател възобновява прелета до 500 m от последната позиция, без междинно измерване извън този радиус; тогава точката пулсира до радиус 500 m. Това не доказва непрекъснат престой. Натрупаната следа и нейната DEM проекция са отделен исторически изглед при изключена анимация. Общ часовник с един множител за всички прелети; при относително време началата се изравняват. При липса на измервания няма интерполация. Спиралите са условен DEM-проверен модел, не измерено поведение.");
  const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,pointL,source,track,start,end,minAGL,maxAGL,kdeL,kdeSettings,pointKdeL,pointKdeSettings,linksL,animateL,cumL,cumCurtainL,axisL,speedL,clockLabel,seek,timeControls,columnL,live,footL,unknownL,reviewL,zoom,clear,note);
  body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
  const currentTheme=()=>doc.documentElement.getAttribute("data-theme")==="light"?"light":"dark";
@@ -364,7 +396,7 @@ function mount(map,host,auth,onExpired){
    pointKdeTiles=[];for(let i=0;i<images.length;i++){const image=images[i],id=i?POINT_KDE+"-"+i:POINT_KDE,src=i?POINT_KDE_SOURCE+"-"+i:POINT_KDE_SOURCE;pointKdeTiles.push({id,src});if(!map.getSource(src))map.addSource(src,{type:"image",...image});if(!map.getLayer(id))map.addLayer({id,type:"raster",source:src,paint:{"raster-opacity":Number(pointKdeOpacity.value)/100,"raster-fade-duration":0,"raster-resampling":"linear"}},map.getLayer(KNOWN)?KNOWN:undefined);}
   }catch(e){removePointKDE();pointKdeInfo.textContent="KDE на точки: "+e.message;pointKdeMax.textContent=pointKdeEvidence.textContent="";}
  }
- function disposeGeometry(){live.hidden=true;for(const g of geometry)g.dispose();geometry=[];for(const o of [pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,cumulativeObject,cumulativeCurtainObject])if(o){scene?.remove(o);o.material.dispose();}pointObject=lineObject=trailObject=birdObject=curtainObject=columnObject=cumulativeObject=cumulativeCurtainObject=null;animationTracks=[];cumTimes=[];cumPieces=[];cumCurtainOffsets=null;cachedSegments.clear();}
+ function disposeGeometry(){live.hidden=true;for(const g of geometry)g.dispose();geometry=[];for(const o of [pointObject,lineObject,trailObject,birdObject,curtainObject,columnObject,pulseObject,cumulativeObject,cumulativeCurtainObject])if(o){scene?.remove(o);o.material.dispose();}pointObject=lineObject=trailObject=birdObject=curtainObject=columnObject=pulseObject=cumulativeObject=cumulativeCurtainObject=null;pulseCount=0;animationTracks=[];cumTimes=[];cumPieces=[];cumCurtainOffsets=null;cachedSegments.clear();}
  const layer={id:ID,type:"custom",renderingMode:"3d",
  onAdd(m,gl){if(!T||!ML)return;scene=new T.Scene();camera=new T.Camera();renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});renderer.autoClear=false;rebuild3d();},
  render(gl,matrix){
@@ -372,12 +404,12 @@ function mount(map,host,auth,onExpired){
   const mat=matrix?.defaultProjectionData?.mainMatrix||matrix;if(!mat||mat.length!==16)return;
   camera.projectionMatrix.fromArray(mat).multiply(originMatrix);
   const c=map.getCanvas(),dpr=c.clientWidth?c.width/c.clientWidth:1;
-  for(const o of [lineObject,trailObject,birdObject,columnObject,cumulativeObject])if(o){const u=o.material.uniforms;if(u.uResolution)u.uResolution.value.set(c.width,c.height);if(u.uWidth)u.uWidth.value=(o===columnObject?4.5:1.75)*dpr;if(u.uSize)u.uSize.value=4*dpr;}
+  for(const o of [lineObject,trailObject,birdObject,columnObject,pulseObject,cumulativeObject])if(o){const u=o.material.uniforms;if(u.uResolution)u.uResolution.value.set(c.width,c.height);if(u.uWidth)u.uWidth.value=(o===columnObject?4.5:1.75)*dpr;if(u.uSize)u.uSize.value=4*dpr;}
   const now=(root.performance?.now?.()||0)/1000,playing=animate.checked&&!paused&&clock<clockMeta.total&&animationTracks.length>0&&doc.visibilityState!=="hidden";
   if(playing){if(lastFrame!==null)animationTime+=Math.min(.2,Math.max(0,now-lastFrame));lastFrame=now;}else lastFrame=null;
   if(pointObject)pointObject.visible=showPoints.checked;if(lineObject)lineObject.visible=showLinks.checked;
   updatePlayback();renderer.resetState();renderer.render(scene,camera);
-  if(playing&&clock<clockMeta.total)map.triggerRepaint();
+  if((playing&&clock<clockMeta.total)||(pulseCount>0&&doc.visibilityState!=="hidden"))map.triggerRepaint();
  },
  onRemove(){disposeGeometry();renderer?.dispose();scene=camera=renderer=originMatrix=null;lastFrame=null;}
  };
@@ -401,7 +433,7 @@ function mount(map,host,auth,onExpired){
    lineObject=makeRibbon(view.links.length,false);
    for(let k=0;k<view.links.length;k++){const [i,j]=view.links[k],c=new T.Color(themeColor(db.points[i].source,currentTheme()));writeRibbon(lineObject,k,xy(i),xy(j),c,.58,.58);}
    flushRibbon(lineObject,view.links.length,false);lineObject.visible=showLinks.checked;
-   const playback=makePlayback(db.points,view.links,db.models);playbackCount=playback.count;thermalCount=playback.thermal;clockMeta=playback.axes[axisSelect.value];
+   const playback=makePlayback(db.points,view.links,db.models,knownStops);playbackCount=playback.count;thermalCount=playback.thermal;clockMeta=playback.axes[axisSelect.value];
    const project=(p,ground)=>{
     let display=ground;if(canSample&&bounds.contains([p[0],p[1]])){try{const d=map.queryTerrainElevation([p[0],p[1]]);if(Number.isFinite(d))display=d;}catch(_){}}
     const top=ML.MercatorCoordinate.fromLngLat([p[0],p[1]],display+Math.max(0,p[2]-ground)),bottom=ML.MercatorCoordinate.fromLngLat([p[0],p[1]],display);
@@ -411,7 +443,8 @@ function mount(map,host,auth,onExpired){
    if(playbackCount){
     trailObject=makeRibbon(playback.maxPieces,true);birdObject=makeDots(animationTracks.length);curtainObject=makeCurtain(playback.maxPieces);
     columnObject=makeRibbon(animationTracks.length,true);columnObject.userData.veBirdGpsTrail=false;columnObject.userData.veBirdGpsColumn=true;columnObject.renderOrder=4;
-    // Retain the model geometry (including spirals) after the bright 50 km trail fades.
+    pulseObject=makeRibbon(animationTracks.length*PULSE_STEPS,true);pulseObject.userData.veBirdGpsTrail=false;pulseObject.userData.veBirdGpsStopPulse=true;pulseObject.material.depthTest=false;pulseObject.renderOrder=5;
+    // Keep an OPTIONAL historical view of model geometry, not visible during animation.
     // 8 vertices per turn in cumulative history are sufficient for a readable faint overview;
     // current trails keep the detailed model. Each piece enters at its own common-clock time.
     const all=[];
@@ -543,6 +576,15 @@ function mount(map,host,auth,onExpired){
   const a=nodeAt(tr,seg,lo),b=nodeAt(tr,seg,hi),f=arc[hi]>arc[lo]?(u-arc[lo])/(arc[hi]-arc[lo]):0;
   return {top:lerp(a.top,b.top,f),ground:lerp(a.ground,b.ground,f),agl:a.agl+(b.agl-a.agl)*f};
  }
+ function writePulse(k,point,anchor,color,phase){
+  // In Mercator world units: ring lies in a horizontal plane at the last
+  // measured head, with a true local maximum radius of 500 metres.
+  const scale=ML.MercatorCoordinate.fromLngLat([anchor.lon,anchor.lat],0).meterInMercatorCoordinateUnits(),radius=STOP_RADIUS*(.18+.82*phase)*scale;
+  const alpha=.9-.7*phase,p=point.top;
+  const at=i=>{const theta=2*Math.PI*i/PULSE_STEPS;return [p[0]+radius*Math.cos(theta),p[1]+radius*Math.sin(theta),p[2]];};
+  for(let i=0;i<PULSE_STEPS;i++)writeRibbon(pulseObject,k++,at(i),at(i+1),color,alpha,alpha);
+  return k;
+ }
  function updatePlayback(){
   clock=commonClock(clockMeta.total,animationTime,playbackSpeed.value);
   seek.value=String(clockMeta.total?Math.round(10000*clock/clockMeta.total):0);
@@ -550,13 +592,15 @@ function mount(map,host,auth,onExpired){
   const formatted=axisSelect.value==="relative"?hh+" h "+String(mm).padStart(2,"0")+" m "+String(ss).padStart(2,"0")+" s":new Date((clockMeta.start+clock)*1000).toISOString().slice(axisSelect.value==="season"?5:0,16).replace("T"," ")+" UTC";
   const label="Общо време: "+formatted;if(clockLabel.textContent!==label)clockLabel.textContent=label;
   playPause.textContent=clock>=clockMeta.total?"Повтори":paused?"Продължи":"Пауза";
-  if(cumulativeObject){let lo=0,hi=cumTimes.length;while(lo<hi){const mid=(lo+hi)>>1;if(cumTimes[mid]<=clock)lo=mid+1;else hi=mid;}flushRibbon(cumulativeObject,lo,false);cumulativeObject.visible=showCum.checked;
-   if(showCumCurtain.checked){buildCumCurtain();if(cumulativeCurtainObject){flushCurtain(cumulativeCurtainObject,cumCurtainOffsets[lo],false);cumulativeCurtainObject.visible=true;}}
+  showCum.disabled=showCumCurtain.disabled=animate.checked;
+  if(cumulativeObject){let lo=0,hi=cumTimes.length;while(lo<hi){const mid=(lo+hi)>>1;if(cumTimes[mid]<=clock)lo=mid+1;else hi=mid;}flushRibbon(cumulativeObject,lo,false);cumulativeObject.visible=!animate.checked&&showCum.checked;
+   if(!animate.checked&&showCumCurtain.checked){buildCumCurtain();if(cumulativeCurtainObject){flushCurtain(cumulativeCurtainObject,cumCurtainOffsets[lo],false);cumulativeCurtainObject.visible=true;}}
    else dropCumCurtain();
   }
-  if(!trailObject||!birdObject||!curtainObject||!columnObject){live.hidden=true;return;}
-  trailObject.visible=animate.checked;birdObject.visible=animate.checked&&showPoints.checked;curtainObject.visible=animate.checked&&showColumn.checked;columnObject.visible=animate.checked&&showColumn.checked&&showPoints.checked;if(!animate.checked){live.hidden=true;return;}
-  let liveText="";let tails=0,heads=0,curtains=0,columns=0;const nowCached=new Set();const zoomNow=map.getZoom(),bounds=map.getBounds();
+  pulseCount=0;
+  if(!trailObject||!birdObject||!curtainObject||!columnObject||!pulseObject){live.hidden=true;return;}
+  trailObject.visible=animate.checked;birdObject.visible=animate.checked&&showPoints.checked;curtainObject.visible=animate.checked&&showColumn.checked;columnObject.visible=animate.checked&&showColumn.checked&&showPoints.checked;pulseObject.visible=animate.checked&&showPoints.checked;if(!animate.checked){live.hidden=true;return;}
+  let liveText="";let tails=0,heads=0,curtains=0,columns=0,pulses=0;const phase=((root.performance?.now?.()||0)%1800)/1800;const nowCached=new Set();const zoomNow=map.getZoom(),bounds=map.getBounds();
   for(const tr of animationTracks){
    const elapsed=trackElapsed(tr,clock,axisSelect.value,clockMeta),state=playbackState(tr,elapsed),c=tr.color;
    for(const t of state.trail){
@@ -575,11 +619,11 @@ function mount(map,host,auth,onExpired){
     }
     if(!s.model[3]&&!detailed){const p=arcAt(tr,s,t.u0),q=arcAt(tr,s,t.u1);writeRibbon(trailObject,tails++,p.top,q.top,c,t.a0,t.a1);}
    }
-   if(state.head&&showPoints.checked){const {seg,u}=state.head,p=arcAt(tr,seg,u);nowCached.add(seg);if(animationTracks.length===1){const t=Math.min(elapsed,tr.duration),phase=Math.min(1,Math.max(0,(t-seg.start)/seg.duration)),v=seg.v0+(seg.v1-seg.v0)*phase;liveText=state.head.paused?"Последна известна позиция (пауза или край)":"Модел: "+(["пряк / активен","термично реене","планиране"][seg.model[2]])+" · AGL "+Math.round(p.agl)+" m · интерп. GPS скорост "+v.toFixed(1)+" m/s";}writeDot(birdObject,heads++,p.top,c,state.head.paused?.35:1);if(showColumn.checked&&!state.head.paused)writeRibbon(columnObject,columns++,p.ground,p.top,c,.10,.55);}
+   if(state.head&&showPoints.checked){const {seg,u}=state.head,p=arcAt(tr,seg,u);nowCached.add(seg);if(animationTracks.length===1){const t=Math.min(elapsed,tr.duration),phase=Math.min(1,Math.max(0,(t-seg.start)/seg.duration)),v=seg.v0+(seg.v1-seg.v0)*phase;liveText=state.stop?"Възможен престой · последна известна позиция":"Модел: "+(["пряк / активен","термично реене","планиране"][seg.model[2]])+" · AGL "+Math.round(p.agl)+" m · интерп. GPS скорост "+v.toFixed(1)+" m/s";}writeDot(birdObject,heads++,p.top,c,state.stop?.55+.45*Math.sin(Math.PI*phase):1);if(state.stop)pulses=writePulse(pulses,p,seg.b,c,phase);if(showColumn.checked&&!state.head.paused)writeRibbon(columnObject,columns++,p.ground,p.top,c,.10,.55);}
   }
   live.hidden=!liveText;if(liveText&&live.textContent!==liveText)live.textContent=liveText;
   for(const s of cachedSegments)if(!nowCached.has(s))s.renderNodes=null;cachedSegments=nowCached;
-  flushRibbon(trailObject,tails,true);flushCurtain(curtainObject,curtains);flushRibbon(columnObject,columns,true);flushDots(birdObject,heads);
+  flushRibbon(trailObject,tails,true);flushCurtain(curtainObject,curtains);flushRibbon(columnObject,columns,true);flushDots(birdObject,heads);flushRibbon(pulseObject,pulses,true);pulseCount=pulses;
  }
 
  function sync(){
@@ -606,7 +650,7 @@ function mount(map,host,auth,onExpired){
  const f=map.queryRenderedFeatures(e.point,{layers})[0];if(!f)return;const p=db.points[Number(f.properties.idx)];if(!p)return;
  const box=make("div");for(const [k,v] of [["Бял щъркел",p.track_id],["UTC",p.timestamp_utc],["Източник",p.source_keys.join(", ")],["GPS елипсоид (m)",p.h_ellipsoid_m],["Надморска височина EGM96 (m)",p.h_egm96_m],["Релеф DEM (m)",p.dem_m],["Височина над терена AGL (m)",p.agl_m],["Контрол на височината",p.vertical_qc],["Скорост m/s",p.ground_speed_mps],["Поведение (код)",p.behaviour_code],["Полетен режим (KDE)",FLIGHT_MODES.find(([v])=>v===flightModes.get(Number(f.properties.idx))?.mode)?.[1]]]){box.append(make("div",k+": "+(v??"неуточнено")));}popup?.remove();popup=new ML.Popup({maxWidth:"300px"}).setLngLat([p.lon,p.lat]).setDOMContent(box).addTo(map);}
  async function load(read){if(!route()||!auth()||disposed||loading)return;loading=true;const g=++generation;remote.disabled=local.disabled=true;status.textContent="Проверка и зареждане на личния архив…";try{
-  const result=await loadFiles(read);if(disposed||g!==generation||!route()||!auth())return;remove();db=result;flightModes=classifyFlight(db.points,db.links);animationTime=0;lastFrame=null;clock=0;paused=false;filterStamp="";source.replaceChildren();track.replaceChildren();opt(source,"","Всички източници");for(const [k,a] of Object.entries(db.manifest.summary.sources))opt(source,k,a[0]);opt(track,"","Всички серии");for(const id of [...new Set(db.points.map(p=>p.track_id))].sort())opt(track,id,id);start.value=end.value=minAGL.value=maxAGL.value="";controls.style.display="grid";if(!registered){map.on("style.load",sync);map.on("moveend",onIdle);map.on("sourcedata",onTerrainData);map.on("idle",onIdle);map.on("click",click);registered=true;}sync();
+  const result=await loadFiles(read);if(disposed||g!==generation||!route()||!auth())return;remove();db=result;flightModes=classifyFlight(db.points,db.links);knownStops=detectStops(db.points,db.links,db.models);animationTime=0;lastFrame=null;clock=0;paused=false;filterStamp="";source.replaceChildren();track.replaceChildren();opt(source,"","Всички източници");for(const [k,a] of Object.entries(db.manifest.summary.sources))opt(source,k,a[0]);opt(track,"","Всички серии");for(const id of [...new Set(db.points.map(p=>p.track_id))].sort())opt(track,id,id);start.value=end.value=minAGL.value=maxAGL.value="";controls.style.display="grid";if(!registered){map.on("style.load",sync);map.on("moveend",onIdle);map.on("sourcedata",onTerrainData);map.on("idle",onIdle);map.on("click",click);registered=true;}sync();
  }catch(e){if(!disposed&&g===generation){status.textContent="GPS: "+e.message;if(e.status===401)onExpired?.();}}finally{loading=false;if(!disposed){remote.disabled=local.disabled=false;}}}
  remote.onclick=()=>load(remoteRead(auth,abort.signal));
  local.onchange=()=>{const files=new Map([...local.files].map(f=>[f.name,f]));load(async name=>{const f=files.get(name);if(!f)throw Error("Липсва "+name);return new Uint8Array(await f.arrayBuffer());});};
@@ -626,10 +670,10 @@ function mount(map,host,auth,onExpired){
  restart.onclick=()=>{animationTime=0;clock=0;paused=false;lastFrame=null;updatePlayback();map.triggerRepaint();};
  showColumn.onchange=()=>{updatePlayback();map.triggerRepaint();};
  zoom.onclick=()=>{if(!active()||!view.indices.length)return;const b=new ML.LngLatBounds();for(const i of view.indices){const p=db.points[i];b.extend([p.lon,p.lat]);}map.fitBounds(b,{padding:50,maxZoom:14});};
- clear.onclick=()=>{generation++;db=null;flightModes.clear();view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
- return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;themeObserver.disconnect();abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;flightModes.clear();view={indices:[],links:[]};local.value="";panel.remove();}};
+ clear.onclick=()=>{generation++;db=null;flightModes.clear();knownStops.clear();view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
+ return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;themeObserver.disconnect();abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;flightModes.clear();knownStops.clear();view={indices:[],links:[]};local.value="";panel.remove();}};
 }
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,makePlayback,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonFactor,commonClock,trackOffset,inverseProgress,lineKDE,pointKDE,authorFlight,classifyFlight,selectTrajectoryPoints,kdeRGBA,kdeImage,remoteRead,route};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,makePlayback,detectStops,progressAt,playbackState,horizontalDistance,modelGeo,pathArc,trackElapsed,commonFactor,commonClock,trackOffset,inverseProgress,lineKDE,pointKDE,authorFlight,classifyFlight,selectTrajectoryPoints,kdeRGBA,kdeImage,remoteRead,route};return;}
 root.veMountPrivateBirdGPS=mount;
 })(typeof window==="object"?window:globalThis);
 
