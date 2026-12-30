@@ -4,6 +4,8 @@
 "use strict";
 const REPO="ladenspark-beep/Via-Eolica",BRANCH="bird-gps-agl-2026-12-30",SCHEMA="via-eolica-private-bird-gps-v1";
 const ID="ve-private-bird-gps",POINTS=ID+"-footprints",KNOWN=POINTS+"-known",UNKNOWN=POINTS+"-unknown",COLORS={rotics:0x00d9ff,kosova:0x00df87,niches:0xffbd42,eight_stork:0xc2a2ff,argos_stork:0xff7f9d};
+const DAY_ROTICS=0x640a91;
+function themeColor(source,theme){return source==="rotics"&&theme==="light"?DAY_ROTICS:COLORS[source];}
 const route=()=>{const q=new URLSearchParams(root.location?.search||"");return q.get("private")==="1"&&!q.has("v")&&!root.ST?.shared&&!root.VeShareCodec?.hasShare?.(root.location);};
 const fc=features=>({type:"FeatureCollection",features});
 function validateManifest(m){
@@ -86,6 +88,9 @@ function mount(map,host,auth,onExpired){
  const note=make("small","AGL = GPS надморска височина (EGM96) − Mapzen/AWS DEM (~30 m). В 3D: терен + AGL. Измервания под DEM и други съмнителни стойности остават само в 2D. 0–20 m е зона близо до повърхността, не доказателство за полет. Линиите са условни връзки. Светлинният импулс показва реда на измерванията, не реална скорост или непрекъснат полет.");
  const controls=make("div");controls.style.cssText="display:none;gap:6px";controls.append(visL,source,track,start,end,minAGL,maxAGL,linksL,animateL,footL,unknownL,reviewL,zoom,clear,note);
  body.append(remote,ll,status,controls);panel.append(body);host.append(panel);
+ const currentTheme=()=>doc.documentElement.getAttribute("data-theme")==="light"?"light":"dark";
+ const themeObserver=new root.MutationObserver(()=>{if(active()&&map.getSource(POINTS))sync();});
+ themeObserver.observe(doc.documentElement,{attributes:true,attributeFilter:["data-theme"]});
  function active(){return !disposed&&route()&&!!auth()&&!!db&&visible.checked;}
  function remove(){
   popup?.remove();popup=null;
@@ -113,7 +118,7 @@ function mount(map,host,auth,onExpired){
    const v=ML.MercatorCoordinate.fromLngLat([p.lon,p.lat],renderAltitude(p,ground));const result=[v.x-base.x,v.y-base.y,v.z];cache.set(i,result);return result;
   };
   originMatrix=new T.Matrix4().makeTranslation(base.x,base.y,0);
-  const pos=[],col=[];for(const i of indices){pos.push(...xy(i));const c=new T.Color(COLORS[db.points[i].source]);col.push(c.r,c.g,c.b);}
+  const pos=[],col=[];for(const i of indices){pos.push(...xy(i));const c=new T.Color(themeColor(db.points[i].source,currentTheme()));col.push(c.r,c.g,c.b);}
   const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(pos,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));geometry.push(g);
   pointObject=new T.Points(g,new T.PointsMaterial({vertexColors:true,size:4,sizeAttenuation:false}));pointObject.frustumCulled=false;scene.add(pointObject);
   if(showLinks.checked&&view.links.length){
@@ -121,7 +126,7 @@ function mount(map,host,auth,onExpired){
    // The pulse is an aesthetic chronological arrow on each chord, not a reconstruction of flight.
    const a=[],b=[],along=[],side=[],colors=[];
    const corners=[[0,-1],[0,1],[1,1],[0,-1],[1,1],[1,-1]];
-   for(const [i,j] of view.links){const pa=xy(i),pb=xy(j),c=new T.Color(COLORS[db.points[i].source]);for(const [u,v] of corners){a.push(...pa);b.push(...pb);along.push(u);side.push(v);colors.push(c.r,c.g,c.b);}}
+   for(const [i,j] of view.links){const pa=xy(i),pb=xy(j),c=new T.Color(themeColor(db.points[i].source,currentTheme()));for(const [u,v] of corners){a.push(...pa);b.push(...pb);along.push(u);side.push(v);colors.push(c.r,c.g,c.b);}}
    const lg=new T.BufferGeometry();lg.setAttribute("position",new T.Float32BufferAttribute(a,3));lg.setAttribute("aEnd",new T.Float32BufferAttribute(b,3));lg.setAttribute("aAlong",new T.Float32BufferAttribute(along,1));lg.setAttribute("aSide",new T.Float32BufferAttribute(side,1));lg.setAttribute("aColor",new T.Float32BufferAttribute(colors,3));geometry.push(lg);
    const mat=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
     uniforms:{uResolution:{value:new T.Vector2(1,1)},uWidth:{value:1.75},uTime:{value:0},uAnimate:{value:animate.checked?1:0}},
@@ -159,7 +164,7 @@ function mount(map,host,auth,onExpired){
  function sync(){
   if(!active()){remove();return;}
   view=filtered(db,{source:source.value,track:track.value,start:start.value,end:end.value,includeReview:review.checked,minAGL:minAGL.value,maxAGL:maxAGL.value});terrainStamp="";
-  const data=fc(view.indices.map(i=>{const p=db.points[i];return {type:"Feature",id:i,geometry:{type:"Point",coordinates:[p.lon,p.lat]},properties:{idx:i,hasZ:renderable(p),color:"#"+COLORS[p.source].toString(16).padStart(6,"0")}};}));
+  const data=fc(view.indices.map(i=>{const p=db.points[i];return {type:"Feature",id:i,geometry:{type:"Point",coordinates:[p.lon,p.lat]},properties:{idx:i,hasZ:renderable(p),color:"#"+themeColor(p.source,currentTheme()).toString(16).padStart(6,"0")}};}));
   if(!map.getSource(POINTS))map.addSource(POINTS,{type:"geojson",data});else map.getSource(POINTS).setData(data);
   if(!map.getLayer(KNOWN))map.addLayer({id:KNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],true],paint:{"circle-color":["get","color"],"circle-radius":3,"circle-opacity":0.65}});
   if(!map.getLayer(UNKNOWN))map.addLayer({id:UNKNOWN,type:"circle",source:POINTS,filter:["==",["get","hasZ"],false],paint:{"circle-color":"#a8a8a8","circle-radius":3,"circle-stroke-width":1,"circle-stroke-color":"#333333","circle-opacity":0.8}});
@@ -187,9 +192,9 @@ function mount(map,host,auth,onExpired){
  animate.onchange=()=>{if(lineObject)lineObject.material.uniforms.uAnimate.value=animate.checked?1:0;map.triggerRepaint();};
  zoom.onclick=()=>{if(!active()||!view.indices.length)return;const b=new ML.LngLatBounds();for(const i of view.indices){const p=db.points[i];b.extend([p.lon,p.lat]);}map.fitBounds(b,{padding:50,maxZoom:14});};
  clear.onclick=()=>{generation++;db=null;view={indices:[],links:[]};remove();controls.style.display="none";local.value="";status.textContent="Личният GPS слой е изчистен от паметта.";};
- return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;view={indices:[],links:[]};local.value="";panel.remove();}};
+ return {ownsClick(point){if(!active())return false;const ids=[KNOWN,UNKNOWN].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,"visibility")!=="none");try{return ids.length>0&&map.queryRenderedFeatures(point,{layers:ids}).length>0;}catch(_){return false;}},reset(){visible.checked=false;sync();},dispose(){disposed=true;generation++;themeObserver.disconnect();abort.abort();remove();if(registered){map.off?.("style.load",sync);map.off?.("moveend",onIdle);map.off?.("sourcedata",onTerrainData);map.off?.("idle",onIdle);map.off?.("click",click);registered=false;}db=null;view={indices:[],links:[]};local.value="";panel.remove();}};
 }
-if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,remoteRead,route};return;}
+if(typeof module==="object"&&module.exports){module.exports={validateManifest,decode,loadFiles,filtered,renderable,renderAltitude,themeColor,remoteRead,route};return;}
 root.veMountPrivateBirdGPS=mount;
 })(typeof window==="object"?window:globalThis);
 
