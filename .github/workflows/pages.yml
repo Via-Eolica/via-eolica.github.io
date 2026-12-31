@@ -95,6 +95,38 @@ jobs:
         with:
           path: _site
           retention-days: 3
+  flh_data_patch:
+    needs: scope
+    if: needs.scope.outputs.mode == 'flh-data'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            data/flh-outside-restrictions-manifest.json
+            data/flh-outside-restrictions-parts
+            data/flh-outside-restrictions-source-parts
+            scripts/stage_flh_outside.py
+            scripts/patch_pages_flh.py
+            tests/flh-published-data.cjs
+          sparse-checkout-cone-mode: false
+      - name: Reuse the exact previously deployed Pages package
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: ${{ needs.scope.outputs.base_run }}
+          github-token: ${{ github.token }}
+          path: _base_pages
+      - name: Verify and replace only FLH data artifacts
+        run: |
+          set -euo pipefail
+          python3 scripts/patch_pages_flh.py _site --archive _base_pages/artifact.tar
+          node tests/flh-published-data.cjs _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+          retention-days: 3
   build:
     needs: scope
     if: needs.scope.outputs.mode == 'full'
@@ -522,8 +554,8 @@ jobs:
           path: _site
           retention-days: 3
   deploy:
-    needs: [build, audio_patch, private_parcels_patch]
-    if: ${{ always() && ((needs.build.result == 'success' && needs.audio_patch.result == 'skipped' && needs.private_parcels_patch.result == 'skipped') || (needs.audio_patch.result == 'success' && needs.build.result == 'skipped' && needs.private_parcels_patch.result == 'skipped') || (needs.private_parcels_patch.result == 'success' && needs.build.result == 'skipped' && needs.audio_patch.result == 'skipped')) }}
+    needs: [build, audio_patch, private_parcels_patch, flh_data_patch]
+    if: ${{ always() && ((needs.build.result == 'success' && needs.audio_patch.result == 'skipped' && needs.private_parcels_patch.result == 'skipped' && needs.flh_data_patch.result == 'skipped') || (needs.build.result == 'skipped' && needs.audio_patch.result == 'success' && needs.private_parcels_patch.result == 'skipped' && needs.flh_data_patch.result == 'skipped') || (needs.build.result == 'skipped' && needs.audio_patch.result == 'skipped' && needs.private_parcels_patch.result == 'success' && needs.flh_data_patch.result == 'skipped') || (needs.build.result == 'skipped' && needs.audio_patch.result == 'skipped' && needs.private_parcels_patch.result == 'skipped' && needs.flh_data_patch.result == 'success')) }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
