@@ -1,0 +1,48 @@
+{
+  "source_file": "predlozhenie_91ac4bd6-4c31-45f0-b83a-8e429f9da0e2.zip",
+  "source_crs": "EPSG:32635",
+  "source_features": 117132,
+  "flh_min": 2000,
+  "flh_max": 3446,
+  "tiles_detail_zoom": 12,
+  "tiles_detail_distinct_source_features": 117027,
+  "source_sample_verification": {
+    "samples": 300,
+    "matched": 300
+  },
+  "artifacts": [
+    {
+      "name": "flh-outside-restrictions.pmtiles",
+      "directory": "flh-outside-restrictions-parts",
+      "parts": [
+        "part-001",
+        "part-002",
+        "part-003",
+        "part-004",
+        "part-005",
+        "part-006",
+        "part-007",
+        "part-008",
+        "part-009",
+        "part-010"
+      ],
+      "size": 27151791,
+      "sha256": "7a91e06955e522e28bd26315b3e1587f11640256ee67f8818df1cdf3be4b97a6"
+    },
+    {
+      "name": "flh-outside-restrictions-source.zip",
+      "directory": "flh-outside-restrictions-source-parts",
+      "parts": [
+        "part-001",
+        "part-002",
+        "part-003",
+        "part-004",
+        "part-005",
+        "part-006",
+        "part-007"
+      ],
+      "size": 18795967,
+      "sha256": "2d41c52070d4bf32ca6b25ac0096a3143f83db09b1025ba3eca741e4c4d93107"
+    }
+  ]
+}
