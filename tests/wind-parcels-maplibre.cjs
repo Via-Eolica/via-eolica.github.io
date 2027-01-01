@@ -200,7 +200,7 @@ async function verifyPrivateGps(browser,base){
   await p.getByRole('button',{name:'Отначало',exact:true}).click();
   // The frame drawn before the click already has the final counters, so wait for
   // the replay clock itself to reach the end ("Повтори") before reading them.
-  await p.getByRole('button',{name:'Повтори',exact:true}).waitFor({timeout:90000});
+  await p.getByRole('button',{name:'Повтори',exact:true}).waitFor();
   await p.waitForFunction(()=>gpsRender.cumulative===16&&gpsRender.cumulativeCurtain===32&&gpsRender.heads===0&&gpsRender.trail===0);
   await p.getByLabel('Режим на възпроизвеждане').selectOption('gps:1');
   await p.getByLabel('Анимирай точки и следи (3D, модел)').check();
