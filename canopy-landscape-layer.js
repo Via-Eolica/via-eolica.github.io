@@ -76,11 +76,15 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    return {x:anchor.x-Math.sin(bearing)*d*Math.sin(pitch),y:anchor.y+Math.cos(bearing)*d*Math.sin(pitch),z:anchor.z+d*Math.cos(pitch),ground:anchor.z,focal:f};
  }
  function crown(type,lod){
-   const shrub=type===0,conifer=type===2,profile=shrub?[[.04,.23],[.25,.44],[.49,.50],[.73,.40],[.89,.25]]:conifer?[[.04,.39],[.25,.49],[.48,.37],[.70,.24],[.89,.12]]:[[.05,.17],[.24,.39],[.49,.49],[.73,.42],[.90,.25]];
-   const levels=lod==="near"?profile:lod==="mid"?[profile[0],profile[1],profile[2],profile[4]]:[profile[0],profile[2],profile[4]];
+   const shrub=type===0,conifer=type===2;
+   // Rounded profiles for each level of detail (height, radius).
+   const levels=shrub?{near:[[.06,.30],[.24,.47],[.48,.50],[.72,.43],[.90,.26]],mid:[[.10,.37],[.36,.50],[.64,.47],[.88,.29]],far:[[.14,.41],[.48,.50],[.82,.36]]}[lod]
+     :conifer?{near:[[.04,.42],[.25,.47],[.48,.36],[.70,.24],[.89,.11]],mid:[[.05,.44],[.33,.43],[.62,.28],[.86,.13]],far:[[.08,.46],[.43,.37],[.78,.18]]}[lod]
+     :{near:[[.07,.24],[.25,.43],[.49,.50],[.73,.43],[.91,.25]],mid:[[.10,.30],[.36,.48],[.65,.47],[.88,.27]],far:[[.16,.38],[.50,.50],[.83,.34]]}[lod];
    const p=[],col=[],uv=[],idx=[],N=lod==="near"?12:lod==="mid"?8:6,rows=levels.length;
    for(let j=0;j<rows;j++)for(let i=0;i<N;i++){
-     const a=i*Math.PI*2/N,noise=C.hash(i*113+j*791+type*39)/4294967296;
+     // Every other ring is turned half a step, which hides the vertical facets.
+     const a=(i+(j%2)/2)*Math.PI*2/N,noise=C.hash(i*113+j*791+type*39)/4294967296;
       
      const lobe=conifer?.87+.08*Math.sin(5*a+j*.65)+.05*noise:.82+.11*Math.sin(3*a+j*.9)+.07*noise;
      const r=levels[j][1]*lobe,h=Math.max(.015,Math.min(.975,levels[j][0]+(noise-.5)*.07));
@@ -91,7 +95,14 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    for(let j=0;j<rows-1;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
    const top=(rows-1)*N;
    for(let i=0;i<N;i++){idx.push(top+i,top+(i+1)%N,rows*N,rows*N+1,(i+1)%N,i);}
-   const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;
+   const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
+   // Blend the facet normals towards a sphere so that light wraps softly.
+   const nrm=g.attributes.normal;if(nrm)for(let k=0;k<nrm.count;k++){
+     const sx=p[k*3]*2,sy=p[k*3+1]*2,sz=(p[k*3+2]-.5)*2,sl=Math.hypot(sx,sy,sz)||1;
+     const x=nrm.getX(k)*.35+sx/sl*.65,y=nrm.getY(k)*.35+sy/sl*.65,z=nrm.getZ(k)*.35+sz/sl*.65,l=Math.hypot(x,y,z)||1;
+     nrm.setXYZ(k,x/l,y/l,z/l);
+   }
+   return g;
  }
  function terrain(job){
    const n=job.lod==="near"?5:job.lod==="mid"?7:9,q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
@@ -125,7 +136,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
        const batch=receive(new T.InstancedMesh(geos[lod][type],treeMat,plants[type].length));
        batch.userData.veCanopyRole="crowns";batch.userData.veCanopyLOD=lod;batch.userData.veCanopyDistance=job.distanceM;
        plants[type].forEach((p,i)=>{
-         const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(lod==="far"?.48:lod==="mid"?.30:type===2?.18:.30);
+         const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(lod==="far"?.52:lod==="mid"?.44:type===2?.24:.40);
           
          position.set(x,y,z+base*m);scale.set(p.wx*m,p.wy*m,(p.h-base)*m);
          const rot=p.seed/4294967296*Math.PI*2;matrix.makeRotationZ(rot);matrix.premultiply(scaleMatrix.makeScale(scale.x,scale.y,scale.z));matrix.setPosition(position);batch.setMatrixAt(i,matrix);
@@ -201,7 +212,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    geos=Object.fromEntries(["near","mid","far"].map(lod=>[lod,[crown(0,lod),crown(1,lod),crown(2,lod)]]));trunkGeo=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeo.rotateX(Math.PI/2);
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
    renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;setOpacity(opacity);
-   worker=new Worker("canopy-landscape-worker.js?v=4");
+   worker=new Worker("canopy-landscape-worker.js?v=5");
    worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}cacheMesh(job.key,e.data.mesh);queue.push({job,mesh:e.data.mesh});orderQueue();scheduleDrain();};
    worker.onerror=e=>{console.warn("Via Eolica CHM worker",e.message);errors+=pending.size;pending.clear();finish();};
   },
