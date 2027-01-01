@@ -260,7 +260,7 @@ function syncBasemapLighting(enabled){
    const ids=new Set(window.BM_ALL||["osm","sat","lbl","dg","mt_topo","mt_winter","mt_landscape"]);
    const style=map.getStyle();if(!style){originalBasePaint.clear();return;}
    for(const layer of style.layers||[]){
-     if(layer.type!=="raster"||!(ids.has(layer.id)||layer.id.startsWith("kade_")||layer.id.startsWith("google_")))continue;
+     if(layer.type!=="raster"||!(ids.has(layer.id)||layer.id==="ve-forest"||layer.id.startsWith("kade_")||layer.id.startsWith("google_")))continue;
      const id=layer.id,identity=map.getLayer(id),record=originalBasePaint.get(id);
      if(enabled){
        if(record?.identity!==identity)originalBasePaint.set(id,{identity,values:Object.fromEntries(Object.keys(nightPaint).map(p=>[p,map.getPaintProperty(id,p)]))});

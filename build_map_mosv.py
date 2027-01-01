@@ -482,9 +482,9 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("canopy-landscape-core.js","canopy-landscape-worker.js","canopy-landscape-layer.js"):
         subprocess.run(["node","--check",name],check=True)
         shutil.copy2(name,dest/name)
-    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=9" defer></script>\n<script src="canopy-landscape-layer.js?v=12" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=9" defer></script>\n<script src="canopy-landscape-layer.js?v=15" defer></script>\n</body>',1)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
-    s=s.replace("</body>",'<script src="canopy-height.js?v=22" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-height.js?v=25" defer></script>\n</body>',1)
     subprocess.run(["node","--check","canopy-loading.js"],check=True)
     shutil.copy2("canopy-loading.js",dest/"canopy-loading.js")
     s=s.replace("</body>",'<script src="canopy-loading.js?v=2" defer></script>\n</body>',1)
@@ -499,7 +499,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy2("sky-3d.js",dest/"sky-3d.js")
     (dest/"assets").mkdir(exist_ok=True)
     shutil.copy2("assets/sky-sunny.webp",dest/"assets/sky-sunny.webp")
-    s=s.replace("</body>",'<script src="sky-3d.js?v=13" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="sky-3d.js?v=14" defer></script>\n</body>',1)
     shutil.copy2("ve-language.js",dest/"ve-language.js")
     s=s.replace("</body>",'<script src="ve-language.js?v=1" defer></script>\n</body>',1)
     # Decode and validate the complete view synchronously before ST initializes.

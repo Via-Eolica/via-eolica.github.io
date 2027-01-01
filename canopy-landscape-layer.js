@@ -152,8 +152,13 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
      const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(p,3));g.setAttribute("uv",new T.BufferAttribute(uv,2));g.setAttribute("color",new T.BufferAttribute(mesh.colors,3));g.setIndex(new T.BufferAttribute(mesh.indices,1));g.computeVertexNormals();g.computeBoundingSphere();
      const m=receive(new T.Mesh(g,surfaceMat));m.userData={veCanopyRole:"surface",veCanopyLOD:lod,positive:mesh.positive};group.add(m);return m;
    }
-   if(mesh.indices.length)tile.full=surface(mesh.trees.length?mesh.detail:mesh.full,mesh.trees.length?"detail":"full");
-   if(mesh.trees.length){
+   // Farther away the ground cover is the forest texture draped on the terrain
+   // (canopy-height.js); a separate skin would cut into the relief.
+   if(mesh.indices.length&&lod==="near")tile.full=surface(mesh.trees.length?mesh.detail:mesh.full,mesh.trees.length?"detail":"full");
+   // A few crowns per hectare of forest only look like stray dots on the texture.
+   const samples=((job.size||mesh.n)+1)**2,canopy=(job.metres||0)**2*(mesh.positive||0)/samples;
+   const sparse=lod!=="near"&&canopy>0&&mesh.trees.reduce((a,p)=>a+Math.PI/4*p.wx*p.wy,0)<.08*canopy;
+   if(mesh.trees.length&&!sparse){
      const plants=[[],[],[],[]];for(const p of mesh.trees)plants[p.grove?3:p.h<5?0:p.type===2?2:1].push(p);
      tile.crowns=new T.Group();group.add(tile.crowns);
      for(let type=0;type<4;type++){

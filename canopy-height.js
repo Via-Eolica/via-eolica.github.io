@@ -5,7 +5,7 @@
 const ROOT="https://data.source.coop/tge-labs/meta-chm-v2/";
 const R=20037508.342789244, WORLD=2*R, LIMIT=[22.2,41.0,28.8,44.4];
 const ATTR='<a href="https://registry.opendata.aws/dataforgood-fb-forestsv2/" target="_blank" rel="noopener">Meta/WRI CHMv2</a> · <a href="https://source.coop/tge-labs/meta-chm-v2" target="_blank" rel="noopener">Taylor Geospatial / Source Cooperative</a> · CC BY 4.0';
-const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", SIZE=32, MAX_TILES=32, NATIVE_ZOOM=20;
+const ID="ve-chm", FLAT=ID+"-raster", VOLUME=ID+"-3d", FOREST="ve-forest", SIZE=32, MAX_TILES=32, NATIVE_ZOOM=20;
 const STOPS=[[1,"#b8d78a"],[3,"#94bb5f"],[5,"#5da14b"],[10,"#378348"],[20,"#17603e"],[30,"#103d32"]];
 function quad(x,y,z){let s="";for(let i=z-1;i>=0;i--)s+=String(((x>>i)&1)+2*((y>>i)&1));return s;}
 function tileBounds(z,x,y){const span=WORLD/2**z;return [-R+x*span,R-(y+1)*span,-R+(x+1)*span,R-y*span];}
@@ -57,6 +57,40 @@ function nativePoints(values,window,origin,resolution,offset=.5){
  }
  return points;
 }
+// Natural-looking canopy seen from above, draped on the terrain in 3D: dark crowns
+// for forest (5 m and more), lighter bushes for 3-5 m, plain grass below. The
+// pattern is fixed to the ground, so neighbouring tiles join.
+function mix(a,b){let h=(Math.imul(a,73856093)^Math.imul(b,19349663))>>>0;h=Math.imul(h^(h>>>15),0x2c1b3c6d)>>>0;h=Math.imul(h^(h>>>12),0x297a2d39)>>>0;return (h^(h>>>15))>>>0;}
+function forestPixels(data,z,x,y,size=256){
+ const out=new Uint8ClampedArray(size*size*4),[w,s,e,n]=tileBounds(z,x,y),d=(e-w)/size;
+ // Crown width on the ground in Mercator metres, never finer than 3 pixels.
+ const scale=1/Math.cos(lat((s+n)/2)*Math.PI/180),crowns={forest:Math.max(7.5*scale,3*d),bush:Math.max(4*scale,3*d)};
+ for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+   const k=j*size+i,h=data[k];if(!valid(h))continue;
+   const px=w+(i+.5)*d,py=n-(j+.5)*d;if(!within(lon(px),lat(py)))continue;
+   let r,g,b;
+   if(h<3){
+     const v=.92+.16*(mix(Math.floor(px/Math.max(2*scale,d)),Math.floor(py/Math.max(2*scale,d)))%1000)/999;
+     r=124*v;g=142*v;b=82*v;
+   }else{
+     const forest=h>=5,cell=forest?crowns.forest:crowns.bush,cx=Math.floor(px/cell),cy=Math.floor(py/cell);
+     let best=9,ox=0,oy=0,id=0;
+     for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+       const a=cx+dx,c=cy+dy,m=mix(a,c);
+       const vx=px/cell-(a+.15+.7*(m%1024)/1023),vy=py/cell-(c+.15+.7*((m>>>10)%1024)/1023),q=vx*vx+vy*vy;
+       if(q<best){best=q;ox=vx;oy=vy;id=m;}
+     }
+     // Lit from the north-west, darker towards the rim and in the gaps.
+     const radius=Math.min(1.2,Math.sqrt(best)/.62),light=(oy-ox)*.75,tone=.86+.28*((id>>>20)%1024)/1023;
+     const dome=radius<1?1+light*.75-radius*radius*.28:.6;
+     const tall=forest?Math.max(0,Math.min(1,(h-5)/10)):0;
+     const base=forest?[62-12*tall,94-14*tall,48-6*tall]:[94,120,60],v=tone*dome;
+     r=base[0]*v*(1+((id>>>4)%16-8)/90);g=base[1]*v;b=base[2]*v;
+   }
+   out[k*4]=r;out[k*4+1]=g;out[k*4+2]=b;out[k*4+3]=255;
+ }
+ return out;
+}
 function vegetationDimensions(h,spacing){
  const shrub=h<5;
   
@@ -66,7 +100,7 @@ function vegetationDimensions(h,spacing){
          trunkHeight:shrub?0:h*.43,trunkWidth:shrub?0:Math.min(crownWidth*.22,Math.max(.09,h*.028))};
 }
 if(typeof module==="object"&&module.exports){
- module.exports={quad,tileBounds,urlFor,color,valid,samplePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions};return;
+ module.exports={quad,tileBounds,urlFor,color,valid,forestPixels,samplePoints,nativeWindow,nativePoints,tilesFor,xy,vegetationDimensions};return;
 }
 if(!window.maplibregl)return;
 const ml=window.maplibregl, cache=new Map();
@@ -123,6 +157,14 @@ ml.addProtocol("vechm",async(req,controller)=>{
    readCount++;refreshUI();return await png(values,z,x,y);
  }catch(e){if(!controller.signal.aborted){failedCount++;refreshUI();}throw e;}
 });
+ml.addProtocol("veforest",async(req,controller)=>{
+ const [z,x,y]=req.url.slice("veforest://".length).split("/").map(Number);
+ if(![z,x,y].every(Number.isInteger)||z<0||z>17||x<0||y<0||x>=2**z||y>=2**z)throw Error("Invalid CHM tile");
+ const values=await read(z,x,y,256,controller.signal);
+ const c=document.createElement("canvas");c.width=c.height=256;
+ c.getContext("2d").putImageData(new ImageData(forestPixels(values,z,x,y),256,256),0,0);
+ return new Promise((resolve,reject)=>c.toBlob(async b=>{if(!b)reject(Error("PNG"));else resolve({data:await b.arrayBuffer()});},"image/png"));
+});
 function getMap(){try{return typeof map!=="undefined"&&map?.getStyle?map:window.map;}catch(_){return window.map;}}
 function init(){
  const m=getMap(),panel=document.getElementById("panel");
@@ -161,7 +203,22 @@ function init(){
  function rasterActive(){return enabled&&(!wants3d()||rasterIn3d)&&opacity>0&&m.getZoom()>=6;}
  function getLoading(){return loading||(loading=window.veCreateCanopyLoading?.(m,{rasterActive,volumeActive:wants3d,retryRaster,retryVolume:()=>updateVolume(true)}));}
  function retryRaster(){try{getLoading()?.retryRaster();const source=m.getSource(ID);if(source?.setTiles)source.setTiles(["vechm://{z}/{x}/{y}"]);else{if(m.getLayer(FLAT))m.removeLayer(FLAT);if(source)m.removeSource(ID);install();paint();}}catch(e){getLoading()?.failRaster();volumeNote="CHM: "+e.message;syncText();}}
+ // Above the basemap and below every data layer.
+ function forestAnchor(){
+   const base=new Set(window.BM_ALL||["osm","sat","dg","mt_topo","mt_winter","mt_landscape"]);base.delete("lbl");
+   return (m.getStyle()?.layers||[]).find(l=>l.id!==FOREST&&l.type!=="background"&&!(l.type==="raster"&&(base.has(l.id)||l.id.startsWith("google_"))))?.id;
+ }
+ function forest(){
+   const show=wants3d()&&!rasterIn3d;
+   if(show&&!m.getSource(FOREST))m.addSource(FOREST,{type:"raster",tiles:["veforest://{z}/{x}/{y}"],tileSize:256,minzoom:10,maxzoom:17,bounds:LIMIT,attribution:ATTR});
+   if(show&&!m.getLayer(FOREST))m.addLayer({id:FOREST,type:"raster",source:FOREST,minzoom:10,paint:{"raster-fade-duration":0}},forestAnchor());
+   if(!m.getLayer(FOREST))return;
+   m.setLayoutProperty(FOREST,"visibility",show?"visible":"none");
+   // Slightly see-through, so that the relief shading of the imagery stays.
+   m.setPaintProperty(FOREST,"raster-opacity",.88*vegOpacity/100);
+ }
  function paint(){
+   forest();
    if(m.getLayer(FLAT)){
      m.setPaintProperty(FLAT,"raster-opacity",opacity/100);
      m.setLayoutProperty(FLAT,"visibility",enabled&&(!wants3d()||rasterIn3d)&&opacity>0?"visible":"none");
