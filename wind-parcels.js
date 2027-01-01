@@ -746,6 +746,16 @@ const CATEGORIES=Object.freeze({
 const ALLOWED=["cadnum","oldident","ekatte","AREA","PERIM","purpcode","purptype","usecode","usetype","propcode","proptype","cattype","scope_ekatte","province","municipality","land","parcel","place","quarter","cadimm","validate"];
 const blank=()=>({type:"FeatureCollection",features:[]});
 const hasCategory=k=>Object.prototype.hasOwnProperty.call(CATEGORIES,k);
+// "To be reviewed" parcels stay private: the public mirror is the file without
+// them. Returns the blob SHA the mirror must have for a given private file.
+const PUBLIC_CATEGORIES=Object.entries(CATEGORIES).filter(([k])=>k!=="review").map(([,v])=>v);
+async function mirrorSha(collection,sourceSha){
+ const features=collection.features.filter(f=>f.properties.wind_status!=="review");
+ if(features.length===collection.features.length)return sourceSha;
+ const body=new TextEncoder().encode(JSON.stringify({...collection,features})+"\n"),head=new TextEncoder().encode("blob "+body.length+"\0");
+ const all=new Uint8Array(head.length+body.length);all.set(head);all.set(body,head.length);
+ return [...new Uint8Array(await crypto.subtle.digest("SHA-1",all))].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
 const validID=id=>typeof id==="string"&&/^\d{5}\.\d+(?:\.\d+)+$/.test(id);
 function validGeometry(g){
  if(!g||!["Polygon","MultiPolygon"].includes(g.type)||!Array.isArray(g.coordinates))return false;
@@ -1515,7 +1525,7 @@ function publicReader(fetcher){
   return {ownsClick(point){try{return hits(point).length>0;}catch(_){return false;}},reset(){toggle.checked=false;toggle.onchange();},dispose(){disposed=true;abort.abort();remove();observer.disconnect();container?.removeEventListener("click",click,true);m.off?.("style.load",style);section.remove();bindings.clear();lookup.clear();db=null;}};
  }
 
-if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES,HISTORY_BRANCH,HISTORY_SEED,HISTORY_FIELDS,investorKey,investorColor,validHistoryFeature,validateHistoryEdits,historyView,makeManualHistoryFeature,historyChange,historyRemote,histSig,REGISTRY_SEED,REGISTRY_CLASSES,REG_TABLES,registryMan,validateRegistryData,registryRemote,V20_BRANCH,v20Manifest,v20Validate,v20Remote,mountPrivateRegistry};return;}
+if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,mirrorSha,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES,HISTORY_BRANCH,HISTORY_SEED,HISTORY_FIELDS,investorKey,investorColor,validHistoryFeature,validateHistoryEdits,historyView,makeManualHistoryFeature,historyChange,historyRemote,histSig,REGISTRY_SEED,REGISTRY_CLASSES,REG_TABLES,registryMan,validateRegistryData,registryRemote,V20_BRANCH,v20Manifest,v20Validate,v20Remote,mountPrivateRegistry};return;}
 const MSG={
  invalid:"Невалидни данни в слоя. Записването е спряно.",
  geometry:"Липсва проверена оригинална геометрия на имота.",
@@ -1554,7 +1564,7 @@ function mountPublic(m,host){
  const toggle=node("input");toggle.type="checkbox";toggle.id="veWindParcelsToggle";toggle.checked=true;
  const label=node("label");label.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";label.append(toggle,node("span","Покажи класифицираните имоти"));details.append(label);
  const legend=node("div");legend.style.cssText="display:grid;gap:5px;margin:8px 0";
- for(const info of Object.values(CATEGORIES)){const row=node("div"),sw=node("span");row.style.cssText="display:flex;align-items:center;gap:6px";sw.style.cssText="display:inline-block;width:15px;height:12px;flex-shrink:0;border:1px solid "+info.color+";background:"+info.color;sw.setAttribute("aria-hidden","true");row.append(sw,node("span",info.bg));legend.append(row);}
+ for(const info of PUBLIC_CATEGORIES){const row=node("div"),sw=node("span");row.style.cssText="display:flex;align-items:center;gap:6px";sw.style.cssText="display:inline-block;width:15px;height:12px;flex-shrink:0;border:1px solid "+info.color+";background:"+info.color;sw.setAttribute("aria-hidden","true");row.append(sw,node("span",info.bg));legend.append(row);}
  const status=node("small");status.setAttribute("role","status");status.style.display="block";
  const note=node("small","Ръчно въведен статус във Via Eolica — не е официален атрибут на кадастъра.");note.style.display="block";details.append(legend,status,note);host.append(section);
  function applyVisibility(){
@@ -1591,7 +1601,7 @@ function mountPublic(m,host){
   isHit:f=>loaded&&toggle.checked&&(f?.layer?.id===FILL||f?.source===SOURCE),
   popupContent(id){if(!loaded||!toggle.checked)return null;const f=at(collection,id);if(!f)return null;const box=node("div");box.className="ve-wind-parcels-public-popup";box.dataset.cadnum=id;box.style.cssText="display:grid;gap:6px;border-top:1px solid #8885;margin:8px 0;padding-top:8px";box.append(node("strong","Статус във Via Eolica"),node("span",CATEGORIES[f.properties.wind_status].bg));return box;},
   reset(){toggle.checked=false;applyVisibility();},
-  legend:()=>loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null
+  legend:()=>loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:PUBLIC_CATEGORIES.map(x=>({label:x.bg,background:x.color}))}:null
  };
  root.addEventListener("focus",()=>{if(!document.hidden)reload();});
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)reload();});
@@ -1682,9 +1692,9 @@ function mount(m,host){
  let syncBusy=false,lastSyncCheck=0;
  async function checkPublication(force=false){
   if(!token||!sha||syncBusy||(!force&&Date.now()-lastSyncCheck<30000))return;
-  const expected=sha;syncBusy=true;lastSyncCheck=Date.now();
+  const expected=sha,shown=collection;syncBusy=true;lastSyncCheck=Date.now();
   try{const response=await root.fetch(API+"/repos/"+PUBLIC_REPO+"/contents/"+FILE+"?ref="+BRANCH,{cache:"no-store",credentials:"omit",redirect:"error",headers:{Accept:"application/vnd.github.object+json"}});
-   if(!response.ok)throw new Error();const published=(await response.json()).sha;if(token&&sha===expected)syncStatus.textContent=published===expected?"Публичното копие е обновено.":"Промените очакват публично обновяване.";
+   if(!response.ok)throw new Error();const published=(await response.json()).sha;if(token&&sha===expected)syncStatus.textContent=published===await mirrorSha(shown,expected)?"Публичното копие е обновено.":"Промените очакват публично обновяване.";
   }catch(_){if(token&&sha===expected)syncStatus.textContent="Публичното обновяване не е потвърдено.";}
   finally{syncBusy=false;}
  }

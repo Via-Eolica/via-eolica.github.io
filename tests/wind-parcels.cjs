@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {CATEGORIES,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO}=require("../wind-parcels.js");
+const {CATEGORIES,mirrorSha,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO}=require("../wind-parcels.js");
 const revision="a".repeat(40);
 // Synthetic test fixture only; not a real cadastral record.
 const parcel=id=>({type:"Feature",geometry:{type:"MultiPolygon",coordinates:[[[[25,42],[25.01,42],[25.01,42.01],[25,42],[25,42]]],[[[25.02,42],[25.03,42],[25.03,42.01],[25.02,42]]]]},properties:{cadnum:id,AREA:12345,scope_ekatte:"12345",owner_name:"DO NOT COPY"}});
@@ -129,3 +129,11 @@ const service=remote(async(url,opts)=>{
  assert.equal(require("../wind-parcels.js").MAX_BYTES,30*1024*1024);
  assert.ok(encode("x".repeat(16*1024*1024)));assert.throws(()=>encode("x".repeat(30*1024*1024+1)),e=>e.code==="size");
  console.log("PASS: to-be-reviewed category and the 30 MB single-file limit.");}
+// The public mirror omits parcels that are still to be reviewed.
+(async()=>{
+ const blob=t=>require("crypto").createHash("sha1").update("blob "+Buffer.byteLength(t)+"\0"+t).digest("hex");
+ const done=makeRecord(parcel("12345.7.1"),"turbine",admin,revision,"2026-01-01T10:00:00Z"),open_=makeRecord(parcel("12345.7.2"),"review",admin,revision,"2026-01-01T10:00:00Z");
+ assert.equal(await mirrorSha({type:"FeatureCollection",features:[done,open_]},"source"),blob(JSON.stringify({type:"FeatureCollection",features:[done]})+"\n"));
+ assert.equal(await mirrorSha({type:"FeatureCollection",features:[done]},"source"),"source");
+ console.log("PASS: public mirror excludes parcels to be reviewed.");
+})().catch(err=>{console.error(err);process.exitCode=1;});
