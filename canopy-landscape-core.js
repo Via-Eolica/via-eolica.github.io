@@ -83,13 +83,15 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
  });
 }
 function leafColor(h,type,noise=0,skirt=false){
- const base=h<5?(type===2?[77,104,64]:[105,130,70]):type===2?[51,87,59]:type===1?[77,115,53]:[74,105,58];
+ const base=h<5?(type===2?[66,96,66]:[112,134,68]):type===2?[38,73,58]:type===1?[91,126,50]:[74,105,58];
  const f=(.86+.25*noise)*(skirt?.70:1);
- return base.map(v=>{const c=clamp(v*f/255,0,1);return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
+ // Broadleaf foliage also varies from yellowish to deep green.
+ const warm=type===1?(noise-.5)*.24:0;
+ return base.map((v,i)=>{v*=i===0?1+warm:i===2?1-warm:1;const c=clamp(v*f/255,0,1);return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
 }
  
  
-function crowns(grid,n,metres,types,maxCount,seed){
+function crowns(grid,n,metres,types,maxCount,seed,spread=1){
  if(maxCount<=0)return [];
  const step=metres/n,stride=n+1,candidates=[],chosen=[],used=new Uint8Array(grid.length);
  for(let y=1;y<n;y++)for(let x=1;x<n;x++){
@@ -101,7 +103,7 @@ function crowns(grid,n,metres,types,maxCount,seed){
  const occupied=(x,y)=>x>=0&&y>=0&&x<=n&&y<=n&&valid(grid[y*stride+x]);
  for(const p of candidates){
   if(chosen.length>=maxCount)break;if(used[p.i])continue;
-  const type=types?.[p.i]||0,shrub=p.h<5,ideal=clamp(p.h*(shrub?.82:type===2?.29:.42),.8,shrub?4.8:type===2?7:11);
+  const type=types?.[p.i]||0,shrub=p.h<5,ideal=clamp(p.h*(shrub?.82:type===2?.34:.54)*spread,.8,shrub?4.8:type===2?7:11);
   const reach=Math.min(n,Math.ceil(ideal/(2*step)));
   function extent(dx,dy){let r=.5;for(let k=1;k<=reach;k++){if(!occupied(p.x+k*dx,p.y+k*dy))break;r=k+.5;}return r*step;}
   const wx=Math.min(ideal,2*Math.min(extent(-1,0),extent(1,0))),wy=Math.min(ideal,2*Math.min(extent(0,-1),extent(0,1)));
@@ -116,21 +118,60 @@ function crowns(grid,n,metres,types,maxCount,seed){
 }
  
  
-function surface(grid,n,types,seeds,seed,lod="near"){
+// Smooth value noise in world metres, so that neighbouring tiles agree.
+function relief(x,y){
+ const i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,s=fx*fx*(3-2*fx),t=fy*fy*(3-2*fy);
+ const at=(a,b)=>hash(Math.imul(a,73856093)^Math.imul(b,19349663))/4294967296;
+ return (at(i,j)*(1-s)+at(i+1,j)*s)*(1-t)+(at(i,j+1)*(1-s)+at(i+1,j+1)*s)*t;
+}
+// Share of canopy among a sample and its neighbours (0..1); used to round the outline.
+function coverage(grid,n){
+ const stride=n+1,out=new Float32Array(grid.length),w=[1,2,1];
+ for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
+  let sum=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)
+   if(valid(grid[clamp(y+dy,0,n)*stride+clamp(x+dx,0,n)]))sum+=w[dx+1]*w[dy+1];
+  out[y*stride+x]=sum/16;
+ }
+ return out;
+}
+function surface(grid,n,types,seeds,seed,lod="near",place=null){
  const stride=n+1,coords=[],full=[],detail=[],colors=[],indices=[],lookup=new Map(),covered=new Uint8Array(grid.length);
  for(const p of seeds||[]){
   const cx=p.u*n,cy=p.v*n,rx=Math.max(.6,p.rx*n),ry=Math.max(.6,p.ry*n);
   for(let y=Math.max(0,Math.floor(cy-ry));y<=Math.min(n,Math.ceil(cy+ry));y++)for(let x=Math.max(0,Math.floor(cx-rx));x<=Math.min(n,Math.ceil(cx+rx));x++)
    if(((x-cx)/rx)**2+((y-cy)/ry)**2<=1.18)covered[y*stride+x]=1;
  }
- const get=(x,y)=>{const i=y*stride+x,h=grid[i];return {x:x/n,y:y/n,h:valid(h)?h:0,d:valid(h)?(covered[i]?(lod==="near"?Math.min(h*.29,2.7):h*(lod==="mid"?.55:.73)):h):0,type:types?.[i]||0,edge:false};};
- function edge(a,b){const p=a.h>0?a:b;return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,h:p.h*.79,d:p.d*.79,type:p.type,edge:true};}
+ const share=coverage(grid,n),wave=place?Math.max(9,2.5*place.metres/n):0;
+ // The canopy only dips below the observed height, never rises above it.
+ const crest=(x,y)=>{if(!place)return 1;const a=2**place.z;
+  const u=(place.x+x/n)*(WORLD/a)/wave,v=(place.y+y/n)*(WORLD/a)/wave;
+  return .74+.26*relief(u,v);};
+ // Height of the skin between the crowns. Inside a closed stand it stays close to
+ // the tree tops, so covered and uncovered samples do not form columns and pits.
+ const under=(i,h)=>{
+  if(h<5)return h;
+  const dense=clamp((share[i]-.6)/.35,0,1);
+  if(lod==="near"){if(!covered[i])return h*.66;const low=Math.min(h*.29,2.7);return low+(h*.48-low)*dense;}
+  return h*(lod==="mid"?(covered[i]?.48:.64):(covered[i]?.55:.70));
+ };
+ // Conifer stands get a jagged skin, broadleaf stands stay gently rolling.
+ const spike=(i,x,y)=>lod==="near"||!place||types?.[i]!==2?1:.70+.30*(hash(Math.round((place.x+x/n)*4096)*73856093^Math.round((place.y+y/n)*4096)*19349663)/4294967296);
+ const get=(x,y)=>{const i=y*stride+x,h=grid[i],c=valid(h)?crest(x,y):1;return {x:x/n,y:y/n,h:valid(h)?h*c:0,d:valid(h)?c*under(i,h)*spike(i,x,y):0,c:share[i],tone:.84+.62*(c-.74),type:types?.[i]||0,edge:false};};
+ // A boundary point lies between a canopy sample p and an empty one q: never
+ // beyond the half-way line of the measured cell, closer to p on outer corners.
+ function edge(a,b){const p=a.h>0?a:b,q=a.h>0?b:a,spread=p.c-q.c;
+  const t=clamp(spread>0?(p.c-.5)/spread:.5,.3,.5),foot=clamp(t*.45,0,1);
+  const fx=p.x+(q.x-p.x)*t,fy=p.y+(q.y-p.y)*t;
+  // The rim of the canopy is pulled inwards, so the side slopes like foliage
+  // instead of standing as a wall.
+  return {x:fx+(p.x-fx)*foot,y:fy+(p.y-fy)*foot,fx,fy,h:p.h*.62,d:p.d*.62,tone:p.tone,type:p.type,edge:true};}
  function vertex(p,bottom=false){
-  const key=[Math.round(p.x*n*2),Math.round(p.y*n*2),bottom?1:0,p.type,Math.round(p.h*100)].join("/");
+  const px=bottom?p.fx:p.x,py=bottom?p.fy:p.y,key=[Math.round(px*n*128),Math.round(py*n*128),bottom?1:0,p.type,Math.round(p.h*100)].join("/");
   let k=lookup.get(key);if(k!==undefined)return k;k=coords.length/2;lookup.set(key,k);
-  coords.push(p.x,p.y);full.push(bottom?Math.min(.5,p.h):p.h);detail.push(bottom?Math.min(.5,p.h):p.d);
-  const noise=hash(Math.round(p.x*n*2)*73856093^Math.round(p.y*n*2)*19349663^seed)/4294967296;
-  colors.push(...leafColor(p.h,p.type,noise,bottom));return k;
+  coords.push(px,py);full.push(bottom?Math.min(.5,p.h):p.h);detail.push(bottom?Math.min(.5,p.h):p.d);
+  const noise=hash(Math.round(px*n*2)*73856093^Math.round(py*n*2)*19349663^seed)/4294967296;
+  // Dips are darker than crests, which keeps the relief readable from afar.
+  colors.push(...leafColor(p.h,p.type,noise,bottom).map(v=>v*p.tone));return k;
  }
  function polygon(poly){
   const ids=poly.map(p=>vertex(p));
@@ -166,18 +207,23 @@ function build(grid,n,types,job){
  const positive=grid.reduce((a,b)=>a+(valid(b)?1:0),0),classified=types?.reduce((a,v,i)=>a+(valid(grid[i])&&(v===1||v===2)?1:0),0)||0;
   
   
- const lod=job.lod||(job.near?"near":"far"),COST=lod==="near"?144:lod==="mid"?64:36;
- const fraction=lod==="near"?.72:lod==="mid"?.65:.54;
- const crownLimit=Math.max(0,Math.min(lod==="near"?220:lod==="mid"?280:340,Math.floor(limit*fraction/COST)));
- const trees=crowns(grid,n,job.metres,types,crownLimit,seed);
+ const lod=job.lod||(job.near?"near":"far");
+ // Where the budget cannot pay for enough detailed trees to show the forest,
+ // draw many more of the simpler ones instead of a bare carpet.
+ const STYLE={near:{cost:144,fraction:.72,max:220,spread:1},mid:{cost:24,fraction:.65,max:700,spread:1.25},far:{cost:12,fraction:.54,max:1000,spread:1.6}};
+ const room=k=>Math.max(0,Math.min(STYLE[k].max,Math.floor(limit*STYLE[k].fraction/STYLE[k].cost)));
+ let style=lod,trees=crowns(grid,n,job.metres,types,STYLE.near.max*4,seed,STYLE[style].spread);
+ if(style==="near"&&room("near")<trees.length*.35){style="mid";trees=crowns(grid,n,job.metres,types,room("mid"),seed,STYLE.mid.spread);}
+ else trees=trees.length>room(style)?trees.slice(0,room(style)):crowns(grid,n,job.metres,types,room(style),seed,STYLE[style].spread);
+ const COST=STYLE[style].cost;
  const skinLimit=limit-trees.length*COST;
- let geometry=surface(grid,n,types,trees,seed,lod);
+ let geometry=surface(grid,n,types,trees,seed,style,job);
  while(geometry.indices.length/3>skinLimit&&n>6){
   const next=Math.max(6,Math.floor(n*Math.sqrt(skinLimit/(geometry.indices.length/3))*.90));
-  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,trees,seed,lod);
+  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,trees,seed,style,job);
  }
  if(geometry.indices.length/3>skinLimit)throw Error("Canopy tile exceeds geometry budget");
- return {...geometry,trees,n,lod,triangles:geometry.indices.length/3+trees.length*COST,positive,classified};
+ return {...geometry,trees,n,lod,style,triangles:geometry.indices.length/3+trees.length*COST,positive,classified};
 }
 return {WORLD,R,LIMIT,valid,xy,lnglat,bounds,url,plan,cameraFromMatrix,lodAt,ranges,crowns,surface,build,leafColor,hash};
 });
