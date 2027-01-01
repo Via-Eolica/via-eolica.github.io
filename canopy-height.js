@@ -63,29 +63,34 @@ function nativePoints(values,window,origin,resolution,offset=.5){
 function mix(a,b){let h=(Math.imul(a,73856093)^Math.imul(b,19349663))>>>0;h=Math.imul(h^(h>>>15),0x2c1b3c6d)>>>0;h=Math.imul(h^(h>>>12),0x297a2d39)>>>0;return (h^(h>>>15))>>>0;}
 function forestPixels(data,z,x,y,size=256){
  const out=new Uint8ClampedArray(size*size*4),[w,s,e,n]=tileBounds(z,x,y),d=(e-w)/size;
- // Crown width on the ground in Mercator metres, never finer than 3 pixels.
- const scale=1/Math.cos(lat((s+n)/2)*Math.PI/180),crowns={forest:Math.max(7.5*scale,3*d),bush:Math.max(4*scale,3*d)};
+ // Crown width on the ground in Mercator metres, never finer than 4 pixels.
+ const scale=1/Math.cos(lat((s+n)/2)*Math.PI/180),crowns={forest:Math.max(7.5*scale,4*d),bush:Math.max(4*scale,4*d)};
+ function crown(px,py,cell){
+   const cx=Math.floor(px/cell),cy=Math.floor(py/cell);let best=9,ox=0,oy=0,id=0;
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+     const a=cx+dx,c=cy+dy,m=mix(a,c);
+     const vx=px/cell-(a+(m%1024)/1023),vy=py/cell-(c+((m>>>10)%1024)/1023),q=vx*vx+vy*vy;
+     if(q<best){best=q;ox=vx;oy=vy;id=m;}
+   }
+   // A round crown, lit from the north-west, shaded towards the rim and in the gaps.
+   const radius=Math.sqrt(best)/.66,light=(oy-ox)*.8,tone=.86+.28*((id>>>20)%1024)/1023;
+   return {v:tone*(radius<1?1+light*.75-radius*radius*.34:.62),warm:((id>>>4)%16-8)/90};
+ }
  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
    const k=j*size+i,h=data[k];if(!valid(h))continue;
    const px=w+(i+.5)*d,py=n-(j+.5)*d;if(!within(lon(px),lat(py)))continue;
-   let r,g,b;
+   let r=0,g=0,b=0;
    if(h<3){
-     const v=.92+.16*(mix(Math.floor(px/Math.max(2*scale,d)),Math.floor(py/Math.max(2*scale,d)))%1000)/999;
+     const grain=Math.max(2*scale,d),v=.93+.14*(mix(Math.floor(px/grain),Math.floor(py/grain))%1000)/999;
      r=124*v;g=142*v;b=82*v;
    }else{
-     const forest=h>=5,cell=forest?crowns.forest:crowns.bush,cx=Math.floor(px/cell),cy=Math.floor(py/cell);
-     let best=9,ox=0,oy=0,id=0;
-     for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-       const a=cx+dx,c=cy+dy,m=mix(a,c);
-       const vx=px/cell-(a+.15+.7*(m%1024)/1023),vy=py/cell-(c+.15+.7*((m>>>10)%1024)/1023),q=vx*vx+vy*vy;
-       if(q<best){best=q;ox=vx;oy=vy;id=m;}
+     const forest=h>=5,cell=forest?crowns.forest:crowns.bush,tall=forest?Math.max(0,Math.min(1,(h-5)/10)):0;
+     const base=forest?[62-12*tall,94-14*tall,48-6*tall]:[94,120,60];
+     // Four samples a pixel, so that small crowns stay round instead of square.
+     for(const sx of [-.25,.25])for(const sy of [-.25,.25]){
+       const c=crown(px+sx*d,py+sy*d,cell);
+       r+=base[0]*c.v*(1+c.warm)/4;g+=base[1]*c.v/4;b+=base[2]*c.v/4;
      }
-     // Lit from the north-west, darker towards the rim and in the gaps.
-     const radius=Math.min(1.2,Math.sqrt(best)/.62),light=(oy-ox)*.75,tone=.86+.28*((id>>>20)%1024)/1023;
-     const dome=radius<1?1+light*.75-radius*radius*.28:.6;
-     const tall=forest?Math.max(0,Math.min(1,(h-5)/10)):0;
-     const base=forest?[62-12*tall,94-14*tall,48-6*tall]:[94,120,60],v=tone*dome;
-     r=base[0]*v*(1+((id>>>4)%16-8)/90);g=base[1]*v;b=base[2]*v;
    }
    out[k*4]=r;out[k*4+1]=g;out[k*4+2]=b;out[k*4+3]=255;
  }
