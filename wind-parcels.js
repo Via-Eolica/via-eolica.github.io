@@ -739,9 +739,10 @@ const TITLE="Имоти за вятърна енергия";
 const CATEGORIES=Object.freeze({
  turbine:Object.freeze({bg:"Устроен за ветрогенератор",en:"Designated for a wind turbine",color:"#e93c93"}),
  substation:Object.freeze({bg:"Устроен за подстанция",en:"Designated for a substation",color:"#f59e0b"}),
- prepared:Object.freeze({bg:"Подготвен за устройване за ВГ",en:"Prepared for wind turbine designation",color:"#12b9da"})
+ prepared:Object.freeze({bg:"Подготвен за устройване за ВГ",en:"Prepared for wind turbine designation",color:"#12b9da"}),
+ pv:Object.freeze({bg:"За ФЕЦ",en:"For a solar PV plant",color:"#84cc16"})
 });
-const ALLOWED=["cadnum","oldident","ekatte","AREA","PERIM","purpcode","purptype","usecode","usetype","propcode","proptype","cattype","scope_ekatte","province","municipality","land"];
+const ALLOWED=["cadnum","oldident","ekatte","AREA","PERIM","purpcode","purptype","usecode","usetype","propcode","proptype","cattype","scope_ekatte","province","municipality","land","parcel","place","quarter","cadimm","validate"];
 const blank=()=>({type:"FeatureCollection",features:[]});
 const hasCategory=k=>Object.prototype.hasOwnProperty.call(CATEGORIES,k);
 const validID=id=>typeof id==="string"&&/^\d{5}\.\d+(?:\.\d+)+$/.test(id);
