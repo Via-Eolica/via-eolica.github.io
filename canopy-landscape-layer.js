@@ -75,31 +75,58 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    const f=Number(map.transform?.cameraToCenterDistance)||h*1.5,d=f/(512*2**map.getZoom());
    return {x:anchor.x-Math.sin(bearing)*d*Math.sin(pitch),y:anchor.y+Math.cos(bearing)*d*Math.sin(pitch),z:anchor.z+d*Math.cos(pitch),ground:anchor.z,focal:f};
  }
+ // One shared mesh per kind and level of detail, inside a unit box (radius .5,
+ // height 1). Broadleaf crowns are clusters of ragged leaf masses, conifers are
+ // pointed tiers of boughs. Triangle counts stay within 120 / 64 / 36.
  function crown(type,lod){
    const shrub=type===0,conifer=type===2;
-   // Rounded profiles for each level of detail (height, radius).
-   const levels=shrub?{near:[[.06,.30],[.24,.47],[.48,.50],[.72,.43],[.90,.26]],mid:[[.10,.37],[.36,.50],[.64,.47],[.88,.29]],far:[[.14,.41],[.48,.50],[.82,.36]]}[lod]
-     :conifer?{near:[[.04,.42],[.25,.47],[.48,.36],[.70,.24],[.89,.11]],mid:[[.05,.44],[.33,.43],[.62,.28],[.86,.13]],far:[[.08,.46],[.43,.37],[.78,.18]]}[lod]
-     :{near:[[.07,.24],[.25,.43],[.49,.50],[.73,.43],[.91,.25]],mid:[[.10,.30],[.36,.48],[.65,.47],[.88,.27]],far:[[.16,.38],[.50,.50],[.83,.34]]}[lod];
-   const p=[],col=[],uv=[],idx=[],N=lod==="near"?12:lod==="mid"?8:6,rows=levels.length;
-   for(let j=0;j<rows;j++)for(let i=0;i<N;i++){
-     // Every other ring is turned half a step, which hides the vertical facets.
-     const a=(i+(j%2)/2)*Math.PI*2/N,noise=C.hash(i*113+j*791+type*39)/4294967296;
-      
-     const lobe=conifer?.87+.08*Math.sin(5*a+j*.65)+.05*noise:.82+.11*Math.sin(3*a+j*.9)+.07*noise;
-     const r=levels[j][1]*lobe,h=Math.max(.015,Math.min(.975,levels[j][0]+(noise-.5)*.07));
-     p.push(Math.cos(a)*r,Math.sin(a)*r,h);const v=.73+.09*levels[j][0]+noise*.18;col.push(v,v,v);
-     uv.push(Math.cos(a)*r+.5,Math.sin(a)*r+.5+j*.23);
+   const p=[],col=[],uv=[],idx=[],soft=[];
+   const rnd=(a,b)=>C.hash(a*113+b*791+type*39)/4294967296;
+   function vertex(x,y,z,shade,blend){
+     const r=Math.hypot(x,y);if(r>.5){x*=.5/r;y*=.5/r;}z=Math.max(0,Math.min(1,z));
+     p.push(x,y,z);col.push(shade,shade,shade);uv.push(x+z*.7+.5,y+z*1.3+.5);soft.push(blend);return p.length/3-1;
    }
-   p.push(0,0,1,0,0,0);col.push(1,1,1,.65,.65,.65);uv.push(.5,.5,.5,0);
-   for(let j=0;j<rows-1;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
-   const top=(rows-1)*N;
-   for(let i=0;i<N;i++){idx.push(top+i,top+(i+1)%N,rows*N,rows*N+1,(i+1)%N,i);}
+   if(conifer){
+     // [base height, tip height, radius]
+     const tiers={near:[[.03,.38,.50],[.21,.55,.43],[.39,.71,.35],[.56,.86,.26],[.72,1,.17]],
+       mid:[[.03,.46,.50],[.27,.65,.40],[.49,.83,.29],[.69,1,.18]],far:[[.04,.56,.50],[.36,.79,.37],[.63,1,.23]]}[lod];
+     const N=lod==="near"?12:lod==="mid"?8:6;
+     tiers.forEach(([low,tip,R],j)=>{
+       const ring=[];
+       for(let i=0;i<N;i++){
+         const out=i%2===0,a=(i+j*.9)*Math.PI*2/N+(rnd(i,j)-.5)*.22,r=R*(out?.86+.22*rnd(i+31,j):.50+.16*rnd(i+31,j));
+         ring.push([Math.cos(a)*r,Math.sin(a)*r,low+(out?-.025:.045)+(rnd(i+7,j+3)-.5)*.045,out]);
+       }
+       const top=vertex(0,0,tip,1.02,0),upper=ring.map(v=>vertex(v[0],v[1],v[2],v[3]?.98:.72,0));
+       const centre=vertex(0,0,low+.07,.48,0),under=ring.map(v=>vertex(v[0],v[1],v[2],v[3]?.70:.52,0));
+       for(let i=0;i<N;i++){const k=(i+1)%N;idx.push(upper[i],upper[k],top,under[k],under[i],centre);}
+     });
+   }else{
+     // [x, y, z, radius, half height]
+     const big=[[0,0,.52,.34,.37],[.07,-.05,.79,.25,.22],[.28,.05,.49,.22,.22],[-.23,.18,.40,.25,.22],[-.10,-.28,.58,.22,.21],[.10,.23,.24,.21,.20]];
+     const bush=[[0,0,.46,.35,.42],[.24,.06,.34,.25,.30],[-.22,.16,.32,.25,.28],[-.08,-.25,.40,.23,.30],[.08,.12,.70,.20,.25]];
+     const clumps=lod==="near"?(shrub?bush:big):lod==="mid"?(shrub?[bush[0],bush[1],bush[2]]:[[0,0,.55,.40,.42],[.22,.06,.45,.27,.28],[-.20,.14,.38,.28,.26]]):[[0,0,.54,.46,.45],[.27,.08,.42,.22,.24],[-.22,-.20,.46,.23,.24]];
+     const t=(1+Math.sqrt(5))/2,ico=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]];
+     const icoFaces=[0,11,5,0,5,1,0,1,7,0,7,10,0,10,11,1,5,9,5,11,4,11,10,2,10,7,6,7,1,8,3,9,4,3,4,2,3,2,6,3,6,8,3,8,9,4,9,5,2,4,11,6,2,10,8,6,7,9,8,1];
+     const octa=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+     const octaFaces=[0,2,4,2,1,4,1,3,4,3,0,4,2,0,5,1,2,5,3,1,5,0,3,5];
+     clumps.forEach(([cx,cy,cz,r,rz],j)=>{
+       const simple=lod==="far"&&j>0,shape=simple?octa:ico,first=p.length/3;
+       shape.forEach((v,i)=>{
+         const len=Math.hypot(...v),ragged=.68+.52*rnd(i+j*17,j+5);
+         const z=cz+v[2]/len*rz*ragged;
+         vertex(cx+v[0]/len*r*ragged,cy+v[1]/len*r*ragged,z,.56+.38*z+.30*(ragged-.90),.40);
+       });
+       for(const k of simple?octaFaces:icoFaces)idx.push(first+k);
+     });
+     // The highest leaf marks the observed tree height.
+     let top=0;for(let k=2;k<p.length;k+=3)top=Math.max(top,p[k]);for(let k=2;k<p.length;k+=3)p[k]/=top;
+   }
    const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setAttribute("color",new T.Float32BufferAttribute(col,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
-   // Blend the facet normals towards a sphere so that light wraps softly.
+   // Broadleaf masses are partly lit as one crown; conifer tiers stay crisp.
    const nrm=g.attributes.normal;if(nrm)for(let k=0;k<nrm.count;k++){
-     const sx=p[k*3]*2,sy=p[k*3+1]*2,sz=(p[k*3+2]-.5)*2,sl=Math.hypot(sx,sy,sz)||1;
-     const x=nrm.getX(k)*.35+sx/sl*.65,y=nrm.getY(k)*.35+sy/sl*.65,z=nrm.getZ(k)*.35+sz/sl*.65,l=Math.hypot(x,y,z)||1;
+     const m=soft[k];if(!m)continue;const sx=p[k*3]*2,sy=p[k*3+1]*2,sz=(p[k*3+2]-.5)*2,sl=Math.hypot(sx,sy,sz)||1;
+     const x=nrm.getX(k)*(1-m)+sx/sl*m,y=nrm.getY(k)*(1-m)+sy/sl*m,z=nrm.getZ(k)*(1-m)+sz/sl*m,l=Math.hypot(x,y,z)||1;
      nrm.setXYZ(k,x/l,y/l,z/l);
    }
    return g;
@@ -138,7 +165,9 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
        plants[type].forEach((p,i)=>{
          const [x,y,z,m]=coords(p.u,p.v,0),base=type===0?0:p.h*(lod==="far"?.52:lod==="mid"?.44:type===2?.24:.40);
           
-         position.set(x,y,z+base*m);scale.set(p.wx*m,p.wy*m,(p.h-base)*m);
+         // Neighbours differ a little in girth; never wider than the measured extent.
+         const girth=.86+.14*((p.seed>>>10)%1024)/1023;
+         position.set(x,y,z+base*m);scale.set(p.wx*girth*m,p.wy*girth*m,(p.h-base)*m);
          const rot=p.seed/4294967296*Math.PI*2;matrix.makeRotationZ(rot);matrix.premultiply(scaleMatrix.makeScale(scale.x,scale.y,scale.z));matrix.setPosition(position);batch.setMatrixAt(i,matrix);
          tint.setRGB(...C.leafColor(p.h,p.type,(p.seed%1024)/1024));batch.setColorAt(i,tint);
        });
@@ -212,7 +241,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    geos=Object.fromEntries(["near","mid","far"].map(lod=>[lod,[crown(0,lod),crown(1,lod),crown(2,lod)]]));trunkGeo=new T.CylinderGeometry(.42,.50,1,6,1);trunkGeo.rotateX(Math.PI/2);
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
    renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;setOpacity(opacity);
-   worker=new Worker("canopy-landscape-worker.js?v=5");
+   worker=new Worker("canopy-landscape-worker.js?v=6");
    worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}cacheMesh(job.key,e.data.mesh);queue.push({job,mesh:e.data.mesh});orderQueue();scheduleDrain();};
    worker.onerror=e=>{console.warn("Via Eolica CHM worker",e.message);errors+=pending.size;pending.clear();finish();};
   },

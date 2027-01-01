@@ -83,9 +83,11 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
  });
 }
 function leafColor(h,type,noise=0,skirt=false){
- const base=h<5?(type===2?[77,104,64]:[105,130,70]):type===2?[51,87,59]:type===1?[77,115,53]:[74,105,58];
+ const base=h<5?(type===2?[66,96,66]:[112,134,68]):type===2?[38,73,58]:type===1?[91,126,50]:[74,105,58];
  const f=(.86+.25*noise)*(skirt?.70:1);
- return base.map(v=>{const c=clamp(v*f/255,0,1);return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
+ // Broadleaf foliage also varies from yellowish to deep green.
+ const warm=type===1?(noise-.5)*.24:0;
+ return base.map((v,i)=>{v*=i===0?1+warm:i===2?1-warm:1;const c=clamp(v*f/255,0,1);return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
 }
  
  
@@ -152,7 +154,9 @@ function surface(grid,n,types,seeds,seed,lod="near",place=null){
   if(lod==="near"){if(!covered[i])return h*.66;const low=Math.min(h*.29,2.7);return low+(h*.48-low)*dense;}
   return h*(lod==="mid"?(covered[i]?.66:.80):(covered[i]?.78:.88));
  };
- const get=(x,y)=>{const i=y*stride+x,h=grid[i],c=valid(h)?crest(x,y):1;return {x:x/n,y:y/n,h:valid(h)?h*c:0,d:valid(h)?c*under(i,h):0,c:share[i],tone:.84+.62*(c-.74),type:types?.[i]||0,edge:false};};
+ // Conifer stands get a jagged skin, broadleaf stands stay gently rolling.
+ const spike=(i,x,y)=>lod==="near"||!place||types?.[i]!==2?1:.70+.30*(hash(Math.round((place.x+x/n)*4096)*73856093^Math.round((place.y+y/n)*4096)*19349663)/4294967296);
+ const get=(x,y)=>{const i=y*stride+x,h=grid[i],c=valid(h)?crest(x,y):1;return {x:x/n,y:y/n,h:valid(h)?h*c:0,d:valid(h)?c*under(i,h)*spike(i,x,y):0,c:share[i],tone:.84+.62*(c-.74),type:types?.[i]||0,edge:false};};
  // A boundary point lies between a canopy sample p and an empty one q: never
  // beyond the half-way line of the measured cell, closer to p on outer corners.
  function edge(a,b){const p=a.h>0?a:b,q=a.h>0?b:a,spread=p.c-q.c;
