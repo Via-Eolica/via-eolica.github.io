@@ -41,7 +41,7 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
  const groundDistance=(t,x,y,centre=false)=>{const a=2**t.z;return centre?Math.hypot((t.x+.5)/a-x,(t.y+.5)/a-y)*metre:Math.hypot(Math.max(t.x/a-x,0,x-(t.x+1)/a),Math.max(t.y/a-y,0,y-(t.y+1)/a))*metre;};
  const dist=(t,center=false)=>Math.hypot(groundDistance(t,pose.x,pose.y,center),alt);
  const focusDist=t=>Math.min(...foci.map(f=>groundDistance(t,f[0],f[1],true)));
- const wanted=t=>{const d=dist(t),lod=lodAt(d,pose.focal);return lod==="near"?(d<r.near*.48?20:19):lod==="mid"?(d<r.mid*.48?18:17):d<r.mid*2.7?16:15;};
+ const wanted=t=>{const d=dist(t),lod=lodAt(d,pose.focal);return lod==="near"?(d<r.near*.48?20:19):lod==="mid"?(d<r.mid*.48?18:17):d<r.mid*2.2?16:d<r.mid*4?13:12;};
  for(;base>=10;base--){
   const a=2**base,x0=Math.floor(w*a),x1=Math.floor(e*a),y0=Math.floor(n*a),y1=Math.floor(s*a);
   if((x1-x0+1)*(y1-y0+1)>Math.max(4,Math.floor(maxTiles*.28))&&base>10)continue;
@@ -79,7 +79,9 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
   const farSpacing=Math.max(5,Math.min(11,dist(t,true)/450));
   const spacing=near?1:lod==="mid"?2.7:farSpacing>=11?11:farSpacing>=9?9:farSpacing>=7?7:5;
   const size=clamp(Math.ceil(metres/spacing),12,near?112:lod==="mid"?144:128);
-  return {...t,lod,near,size,triangles,metres,distanceM:Math.round(dist(t,true)),key:[t.z,t.x,t.y,lod,size,triangles].join("/")};
+  // Far away single trees are smaller than a pixel: the stand is drawn as one mass.
+  const distant=lod==="far"&&dist(t,true)>r.mid*2.2;
+  return {...t,lod,near,size,triangles,metres,distant,distanceM:Math.round(dist(t,true)),key:[t.z,t.x,t.y,lod,size,triangles,...(distant?["mass"]:[])].join("/")};
  });
 }
 function leafColor(h,type,noise=0,skirt=false){
@@ -93,14 +95,17 @@ function leafColor(h,type,noise=0,skirt=false){
 }
  
  
-function crowns(grid,n,metres,types,maxCount,seed,spread=1){
+function crowns(grid,n,metres,types,maxCount,seed,spread=1,ragged=false){
  if(maxCount<=0)return [];
  const step=metres/n,stride=n+1,candidates=[],chosen=[],used=new Uint8Array(grid.length);
  // Half-open range: no bare strip between tiles and no tree drawn twice.
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
   const i=y*stride+x,h=grid[i];if(!valid(h))continue;
   let peak=true;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(grid[clamp(y+dy,0,n)*stride+clamp(x+dx,0,n)]>h+.35)peak=false;
-  candidates.push({x,y,i,h,priority:(peak?2:0)+hash(i+seed)/4294967296});
+  // In the distance the outline of a stand is drawn by single crowns, not by the ground patch.
+  let border=false;
+  if(ragged)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])if(!valid(grid[clamp(y+dy,0,n)*stride+clamp(x+dx,0,n)]))border=true;
+  candidates.push({x,y,i,h,priority:(border?3:0)+(peak?2:0)+hash(i+seed)/4294967296});
  }
  candidates.sort((a,b)=>b.priority-a.priority);
  const occupied=(x,y)=>valid(grid[clamp(y,0,n)*stride+clamp(x,0,n)]);
@@ -110,7 +115,7 @@ function crowns(grid,n,metres,types,maxCount,seed,spread=1){
   const reach=Math.min(n,Math.ceil(ideal/(2*step)));
   function extent(dx,dy){let r=.5;for(let k=1;k<=reach;k++){if(!occupied(p.x+k*dx,p.y+k*dy))break;r=k+.5;}return r*step;}
   // A tree on the rim keeps a natural crown: it may overhang by up to a cell.
-  const rim=Math.min(ideal*.65,step*1.6);
+  const rim=ragged?ideal*.95:Math.min(ideal*.65,step*1.6);
   const wx=Math.max(rim,Math.min(ideal,2*Math.min(extent(-1,0),extent(1,0)))),wy=Math.max(rim,Math.min(ideal,2*Math.min(extent(0,-1),extent(0,1))));
   const rx=Math.max(.5,wx/step/2),ry=Math.max(.5,wy/step/2);
    
@@ -208,16 +213,18 @@ function build(grid,n,types,job){
  // Every tree and shrub is a light set of leafy cards (3 or 2 upright planes and
  // a top). When the budget cannot pay for all of them, fewer but wider groups
  // cover the same ground at the same heights.
- const COST=lod==="near"?14:10,room=Math.max(0,Math.floor(limit*.75/COST));
- let spread={near:1,mid:.92,far:.85}[lod],trees=crowns(grid,n,job.metres,types,room?20000:0,seed,spread);
+ const COST=lod==="near"?14:10,room=job.distant?0:Math.max(0,Math.floor(limit*.75/COST));
+ let spread={near:1,mid:.92,far:.85}[lod],trees=crowns(grid,n,job.metres,types,room?20000:0,seed,spread,lod!=="near");
  for(let i=0;i<3&&room&&trees.length>room&&spread<4;i++){
   spread=Math.min(4,spread*Math.sqrt(trees.length/room)*1.08);
-  trees=crowns(grid,n,job.metres,types,20000,seed,spread);
+  trees=crowns(grid,n,job.metres,types,20000,seed,spread,lod!=="near");
  }
- trees=trees.slice(0,room);
+ // If they still do not fit, thin evenly: cutting by priority would leave whole
+ // parts of a stand bare.
+ if(trees.length>room)trees=trees.sort((a,b)=>a.seed-b.seed).slice(0,room);
  if(spread>1.8)for(const t of trees)t.grove=t.h>=5&&t.type!==2;
  // The ground cover only marks the extent, so it needs few triangles.
- const skinLimit=Math.min(limit-trees.length*COST,Math.max(300,Math.floor(limit*.35)));
+ const skinLimit=job.distant?limit:Math.min(limit-trees.length*COST,Math.max(300,Math.floor(limit*.35)));
  let geometry=surface(grid,n,types,trees,seed,lod,job);
  while(geometry.indices.length/3>skinLimit&&n>6){
   const next=Math.max(6,Math.floor(n*Math.sqrt(skinLimit/(geometry.indices.length/3))*.90));

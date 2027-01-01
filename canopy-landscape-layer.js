@@ -130,7 +130,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    return g;
  }
  function terrain(job){
-   const n=job.lod==="near"?5:job.lod==="mid"?7:9,q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
+   // Large distant tiles need more height samples, or forests sink into the hills.
+   const n=job.lod==="near"?5:job.lod==="mid"?7:Math.max(9,Math.min(32,Math.ceil((job.metres||0)/250))),q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
    for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){const c=C.lnglat(job.x+x/n,job.y+y/n,job.z),h=map.queryTerrainElevation?.(c);const i=y*(n+1)+x;values[i]=Number.isFinite(h)?h:NaN;if(Number.isFinite(h)){sum+=h;count++;}}
    const mean=count?sum/count:0;for(let i=0;i<values.length;i++)if(!Number.isFinite(values[i]))values[i]=mean;
    return {values,n,at(u,v){const x=Math.min(n-1,Math.floor(u*n)),y=Math.min(n-1,Math.floor(v*n)),a=u*n-x,b=v*n-y,i=y*(n+1)+x;

@@ -198,14 +198,15 @@ function init(){
      const z=m.getZoom(),b=m.getBounds(),c=m.getCenter(),canvas=m.getCanvas(),w=canvas.clientWidth,h=canvas.clientHeight;
      let f=m.unproject([w*.5,h*.78]);if(!Number.isFinite(f.lng)||!Number.isFinite(f.lat))f=c;
      const mobile=matchMedia("(pointer:coarse)").matches||w<700;
-     const pitch=m.getPitch(),horizon=Math.max(0,pitch-48)*(mobile?155:205);
-     const radius=Math.max(150,Math.min(14000,Math.max(horizon,40075016*Math.cos(c.lat*Math.PI/180)/(512*2**z)*Math.max(w,h)*5)));
+     // A tilted camera sees far: vegetation has to reach the horizon.
+     const pitch=m.getPitch(),horizon=Math.max(0,pitch-48)*1200;
+     const radius=Math.max(150,Math.min(pitch>55?40000:14000,Math.max(horizon,40075016*Math.cos(c.lat*Math.PI/180)/(512*2**z)*Math.max(w,h)*5)));
      const dy=radius/111320,dx=dy/Math.cos(c.lat*Math.PI/180);
      const bounds=[Math.max(b.getWest(),c.lng-dx),Math.max(b.getSouth(),c.lat-dy),Math.min(b.getEast(),c.lng+dx),Math.min(b.getNorth(),c.lat+dy)];
      f={lng:Math.min(c.lng+dx,Math.max(c.lng-dx,f.lng)),lat:Math.min(c.lat+dy,Math.max(c.lat-dy,f.lat))};
      const focusPoints=[[w*.5,h*.94],[w*.25,h*.83],[w*.75,h*.83],[w*.5,h*.56]].map(p=>m.unproject(p)).filter(p=>Number.isFinite(p.lng)&&Number.isFinite(p.lat)).map(p=>[Math.min(bounds[2],Math.max(bounds[0],p.lng)),Math.min(bounds[3],Math.max(bounds[1],p.lat))]);
      const pose=models.cameraPose();
-     const list=window.VECanopyCore.plan(bounds,z,[f.lng,f.lat],mobile?(pitch>55?38:32):48,mobile?185000:295000,focusPoints,pose);
+     const list=window.VECanopyCore.plan(bounds,z,[f.lng,f.lat],mobile?(pitch>55?48:32):(pitch>55?60:48),mobile?(pitch>55?220000:185000):(pitch>55?340000:295000),focusPoints,pose);
      if(!list.length){models.clear();getLoading()?.clearVolume();volumeNote="Извън областта на CHM.";syncText();return;}
      models.setPlan(list,force===true);
    }catch(e){getLoading()?.failVolume();volumeNote="3D CHM: "+e.message;syncText();}
