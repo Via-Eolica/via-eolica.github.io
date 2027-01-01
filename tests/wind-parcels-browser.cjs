@@ -234,7 +234,7 @@ const server=http.createServer((req,res)=>{
    await tap(25);await count(1);await tap(75);await count(1);
    await p.locator("#veWindMultiInline").check();assert.equal(await p.locator("#veWindMultiSelect").isChecked(),true);
    await tap(25);await count(2);await tap(75);await count(1);await tap(75);await count(2);
-   await p.evaluate(()=>document.documentElement.lang="en");assert.ok(await p.getByText("Select several by tapping",{exact:true}).count()>=1);await p.evaluate(()=>document.documentElement.lang="bg");
+   await p.evaluate(()=>document.documentElement.lang="en");await p.getByText("Select several by tapping",{exact:true}).first().waitFor({state:"attached"});await p.evaluate(()=>document.documentElement.lang="bg");
    await p.locator("#veWindBoxResult button").filter({hasText:"Отказ"}).click();assert.equal(await p.locator("#veWindMultiSelect").isChecked(),false);
    await tap(25);await count(1);await tap(75);await count(1);
    await p.locator("#veWindMultiSelect").check();await tap(25);await count(2);
