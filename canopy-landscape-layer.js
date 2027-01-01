@@ -86,18 +86,23 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
  }
  function makeForestTexture(){
    const size=256,canvas=document.createElement("canvas");canvas.width=canvas.height=size;
-   const ctx=canvas.getContext("2d");ctx.fillStyle="#999";ctx.fillRect(0,0,size,size);
-   for(let j=0;j<90;j++){
-     const a=C.hash(j*17431+993),b=C.hash(j*23609+2749),x=a%size,y=b%size,r=12+(a>>>10)%19,g=182+(b>>>11)%58;
-     for(let dx=-size;dx<=size;dx+=size)for(let dy=-size;dy<=size;dy+=size){
-       const X=x+dx,Y=y+dy;if(X+r<0||Y+r<0||X-r>size||Y-r>size)continue;
-       const grd=ctx.createRadialGradient(X-r*.16,Y-r*.18,0,X,Y,r);
-       grd.addColorStop(0,"rgb("+g+","+g+","+g+")");grd.addColorStop(.52,"rgb("+Math.round(g*.94)+","+Math.round(g*.94)+","+Math.round(g*.94)+")");grd.addColorStop(.87,"rgba(145,145,145,.65)");grd.addColorStop(1,"rgba(117,117,117,0)");
+   const ctx=canvas.getContext("2d");ctx.fillStyle="#6a6a6a";ctx.fillRect(0,0,size,size);
+   const grey=(v,alpha=1)=>{v=Math.max(0,Math.min(255,Math.round(v)));return "rgba("+v+","+v+","+v+","+alpha+")";};
+   // Crown tops seen from afar: each lit from one side, with a shadow on the other.
+   function around(x,y,r,draw){for(let dx=-size;dx<=size;dx+=size)for(let dy=-size;dy<=size;dy+=size){
+     const X=x+dx,Y=y+dy;if(X+r*2>0&&Y+r*2>0&&X-r*2<size&&Y-r*2<size)draw(X,Y);}}
+   for(let j=0;j<100;j++){
+     const a=C.hash(j*17431+993),b=C.hash(j*23609+2749),cell=size/10;
+     const x=(j%10+(a%1000)/1000)*cell,y=(Math.floor(j/10)+(b%1000)/1000)*cell,r=11+(a>>>10)%9,g=196+(b>>>11)%56;
+     around(x,y,r,(X,Y)=>{
+       ctx.fillStyle=grey(58,.8);ctx.beginPath();ctx.arc(X+r*.38,Y+r*.44,r*.95,0,Math.PI*2);ctx.fill();
+       const grd=ctx.createRadialGradient(X-r*.4,Y-r*.45,0,X,Y,r);
+       grd.addColorStop(0,grey(g+24));grd.addColorStop(.55,grey(g*.80));grd.addColorStop(.92,grey(g*.52,.95));grd.addColorStop(1,grey(g*.45,0));
        ctx.fillStyle=grd;ctx.fillRect(X-r,Y-r,2*r,2*r);
-     }
+     });
    }
-   for(let j=0;j<2800;j++){const a=C.hash(j*9929+28),b=C.hash(j*21341+39),g=155+(b>>>12)%101;ctx.fillStyle="rgba("+g+","+g+","+g+",.26)";ctx.fillRect(a%size,b%size,1+(a>>>10)%3,1+(b>>>10)%3);}
-   const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
+   for(let j=0;j<3200;j++){const a=C.hash(j*9929+28),b=C.hash(j*21341+39),g=70+(b>>>12)%186;ctx.fillStyle=grey(g,.28);ctx.fillRect(a%size,b%size,1+(a>>>10)%3,1+(b>>>10)%3);}
+ const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
  }
  function cameraPose(){
     
@@ -130,8 +135,9 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    return g;
  }
  function terrain(job){
-   // Large distant tiles need more height samples, or forests sink into the hills.
-   const n=job.lod==="near"?5:job.lod==="mid"?7:Math.max(9,Math.min(32,Math.ceil((job.metres||0)/250))),q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
+   // Height samples about every 25 m (coarser far away): with fewer, forests sink
+   // into ridges and float over ravines.
+   const n=job.distant?Math.max(9,Math.min(32,Math.ceil((job.metres||0)/250))):Math.max(8,Math.min(40,Math.ceil((job.metres||0)/25))),q=2**job.z,values=new Float32Array((n+1)**2);let sum=0,count=0;
    for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){const c=C.lnglat(job.x+x/n,job.y+y/n,job.z),h=map.queryTerrainElevation?.(c);const i=y*(n+1)+x;values[i]=Number.isFinite(h)?h:NaN;if(Number.isFinite(h)){sum+=h;count++;}}
    const mean=count?sum/count:0;for(let i=0;i<values.length;i++)if(!Number.isFinite(values[i]))values[i]=mean;
    return {values,n,at(u,v){const x=Math.min(n-1,Math.floor(u*n)),y=Math.min(n-1,Math.floor(v*n)),a=u*n-x,b=v*n-y,i=y*(n+1)+x;
@@ -148,7 +154,8 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    function coords(u,v,h){const ll=C.lnglat(job.x+u,job.y+v,job.z),meter=1/(C.WORLD*Math.cos(ll[1]*Math.PI/180));return [(job.x+u)*side-origin.x,(job.y+v)*side-origin.y,(ground.at(u,v)+h)*meter,meter];}
    function surface(heights,kind){
      const n=heights.length,p=new Float32Array(n*3),uv=new Float32Array(n*2),unit=origin.meterInMercatorCoordinateUnits();
-     for(let i=0;i<n;i++){const u=mesh.uv[i*2],v=mesh.uv[i*2+1],xyz=coords(u,v,heights[i]);p.set(xyz.slice(0,3),i*3);uv[i*2]=xyz[0]/unit/24;uv[i*2+1]=xyz[1]/unit/24;}
+     for(let i=0;i<n;i++){const u=mesh.uv[i*2],v=mesh.uv[i*2+1],xyz=coords(u,v,heights[i]);p.set(xyz.slice(0,3),i*3);// Smooth grass, fine-grained shrubland, crown-sized texture for forest.
+       const grain=mesh.full[i]<2.6?24:mesh.full[i]<4?8:1;uv[i*2]=xyz[0]/unit/48*grain;uv[i*2+1]=xyz[1]/unit/48*grain;}
      const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(p,3));g.setAttribute("uv",new T.BufferAttribute(uv,2));g.setAttribute("color",new T.BufferAttribute(mesh.colors,3));g.setIndex(new T.BufferAttribute(mesh.indices,1));g.computeVertexNormals();g.computeBoundingSphere();
      const m=receive(new T.Mesh(g,surfaceMat));m.userData={veCanopyRole:"surface",veCanopyLOD:lod,positive:mesh.positive};group.add(m);return m;
    }
@@ -238,7 +245,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    geos=Object.fromEntries(["near","mid","far"].map(lod=>[lod,[0,1,2,3].map(type=>crown(type,lod))]));
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
    renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;setOpacity(opacity);
-   worker=new Worker("canopy-landscape-worker.js?v=9");
+   worker=new Worker("canopy-landscape-worker.js?v=10");
    worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}cacheMesh(job.key,e.data.mesh);queue.push({job,mesh:e.data.mesh});orderQueue();scheduleDrain();};
    worker.onerror=e=>{console.warn("Via Eolica CHM worker",e.message);errors+=pending.size;pending.clear();finish();};
   },
