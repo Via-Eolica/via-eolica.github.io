@@ -1135,6 +1135,7 @@ Object.assign(dictionary,{
   "Кликнете върху имот за балон с атрибути.": "Click a parcel to open its attributes popup.",
   "Добави или махни от селекцията": "Add or remove from selection",
   "Shift + клик: добавете или махнете имот от селекцията.": "Shift + click: add or remove a parcel from the selection.",
+  "Избиране на няколко с докосване": "Select several by tapping",
   "Няма избрани имоти.": "No parcels selected.",
   "Прекалено много избрани имоти за един запис.": "Too many selected parcels for one save.",
   "Приближете до оригиналните кадастрални граници за селекция.": "Zoom in to the original cadastral boundaries for selection.",

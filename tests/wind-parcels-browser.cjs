@@ -228,6 +228,19 @@ const server=http.createServer((req,res)=>{
   await p.locator("#veWindBoxStatus").selectOption("remove");p.once("dialog",d=>d.accept());await p.locator("#veWindBoxResult button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features.length===0);assert.equal(writes,7);
   await p.evaluate(()=>{boxState=null;markedHit=null;});await shiftPoint(p,25);await p.keyboard.press("Escape");assert.equal(await p.locator("#veWindBoxResult").count(),0);assert.equal(writes,7);
+  // Touch screens: taps without Shift add and remove parcels in the multi mode.
+  {const tap=async x=>{const b=await p.locator("#canvas").boundingBox();await p.mouse.click(b.x+x,b.y+30);};
+   const count=n=>p.getByText(n+" · Избрани кадастрални имоти",{exact:true}).waitFor();
+   await tap(25);await count(1);await tap(75);await count(1);
+   await p.locator("#veWindMultiInline").check();assert.equal(await p.locator("#veWindMultiSelect").isChecked(),true);
+   await tap(25);await count(2);await tap(75);await count(1);await tap(75);await count(2);
+   await p.evaluate(()=>document.documentElement.lang="en");assert.ok(await p.getByText("Select several by tapping",{exact:true}).count()>=1);await p.evaluate(()=>document.documentElement.lang="bg");
+   await p.locator("#veWindBoxResult button").filter({hasText:"Отказ"}).click();assert.equal(await p.locator("#veWindMultiSelect").isChecked(),false);
+   await tap(25);await count(1);await tap(75);await count(1);
+   await p.locator("#veWindMultiSelect").check();await tap(25);await count(2);
+   await p.locator("#veWindBoxResult button").filter({hasText:"Режим атрибути"}).click();assert.equal(await p.locator("#veWindMultiSelect").isChecked(),false);
+   await p.locator("#veWindClickSelect").check();assert.equal(writes,7);
+   console.log("PASS: multi-select by tapping adds and removes parcels without Shift and switches off cleanly.");}
   await shiftPoint(guest,25);assert.equal(await guest.locator("#veWindBoxResult").count(),0);assert.equal(writes,7);
   console.log("PASS: plain click selects one parcel, Shift-click toggles, attributes mode, popup selection, forwarded map-event deduplication, selection while another shard loads, pan-safe selection, language and status persistence, batch write, removal, scope invalidation, Escape and public privacy.");
 
