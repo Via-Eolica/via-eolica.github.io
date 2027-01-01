@@ -61,36 +61,49 @@ function nativePoints(values,window,origin,resolution,offset=.5){
 // for forest (5 m and more), lighter bushes for 3-5 m, plain grass below. The
 // pattern is fixed to the ground, so neighbouring tiles join.
 function mix(a,b){let h=(Math.imul(a,73856093)^Math.imul(b,19349663))>>>0;h=Math.imul(h^(h>>>15),0x2c1b3c6d)>>>0;h=Math.imul(h^(h>>>12),0x297a2d39)>>>0;return (h^(h>>>15))>>>0;}
+// Foliage colours taken from the look of the near 3D trees, from shade to sunlit.
+const FOLIAGE=[[22,34,14],[35,51,22],[47,65,28],[62,81,36],[84,103,48]];
 function forestPixels(data,z,x,y,size=256){
  const out=new Uint8ClampedArray(size*size*4),[w,s,e,n]=tileBounds(z,x,y),d=(e-w)/size;
- // Crown width on the ground in Mercator metres, never finer than 4 pixels.
- const scale=1/Math.cos(lat((s+n)/2)*Math.PI/180),crowns={forest:Math.max(7.5*scale,4*d),bush:Math.max(4*scale,4*d)};
- function crown(px,py,cell){
-   const cx=Math.floor(px/cell),cy=Math.floor(py/cell);let best=9,ox=0,oy=0,id=0;
-   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-     const a=cx+dx,c=cy+dy,m=mix(a,c);
-     const vx=px/cell-(a+(m%1024)/1023),vy=py/cell-(c+((m>>>10)%1024)/1023),q=vx*vx+vy*vy;
-     if(q<best){best=q;ox=vx;oy=vy;id=m;}
+ const scale=1/Math.cos(lat((s+n)/2)*Math.PI/180),leaf=Math.max(d,1.1*scale);
+ // Crowns sit on a jittered grid fixed to the ground, never finer than 4 pixels.
+ function layer(metres){
+   const cell=Math.max(metres*scale,4*d),x0=Math.floor(w/cell)-2,y0=Math.floor(s/cell)-2,cols=Math.floor(e/cell)-x0+3,rows=Math.floor(n/cell)-y0+3;
+   const cx=new Float64Array(cols*rows),cy=new Float64Array(cols*rows),radius=new Float32Array(cols*rows),tone=new Float32Array(cols*rows),warm=new Float32Array(cols*rows),rank=new Uint32Array(cols*rows);
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+     const k=j*cols+i,m=mix(x0+i,y0+j),m2=mix(m,977);
+     cx[k]=(x0+i+(m%1024)/1023)*cell;cy[k]=(y0+j+((m>>>10)%1024)/1023)*cell;radius[k]=cell*(.62+.3*((m>>>20)%1024)/1023);
+     tone[k]=.84+.32*(m2%1024)/1023;warm[k]=((m2>>>10)%21-10)/100;rank[k]=m2>>>15;
    }
-   // A round crown, lit from the north-west, shaded towards the rim and in the gaps.
-   const radius=Math.sqrt(best)/.66,light=(oy-ox)*.8,tone=.86+.28*((id>>>20)%1024)/1023;
-   return {v:tone*(radius<1?1+light*.75-radius*radius*.34:.62),warm:((id>>>4)%16-8)/90};
+   return {cell,x0,y0,cols,cx,cy,radius,tone,warm,rank};
+ }
+ const forest=layer(7.5),bush=layer(3.8),rgb=[0,0,0];
+ // One sample: the topmost crown here, its light and shade, and the leaf grain.
+ function shade(c,px,py){
+   const grain=((mix(Math.floor(px/leaf),Math.floor(py/leaf))&1023)/1023)-.5;
+   const i=Math.floor(px/c.cell)-c.x0,j=Math.floor(py/c.cell)-c.y0;let top=-1,best=-1,u=0,v=0,q=0;
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+     const k=(j+dy)*c.cols+i+dx,a=(px-c.cx[k])/c.radius[k],b=(py-c.cy[k])/c.radius[k]*.88,r=a*a+b*b;
+     if(r<1+grain*.9&&c.rank[k]>best){best=c.rank[k];top=k;u=a;v=b;q=r;}
+   }
+   let t=top<0?.08:.47+.34*(v-u*.6)+(1-q)*.14+grain*.62;
+   t=Math.max(0,Math.min(.999,t*(top<0?1:c.tone[top])))*(FOLIAGE.length-1);
+   const k=Math.floor(t),f=t-k,lo=FOLIAGE[k],hi=FOLIAGE[k+1],yellow=top<0?0:c.warm[top];
+   rgb[0]+=(lo[0]+(hi[0]-lo[0])*f)*(1+yellow);rgb[1]+=lo[1]+(hi[1]-lo[1])*f;rgb[2]+=lo[2]+(hi[2]-lo[2])*f;
  }
  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
    const k=j*size+i,h=data[k];if(!valid(h))continue;
    const px=w+(i+.5)*d,py=n-(j+.5)*d;if(!within(lon(px),lat(py)))continue;
-   let r=0,g=0,b=0;
+   let r,g,b;
    if(h<3){
-     const grain=Math.max(2*scale,d),v=.93+.14*(mix(Math.floor(px/grain),Math.floor(py/grain))%1000)/999;
-     r=124*v;g=142*v;b=82*v;
+     const grain=(mix(Math.floor(px/leaf),Math.floor(py/leaf))%1000)/999;
+     r=92+26*grain;g=110+28*grain;b=56+18*grain;
    }else{
-     const forest=h>=5,cell=forest?crowns.forest:crowns.bush,tall=forest?Math.max(0,Math.min(1,(h-5)/10)):0;
-     const base=forest?[62-12*tall,94-14*tall,48-6*tall]:[94,120,60];
-     // Four samples a pixel, so that small crowns stay round instead of square.
-     for(const sx of [-.25,.25])for(const sy of [-.25,.25]){
-       const c=crown(px+sx*d,py+sy*d,cell);
-       r+=base[0]*c.v*(1+c.warm)/4;g+=base[1]*c.v/4;b+=base[2]*c.v/4;
-     }
+     const c=h>=5?forest:bush,fine=c.cell<8*d,lift=h>=5?1-.12*Math.min(1,(h-5)/10):1.38;
+     rgb[0]=rgb[1]=rgb[2]=0;
+     // Small crowns get four samples a pixel, so that they do not turn square.
+     if(fine){for(const sx of [-.25,.25])for(const sy of [-.25,.25])shade(c,px+sx*d,py+sy*d);}else shade(c,px,py);
+     const f=lift/(fine?4:1);r=rgb[0]*f;g=rgb[1]*f;b=rgb[2]*f;
    }
    out[k*4]=r;out[k*4+1]=g;out[k*4+2]=b;out[k*4+3]=255;
  }
@@ -220,7 +233,7 @@ function init(){
    if(!m.getLayer(FOREST))return;
    m.setLayoutProperty(FOREST,"visibility",show?"visible":"none");
    // Slightly see-through, so that the relief shading of the imagery stays.
-   m.setPaintProperty(FOREST,"raster-opacity",.88*vegOpacity/100);
+   m.setPaintProperty(FOREST,"raster-opacity",.93*vegOpacity/100);
  }
  function paint(){
    forest();
