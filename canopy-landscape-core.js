@@ -70,7 +70,7 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
   
   
  const lods=tiles.map(t=>lodAt(t.z>=18?Math.min(dist(t,true),dist(t)+r.near*.26):dist(t,true),pose.focal));
- const weights=tiles.map((t,i)=>lods[i]==="near"?7.0:lods[i]==="mid"?3.2:1.55),sum=weights.reduce((a,b)=>a+b,0);
+ const weights=tiles.map((t,i)=>lods[i]==="near"?7.0:lods[i]==="mid"?5.5:1.8),sum=weights.reduce((a,b)=>a+b,0);
  const minimum=Math.min(1000,Math.floor(budget/Math.max(1,tiles.length))),remaining=Math.max(0,budget-minimum*tiles.length);
  return tiles.map((t,i)=>{
   const center=lnglat(t.x+.5,t.y+.5,t.z),metres=WORLD/2**t.z*Math.cos(center[1]*Math.PI/180),lod=lods[i],near=lod==="near";
@@ -116,7 +116,7 @@ function crowns(grid,n,metres,types,maxCount,seed,spread=1,ragged=false){
  const occupied=(x,y,min)=>{const h=grid[clamp(y,0,n)*stride+clamp(x,0,n)];return valid(h)&&h>=min;};
  for(const p of candidates){
   if(chosen.length>=maxCount)break;if(used[p.i])continue;
-  const type=types?.[p.i]||0,shrub=p.h<5,ideal=clamp(p.h*(shrub?1.1:type===2?.36:.48)*spread,.8,(shrub?4.8:type===2?7:11)*clamp(spread,1,3));
+  const type=types?.[p.i]||0,shrub=p.h<5,ideal=clamp(p.h*(shrub?1.1:type===2?.36:.48)*spread,.8,Math.min((shrub?4.8:type===2?7:11)*clamp(spread,1,3),Math.max(5,p.h*1.8)));
   const reach=Math.min(n,Math.ceil(ideal/(2*step)));
   function extent(dx,dy){let r=.5,min=Math.min(3,p.h*.4);for(let k=1;k<=reach;k++){if(!occupied(p.x+k*dx,p.y+k*dy,min))break;r=k+.5;}return r*step;}
   // A plant is as wide as the measured canopy under it: a single pixel is a
@@ -164,11 +164,9 @@ function surface(grid,n,types,seeds,seed,lod="near",place=null,lift=0){
   return .74+.26*relief(u,v);};
  // Where the crowns cover the stand, only a low, shaded ground cover lies under
  // them. Where the budget cannot pay for that many crowns (lift > 0), the canopy
- // itself rises into a lumpy mass, so that a forest never thins into scattered trees.
- const lump=(x,y)=>{if(!lift||!place)return .5;const a=2**place.z,size=Math.max(9,2.2*place.metres/n);
-  return relief((place.x+x/n)*(WORLD/a)/size,(place.y+y/n)*(WORLD/a)/size);};
- const under=(h,l)=>Math.max(Math.min(h*.12,1.2),h>=5?h*lift*(.52+.4*l):0);
- const get=(x,y)=>{const i=y*stride+x,h=grid[i],c=valid(h)?crest(x,y):1,l=valid(h)?lump(x,y):.5;return {x:x/n,y:y/n,h:valid(h)?h*c:0,d:valid(h)?Math.min(h,c*under(h,l)):0,c:share[i],tone:(.84+.62*(c-.74))*(1+lift*(.3+1.1*(l-.5))),type:types?.[i]||0,edge:false,fx:x/n,fy:y/n};};
+ // itself rises, evenly: its texture shows the crowns, without blotches.
+ const under=h=>Math.max(Math.min(h*.12,1.2),h>=5?h*lift*.6:0);
+ const get=(x,y)=>{const i=y*stride+x,h=grid[i],c=valid(h)&&!(lift&&h>=5)?crest(x,y):1;return {x:x/n,y:y/n,h:valid(h)?h*c:0,d:valid(h)?Math.min(h,c*under(h)):0,c:share[i],tone:lift&&h>=5?1:.84+.62*(c-.74),type:types?.[i]||0,edge:false,fx:x/n,fy:y/n};};
  // A boundary point lies between a canopy sample p and an empty one q: never
  // beyond the half-way line of the measured cell, closer to p on outer corners.
  function edge(a,b){const p=a.h>0?a:b,q=a.h>0?b:a,spread=p.c-q.c;
@@ -181,7 +179,7 @@ function surface(grid,n,types,seeds,seed,lod="near",place=null,lift=0){
   const px=bottom?p.fx:p.x,py=bottom?p.fy:p.y,key=[Math.round(px*n*128),Math.round(py*n*128),bottom?1:0,p.type,Math.round(p.h*100)].join("/");
   let k=lookup.get(key);if(k!==undefined)return k;k=coords.length/2;lookup.set(key,k);
   coords.push(px,py);full.push(bottom?Math.min(.5,p.h):p.h);detail.push(bottom?Math.min(.5,p.h):p.d);
-  const noise=hash(Math.round(px*n*2)*73856093^Math.round(py*n*2)*19349663^seed)/4294967296;
+  const noise=lift&&p.h>=5?.5:hash(Math.round(px*n*2)*73856093^Math.round(py*n*2)*19349663^seed)/4294967296;
   // Dips are darker than crests, which keeps the relief readable from afar.
   // The forest floor is shaded; open grass and shrubland keep their light tone.
   colors.push(...leafColor(p.h,p.type,noise,bottom).map(v=>v*p.tone*(p.h<2.6?1.4:p.h<3.5?1:.7)));return k;
