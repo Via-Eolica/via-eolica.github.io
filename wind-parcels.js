@@ -734,13 +734,14 @@ root.veMountPrivateBirdGPS=mount;
 (function(root){
 "use strict";
 const REPO="ladenspark-beep/Via-Eolica",PUBLIC_REPO="Via-Eolica/via-eolica.github.io",BRANCH="wind-parcels-data",FILE="wind-development-parcels.geojson";
-const OWNER="ladenspark-beep",API="https://api.github.com",SOURCE="ve-wind-parcels",FILL=SOURCE+"-fill",LINE=SOURCE+"-line",MAX_BYTES=15*1024*1024,SELECTION=SOURCE+"-selection",SELECT_FILL=SELECTION+"-fill",SELECT_LINE=SELECTION+"-line",MAX_BOX=5000,PUBLIC_REFRESH_MS=90000;
+const OWNER="ladenspark-beep",API="https://api.github.com",SOURCE="ve-wind-parcels",FILL=SOURCE+"-fill",LINE=SOURCE+"-line",MAX_BYTES=30*1024*1024,SELECTION=SOURCE+"-selection",SELECT_FILL=SELECTION+"-fill",SELECT_LINE=SELECTION+"-line",MAX_BOX=5000,PUBLIC_REFRESH_MS=90000;
 const TITLE="Имоти за вятърна енергия";
 const CATEGORIES=Object.freeze({
  turbine:Object.freeze({bg:"Устроен за ветрогенератор",en:"Designated for a wind turbine",color:"#e93c93"}),
  substation:Object.freeze({bg:"Устроен за подстанция",en:"Designated for a substation",color:"#f59e0b"}),
  prepared:Object.freeze({bg:"Подготвен за устройване за ВГ",en:"Prepared for wind turbine designation",color:"#12b9da"}),
- pv:Object.freeze({bg:"За ФЕЦ",en:"For a solar PV plant",color:"#84cc16"})
+ pv:Object.freeze({bg:"За ФЕЦ",en:"For a solar PV plant",color:"#84cc16"}),
+ review:Object.freeze({bg:"За проверка",en:"To be reviewed",color:"#8b5cf6"})
 });
 const ALLOWED=["cadnum","oldident","ekatte","AREA","PERIM","purpcode","purptype","usecode","usetype","propcode","proptype","cattype","scope_ekatte","province","municipality","land","parcel","place","quarter","cadimm","validate"];
 const blank=()=>({type:"FeatureCollection",features:[]});

@@ -1035,6 +1035,7 @@ Object.assign(dictionary,{
   "Устроен за ветрогенератор": "Designated for a wind turbine",
   "Устроен за подстанция": "Designated for a substation",
   "За ФЕЦ": "For a solar PV plant",
+  "За проверка": "To be reviewed",
   "Подготвен за устройване за ВГ": "Prepared for wind turbine designation",
   "Невалидни данни в общия слой. Записването е спряно.": "Invalid shared layer data. Saving has been stopped.",
   "Липсва проверена оригинална геометрия на имота.": "Verified original parcel geometry is unavailable.",

@@ -123,3 +123,9 @@ const service=remote(async(url,opts)=>{
  for(const k of ["parcel","place","quarter","cadimm","validate"])assert.equal(pv.properties[k],full.properties[k]);
  assert.equal(replace({type:"FeatureCollection",features:[]},id,pv).features.length,1);
  console.log("PASS: solar PV category keeps every cadastral attribute.");}
+// Parcels still to be reviewed, in the same single file with a 30 MB limit.
+{const r=makeRecord(parcel(id),"review",admin,revision,"2026-01-01T10:00:00Z");
+ assert.equal(r.properties.wind_status_bg,"За проверка");assert.equal(r.properties.wind_status_en,"To be reviewed");
+ assert.equal(require("../wind-parcels.js").MAX_BYTES,30*1024*1024);
+ assert.ok(encode("x".repeat(16*1024*1024)));assert.throws(()=>encode("x".repeat(30*1024*1024+1)),e=>e.code==="size");
+ console.log("PASS: to-be-reviewed category and the 30 MB single-file limit.");}
