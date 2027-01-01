@@ -1253,7 +1253,7 @@ function publicReader(fetcher){
  const REG_FIELDS={
   project_id:["ID на проекта","Project ID"],name:["Проект","Project"],record_type:["Тип запис","Record type"],dossier:["Преписка","Dossier"],decision:["Решение","Decision"],decision_record_date:["Дата на документа","Document date"],investor_reported:["Възложител (по източника)","Reported investor"],region:["Област","Province"],municipality:["Община","Municipality"],settlement:["Населено място","Settlement"],reported_turbine_count:["Проектен брой ВГ","Reported turbine count"],reported_capacity_mw:["Заявена мощност (MW)","Reported capacity (MW)"],count_basis:["Основание за броя","Count basis"],capacity_basis:["Основание за мощността","Capacity basis"],legal_effect_evidence:["Доказателство за правно действие","Legal effect evidence"],legal_effect_note:["Бележка за правно действие","Legal effect note"],operational_status:["Експлоатационен статус","Operational status"],procedure_note:["Описание на процедурата","Procedure note"],latest_recheck_note:["Бележка от последната проверка","Latest review note"],review_date:["Дата на проверка","Review date"],parcel_id:["Кадастрален идентификатор","Cadastral identifier"],declared_identifier:["Деклариран идентификатор","Declared identifier"],old_identifier:["Стар номер","Old identifier"],position_id:["ID на позицията","Position ID"],turbine_id:["Номер на ВГ","Turbine ID"],geometry_role:["Роля на геометрията","Geometry role"],quality_class:["Клас на достоверност","Evidence class"],quality_note:["Бележка за достоверност","Evidence note"],source:["Източник","Source"],source_snapshot_date:["Дата на снимката","Source snapshot date"],is_built:["Изграден (по източника)","Built (source field)"],is_document_position:["Документална позиция","Documented position"],procedural_status:["Статус на процедурата","Procedure status"],observed_procedure_status:["Установен процедурен статус","Observed procedure status"]
  };
- function mountPrivateRegistry(m,host,auth,onExpired){
+ function mountPrivateRegistryLegacy(m,host,auth,onExpired){
   const abort=new AbortController(),remote=registryRemote((url,options)=>root.fetch(url,{...options,signal:abort.signal}));
   let disposed=false,loading=false,db=null,meta=null,popup=null,selected="",lookup=new Map(),featureById=new Map(),detailBox=null;
   const bindings=new Map(),lang=()=>document.documentElement.lang.toLowerCase().startsWith("en"),tx=(bg,en)=>lang()?en:bg;
@@ -1377,7 +1377,143 @@ function publicReader(fetcher){
   return {ownsClick(point){if(!db||!toggle.checked||!auth())return false;try{const layers=[REGISTRY_POINT,REGISTRY_FILL,REGISTRY_LINE].filter(id=>m.getLayer(id));return layers.length>0&&m.queryRenderedFeatures(point,{layers}).some(f=>featureById.has(f.properties?.feature_id));}catch(_){return false;}},reset(){toggle.checked=false;toggle.onchange();},dispose(){disposed=true;abort.abort();removeLayers();db=null;meta=null;lookup.clear();featureById.clear();observer.disconnect();container?.removeEventListener("click",click,true);m.off?.("style.load",style);section.remove();bindings.clear();}};
  }
 
-if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES,HISTORY_BRANCH,HISTORY_SEED,HISTORY_FIELDS,investorKey,investorColor,validHistoryFeature,validateHistoryEdits,historyView,makeManualHistoryFeature,historyChange,historyRemote,histSig,REGISTRY_SEED,REGISTRY_CLASSES,REG_TABLES,registryMan,validateRegistryData,registryRemote};return;}
+ // V20 read-only private display. Only invoked after authentication by mount().
+ const V20_BRANCH="064af1f5db5cd720976dfe5525501856840b172f";
+ const V20_SOURCE="ve-private-register-v20";
+ const V20_TYPES=["hull","parcel","associated_parcel","position","centroid","reference"];
+ const V20_PERIODS={historical:["До 2020 г. (НПДЕВИ)","Through 2020 (NREAP)","#d97706"],new:["От 2021 г.","From 2021","#2563eb"],unknown:["Неустановена година","Year unknown","#78716c"]};
+ const V20_COLORS=["match",["get","period"],"historical","#d97706","new","#2563eb","#78716c"];
+ function v20Manifest(m){
+  if(m?.schema!=="via-eolica-private-register-v20-map"||m.private_only!==true||m.source_version!=="V20-100pct-COVERAGE"||m.dossier_count!==1199||!Number.isInteger(m.project_record_count)||!m.tables)throw new ParcelError("invalid");
+  const names=new Set();for(const k of ["projects","geometries"]){
+   if(!Array.isArray(m.tables[k])||!m.tables[k].length)throw new ParcelError("invalid");
+   for(const e of m.tables[k]){if(!new RegExp("^"+k+"-[0-9]{2}\\.json$").test(e.path)||names.has(e.path)||!Number.isInteger(e.bytes)||e.bytes<=0||e.bytes>750000||!Number.isInteger(e.count)||e.count<=0||!/^[a-f0-9]{64}$/.test(e.sha256))throw new ParcelError("invalid");names.add(e.path);}
+  }return m;
+ }
+ function v20Validate(m,projects,features){
+  v20Manifest(m);if(projects.length!==m.project_record_count)throw new ParcelError("invalid");
+  const ids=new Map(),lots=new Set(),shown=new Set(),fid=new Set(),counts={};
+  for(const p of projects){if(typeof p.id!=="string"||ids.has(p.id)||!Object.hasOwn(V20_PERIODS,p.period)||!Array.isArray(p.lots)||!Array.isArray(p.documents)||!Array.isArray(p.dossiers))throw new ParcelError("invalid");
+   ids.set(p.id,p);for(const l of p.lots){if(!Number.isInteger(l)||lots.has(l))throw new ParcelError("invalid");lots.add(l);}
+  }
+  for(const f of features){const p=f.properties;if(f.type!=="Feature"||typeof f.id!=="string"||fid.has(f.id)||!ids.has(p?.project_id)||p.period!==ids.get(p.project_id).period||!V20_TYPES.includes(p.kind))throw new ParcelError("invalid");
+   if(["position","centroid","reference"].includes(p.kind)?!isPoint(f.geometry):!validGeometry(f.geometry))throw new ParcelError("invalid");
+   fid.add(f.id);shown.add(p.project_id);counts[p.kind]=(counts[p.kind]||0)+1;
+  }
+  if(lots.size!==m.dossier_count||shown.size!==ids.size||V20_TYPES.some(k=>(counts[k]||0)!==(m.feature_counts[k]||0)))throw new ParcelError("invalid");
+  return {projects,features};
+ }
+ function v20Remote(fetcher){
+  async function file(path,token,expected){
+   if(!token||!/^(?:manifest|(?:projects|geometries)-\d{2})\.json$/.test(path))throw new ParcelError("permission");
+   const u=API+"/repos/"+REPO+"/contents/"+path+"?ref="+encodeURIComponent(V20_BRANCH);
+   const r=await fetcher(u,{cache:"no-store",redirect:"error",headers:{Accept:"application/vnd.github.object+json",Authorization:"Bearer "+token}});
+   if(!r.ok)throw new ParcelError(r.status===401||r.status===403||r.status===404?"permission":"network",r.status,"registry-v20");
+   const e=await r.json();if(e.type!=="file"||e.encoding!=="base64"||typeof e.content!=="string"||e.size>750000)throw new ParcelError("invalid");
+   const content=decode(e.content),bytes=new TextEncoder().encode(content);
+   if(bytes.length!==e.size||expected&&bytes.length!==expected.bytes)throw new ParcelError("invalid");
+   if(expected){
+    if(!root.crypto?.subtle)throw new ParcelError("invalid");
+    const a=await root.crypto.subtle.digest("SHA-256",bytes),h=Array.from(new Uint8Array(a),v=>v.toString(16).padStart(2,"0")).join("");
+    if(h!==expected.sha256)throw new ParcelError("invalid");
+   }const result=JSON.parse(content);if(expected&&(!Array.isArray(result)||result.length!==expected.count))throw new ParcelError("invalid");return result;
+  }
+  async function load(token){const m=v20Manifest(await file("manifest.json",token));const result={};for(const k of ["projects","geometries"]){const parts=[];for(let i=0;i<m.tables[k].length;i+=3)parts.push(...await Promise.all(m.tables[k].slice(i,i+3).map(e=>file(e.path,token,e))));result[k]=parts.flat();}return {manifest:m,...v20Validate(m,result.projects,result.geometries)};}
+  return {load};
+ }
+ function mountPrivateRegistry(m,host,auth,onExpired){
+  const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+  const abort=new AbortController(),remote=v20Remote((url,options)=>root.fetch(url,{...options,signal:abort.signal}));
+  const route=()=>new URLSearchParams(root.location.search).get("private")==="1"&&!root.VeShareCodec?.hasShare?.(root.location)&&!root.ST?.shared;
+  const en=()=>document.documentElement.lang.toLowerCase().startsWith("en"),tx=(bg,eng)=>en()?eng:bg;
+  const bindings=new Map();function local(el,bg,eng){bindings.set(el,[bg,eng]);el.textContent=tx(bg,eng);return el;}const loc=(tag,bg,eng)=>local(node(tag),bg,eng);
+  let db=null,popup=null,disposed=false,loading=false,selected="",lookup=new Map(),selectedHit=null,popupBody=null;
+  const section=node("section");section.className="psec";section.id="veRegistryDatabasePanel";section.dataset.i18n="";
+  const details=node("details");details.append(loc("summary","Вятърни проекти от регистрите · V20","Wind projects from registers · V20"));section.append(details);host.append(section);
+  const toggle=node("input");toggle.type="checkbox";toggle.id="veRegistryDatabaseToggle";const label=node("label");label.append(toggle,loc("span"," Покажи вятърните проекти"," Show wind projects"));details.append(label);
+  const status=node("small");status.setAttribute("role","status");details.append(status);const say=(bg,eng)=>local(status,bg,eng);say("Зарежда се само след включване.","Loads only when enabled.");
+  const ui=node("div");ui.style.cssText="display:none;gap:7px;margin:8px 0";details.append(ui);
+  const periodChecks={},typeChecks={};
+  function check(parent,group,k,bg,eng,color,symbol){const row=node("label"),cb=node("input"),sw=node("span");cb.type="checkbox";cb.checked=true;sw.textContent=symbol||"■";sw.style.color=color||"currentColor";row.style.cssText="display:flex;align-items:center;gap:5px";row.append(cb,sw,loc("span",bg,eng));parent.append(row);group[k]=cb;cb.onchange=apply;}
+  for(const [k,a] of Object.entries(V20_PERIODS))if(k!=="unknown")check(ui,periodChecks,k,a[0],a[1],a[2],"■");
+  const ongoing=node("input");ongoing.type="checkbox";ongoing.id="veRegistryHistoricalOngoing";const og=node("label");og.append(ongoing,loc("span"," Само исторически с текуща процедура според регистъра"," Historical ongoing according to the register only"));ui.append(og);ongoing.onchange=apply;
+  const geom=node("div");geom.style.cssText="display:grid;gap:3px;border-top:1px solid #8885;padding-top:5px";ui.append(geom);
+  check(geom,typeChecks,"hull","Обхват на проекта (convex hull)","Project extent (convex hull)",null,"□");
+  check(geom,typeChecks,"parcel","Имоти по документи","Documented parcels",null,"▧");
+  check(geom,typeChecks,"point","Позиции на ВГ / центроиди","Turbine positions / centroids",null,"●");
+  ui.append(loc("small","● документална позиция · ○ центроид · ◉ ориентир; прекъснат контур – свързан имот","● documented position · ○ centroid · ◉ reference; dashed outline – associated parcel"));
+  const search=node("input");search.type="search";search.style.width="100%";search.id="veRegistryProjectSearch";const sl=loc("label","Търси проект, възложител или преписка","Find project, investor or dossier");sl.htmlFor=search.id;ui.append(sl,search);
+  const results=node("select");results.size=5;results.id="veRegistryProjectResults";results.style.width="100%";ui.append(results);
+  const only=node("input");only.type="checkbox";only.id="veRegistryOnlySelected";const oln=node("label");oln.append(only,loc("span"," Само избраният проект"," Selected project only"));ui.append(oln);only.onchange=apply;
+  const box=node("div");box.style.cssText="display:grid;gap:6px;max-height:48vh;overflow:auto;overflow-wrap:anywhere";ui.append(box);
+  const typeKey=k=>["position","centroid","reference"].includes(k)?"point":k==="associated_parcel"?"parcel":k;
+  const visible=()=>db?.features.filter(f=>(periodChecks[f.properties.period]?.checked??true)&&typeChecks[typeKey(f.properties.kind)]?.checked&&(!only.checked||!selected||f.properties.project_id===selected)&&(!ongoing.checked||f.properties.period==="historical"&&String(lookup.get(f.properties.project_id)?.registry_status||"").includes("Текуща на Етап")))||[];
+  const sourceData=()=>({type:"FeatureCollection",features:visible()});
+  const ids=["hull-fill","hull-line","parcel-fill","parcel-line","associated-line","position","centroid","reference"].map(k=>V20_SOURCE+"-"+k);
+  function closePopup(){const old=popup;popup=null;popupBody=null;selectedHit=null;old?.remove();}
+  function remove(){closePopup();for(const id of ids.slice().reverse())if(m.getLayer(id))m.removeLayer(id);if(m.getSource(V20_SOURCE))m.removeSource(V20_SOURCE);}
+  function ensure(){
+   if(disposed||!route()||!auth()||!db||!toggle.checked)return;
+   if(!m.getSource(V20_SOURCE))m.addSource(V20_SOURCE,{type:"geojson",data:sourceData(),tolerance:0,maxzoom:18});
+   const before=m.getStyle()?.layers?.find(l=>l.type==="symbol")?.id;
+   const add=(i,type,kind,paint)=>{if(!m.getLayer(ids[i]))m.addLayer({id:ids[i],type,source:V20_SOURCE,filter:["==",["get","kind"],kind],paint},before);};
+   add(0,"fill","hull",{"fill-color":V20_COLORS,"fill-opacity":0.04});
+   add(1,"line","hull",{"line-color":V20_COLORS,"line-width":2.2});
+   add(2,"fill","parcel",{"fill-color":V20_COLORS,"fill-opacity":0.25});
+   add(3,"line","parcel",{"line-color":V20_COLORS,"line-width":1.1});
+   add(4,"line","associated_parcel",{"line-color":V20_COLORS,"line-width":1.5,"line-dasharray":[2,1.3]});
+   const rad=["interpolate",["linear"],["zoom"],5,2.4,11,4,16,6];
+   add(5,"circle","position",{"circle-color":V20_COLORS,"circle-radius":rad,"circle-stroke-color":"#fff","circle-stroke-width":1});
+   add(6,"circle","centroid",{"circle-color":"#fff","circle-opacity":0.3,"circle-radius":rad,"circle-stroke-color":V20_COLORS,"circle-stroke-width":1.8});
+   add(7,"circle","reference",{"circle-color":"#888","circle-opacity":0.75,"circle-radius":3.3,"circle-stroke-color":"#fff","circle-stroke-width":1.4});
+  }
+  function apply(){if(!db||!toggle.checked)return;closePopup();ensure();m.getSource(V20_SOURCE)?.setData(sourceData());say(db.manifest.dossier_count+" досиета · "+visible().length+" видими обекта",db.manifest.dossier_count+" dossiers · "+visible().length+" visible features");}
+  const legal={unverified:["Непотвърден правен статус","Legal status not confirmed"],terminated_registry:["Прекратена според регистъра","Terminated according to register"],loss_review:["Има документи за проверка на правното действие; изходът не е потвърден","Legal-effect review documents exist; outcome not confirmed"],loss_confirmed:["Загубило правно действие (публикувана справка на РИОСВ)","Legal effect lost (published RIEW report)"]};
+  const linkTypes={legal:["Правен акт / контрол","Legal act / review"],decision:["Решения","Decisions"],notification:["Уведомления","Notifications"],screening:["Информация за преценяване","Screening information"],eia:["Документи по ОВОС","EIA documents"],aa:["Документи по ОСВ","Appropriate assessment documents"]};
+  const yearBasis={notification:["уведомление","notification"],dossier:["номер на досие","dossier number"],decision:["дата на решение","decision date"]};
+  function anchor(url,caption){try{const u=new URL(url);if(!["https:","http:"].includes(u.protocol))return null;const a=node("a",caption||u.hostname);a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";a.style.cssText="display:block;overflow-wrap:anywhere";return a;}catch(_){return null;}}
+  function addlink(parent,url,caption){const a=anchor(url,caption);if(a)parent.append(a);}
+  function trName(v){if(!en()||!v)return v;const map={"А":"A","Б":"B","В":"V","Г":"G","Д":"D","Е":"E","Ж":"Zh","З":"Z","И":"I","Й":"Y","К":"K","Л":"L","М":"M","Н":"N","О":"O","П":"P","Р":"R","С":"S","Т":"T","У":"U","Ф":"F","Х":"H","Ц":"Ts","Ч":"Ch","Ш":"Sh","Щ":"Sht","Ъ":"A","Ь":"Y","Ю":"Yu","Я":"Ya"};return String(v).replace(/[А-Яа-я]/g,c=>{const t=map[c.toUpperCase()]||c;return c===c.toUpperCase()?t:t.toLowerCase();});}
+  function showData(parent,p,kind=null){
+   parent.replaceChildren();const h=node("strong",p.name||p.dossier||p.id);h.style.cssText="font-size:15px;line-height:1.3";parent.append(h);const badge=loc("div",...V20_PERIODS[p.period].slice(0,2));badge.style.cssText="font-weight:600;color:"+V20_PERIODS[p.period][2];parent.append(badge);
+   if(kind==="centroid")parent.append(loc("small","Центроид на имот – не позиция на ВГ.","Parcel centroid – not a turbine position."));
+   if(kind==="reference")parent.append(loc("small","Географски ориентир – без потвърден проектен имот или позиция.","Geographic reference – no confirmed project parcel or position."));
+   if(kind==="associated_parcel")parent.append(loc("small","Документално свързан имот; историческата граница не е удостоверена.","Document-linked parcel; historical boundary not certified."));
+   const table=node("table");table.style.cssText="border-collapse:collapse;width:100%;font-size:12px;line-height:1.35";
+   const row=(bg,eng,val)=>{const tr=node("tr"),th=loc("th",bg,eng),td=node("td",val==null||val===""?"—":String(val).replace(/^до /,en()?"up to ":"до "));th.style.cssText="text-align:left;vertical-align:top;font-weight:600;width:41%;padding:5px 5px 5px 0;border-bottom:1px solid #8884";td.style.cssText="text-align:left;vertical-align:top;padding:5px 0;border-bottom:1px solid #8884";tr.append(th,td);table.append(tr);};
+   const perText=p.year?String(p.year)+(p.year_basis&&yearBasis[p.year_basis]?" · "+tx(...yearBasis[p.year_basis]):""):"—";
+   row("Възложител","Investor",p.investor);row("Област / община","Province / municipality",[trName(p.region),trName(p.municipality)].filter(Boolean).join(" / "));row("Землища","Settlements",trName(p.settlement));row("Година","Year",perText);row("Брой ВГ (по документи)","Turbines (documented)",p.turbines);row("Обща мощност, MW","Total capacity, MW",p.capacity_mw);row("Макс. височина, m","Max. height, m",p.tip_height_m);row("Диаметър на ротора, m","Rotor diameter, m",p.rotor_diameter_m);row("Нанесени имоти","Mapped parcels",p.parcel_count);row("Компетентен орган","Competent authority",p.authority);
+   const reg=p.registry_status||"—";row("Статус според регистъра (30.12.2026)","Register status (30 Dec 2026)",en()?reg.replace(/Текуща на Етап/g,"Ongoing at stage").replace(/Приключила с решение/g,"Concluded by decision").replace(/Прекратена с решение/g,"Terminated by decision").replace(/Преценяване/g,"Screening").replace(/Уведомяване/g,"Notification").replace(/Контрол/g,"Control").replace(/Консултации/g,"Consultations").replace(/Обществено обсъждане/g,"Public hearing").replace(/Оценяване/g,"Assessment").replace(/Решение/g,"Decision"):reg);
+   row("Установен правен статус","Established legal status",tx(...(legal[p.legal_status]||legal.unverified)));row("Решение","Decision",[p.decision,p.decision_date].filter(Boolean).join(" · "));if(p.legal_act)row("Относим акт","Relevant act",[p.legal_act,p.legal_act_date].filter(Boolean).join(" · "));parent.append(table);
+   parent.append(loc("strong","Досиета и документи","Dossiers and documents"));
+   for(let i=0;i<p.dossiers.length;i++)addlink(parent,p.dossiers[i],tx("Досие в регистъра","Register dossier")+(p.dossiers.length>1?" "+(i+1):""));
+   for(const [k,labels] of Object.entries(linkTypes)){const list=p.documents.filter(d=>d.type===k);if(!list.length)continue;const d=node("details");d.open=k==="legal"||k==="decision";d.append(loc("summary",labels[0]+" ("+list.length+")",labels[1]+" ("+list.length+")"));for(const r of list)addlink(d,r.url,r.name);parent.append(d);}
+  }
+  function refreshLang(){for(const [el,pair] of bindings){if(el.isConnected)el.textContent=tx(...pair);else bindings.delete(el);}if(selected&&lookup.has(selected))showData(box,lookup.get(selected));if(popupBody&&selectedHit)showData(popupBody,lookup.get(selectedHit.project_id),selectedHit.kind);}
+  const observer=new MutationObserver(refreshLang);observer.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+  function refreshResults(){if(!db)return;const q=search.value.toLocaleLowerCase().trim();results.replaceChildren();for(const p of db.projects.filter(p=>!q||[p.id,p.name,p.investor,p.dossier,p.region,p.municipality,p.settlement,...p.lots].some(x=>String(x??"").toLocaleLowerCase().includes(q)))){const o=node("option",p.name||p.dossier||p.id);o.value=p.id;results.append(o);}results.selectedIndex=-1;if(selected)results.value=selected;}
+  function zoom(p){const fc=db.features.filter(f=>f.properties.project_id===p.id);if(!fc.length)return;const b=new root.maplibregl.LngLatBounds();function visit(x){if(typeof x[0]==="number")b.extend(x);else for(const c of x)visit(c);}for(const f of fc)visit(f.geometry.coordinates);m.fitBounds(b,{padding:50,maxZoom:14});}
+  search.oninput=refreshResults;results.onchange=()=>{const p=lookup.get(results.value);if(!p)return;selected=p.id;showData(box,p);if(only.checked)apply();zoom(p);};
+  async function load(){if(disposed||loading||!route()||!auth())return;loading=true;say("Зареждане на V20…","Loading V20…");const t=auth();
+   try{if(!db){const r=await remote.load(t);if(disposed||!route()||t!==auth())return;db=r;lookup=new Map(db.projects.map(p=>[p.id,p]));if(db.manifest.period_counts.unknown&&!periodChecks.unknown)check(ui,periodChecks,"unknown",...V20_PERIODS.unknown,"■");}
+    if(!toggle.checked)return;ui.style.display="grid";refreshResults();apply();
+   }catch(e){if(!disposed){if(e.status===401){onExpired();return;}say("V20 не е достъпна или ключът няма право за четене.","V20 unavailable or token lacks read access.");}}
+   finally{loading=false;}
+  }
+  toggle.onchange=()=>{if(toggle.checked)load();else{remove();ui.style.display="none";}};
+  function mapPopup(hits,xy){closePopup();const content=node("div");content.dataset.i18n="";content.style.cssText="width:min(330px,75vw);max-height:60vh;overflow:auto;display:grid;gap:7px;overflow-wrap:anywhere";const area=node("div");area.style.cssText="display:grid;gap:6px";popupBody=area;
+   function render(h){selectedHit=h;showData(area,lookup.get(h.project_id),h.kind);}
+   if(hits.length>1){const sel=node("select");sel.style.width="100%";for(const h of hits){const o=node("option",lookup.get(h.project_id).name||h.project_id);o.value=h.project_id;sel.append(o);}sel.onchange=()=>render(hits.find(h=>h.project_id===sel.value));content.append(loc("small","Припокриващи се проекти","Overlapping projects"),sel);}
+   content.append(area);render(hits[0]);const p=new root.maplibregl.Popup({closeButton:true,closeOnClick:false,maxWidth:"370px"});popup=p;p.setLngLat(xy).setDOMContent(content).addTo(m);p.on("close",()=>{if(popup===p){popup=null;popupBody=null;selectedHit=null;}});
+  }
+  function hits(point){if(!db||!route()||!auth()||!toggle.checked)return [];const layers=ids.filter(id=>m.getLayer(id));if(!layers.length)return [];const rs=m.queryRenderedFeatures(point,{layers});const order={position:1,centroid:2,reference:3,parcel:4,associated_parcel:5,hull:6};const sorted=rs.map(f=>f.properties).filter(p=>lookup.has(p?.project_id)).sort((a,b)=>order[a.kind]-order[b.kind]);return [...new Map(sorted.slice().reverse().map(p=>[p.project_id,p])).values()].sort((a,b)=>order[a.kind]-order[b.kind]);}
+  const canvas=m.getCanvas?.(),container=m.getCanvasContainer?.();
+  function click(e){if(disposed||e.target!==canvas||root.wxRulerOn||root.wxAreaMode||e.defaultPrevented)return;try{const b=canvas.getBoundingClientRect(),pt=[e.clientX-b.left,e.clientY-b.top],hs=hits(pt);if(!hs.length)return;const ll=m.unproject(pt);e.preventDefault();e.stopImmediatePropagation();mapPopup(hs,[ll.lng,ll.lat]);}catch(_){}}
+  container?.addEventListener("click",click,true);const style=()=>{try{ensure();}catch(_){}};m.on("style.load",style);
+  return {ownsClick(point){try{return hits(point).length>0;}catch(_){return false;}},reset(){toggle.checked=false;toggle.onchange();},dispose(){disposed=true;abort.abort();remove();observer.disconnect();container?.removeEventListener("click",click,true);m.off?.("style.load",style);section.remove();bindings.clear();lookup.clear();db=null;}};
+ }
+
+if(typeof module==="object"&&module.exports){module.exports={CATEGORIES,validGeometry,makeRecord,validateCollection,replace,replaceMany,at,signature,remote,publicReader,encode,decode,BRANCH,FILE,OWNER,REPO,PUBLIC_REPO,MAX_BYTES,HISTORY_BRANCH,HISTORY_SEED,HISTORY_FIELDS,investorKey,investorColor,validHistoryFeature,validateHistoryEdits,historyView,makeManualHistoryFeature,historyChange,historyRemote,histSig,REGISTRY_SEED,REGISTRY_CLASSES,REG_TABLES,registryMan,validateRegistryData,registryRemote,V20_BRANCH,v20Manifest,v20Validate,v20Remote,mountPrivateRegistry};return;}
 const MSG={
  invalid:"Невалидни данни в слоя. Записването е спряно.",
  geometry:"Липсва проверена оригинална геометрия на имота.",
