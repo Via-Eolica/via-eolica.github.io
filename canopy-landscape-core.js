@@ -86,11 +86,8 @@ function plan(view,zoom,focus,maxTiles=30,budget=180000,extra=[],camera=null){
 }
 function leafColor(h,type,noise=0,skirt=false){
  // The colour deepens gradually with height, so that one stand does not split into two-tone bands.
- // Follows the height raster: pale green is grass and shrubs, dark green forest.
- const ramp=[[1,[150,166,94]],[3,[122,144,72]],[5,[82,112,54]],[12,type===1?[70,104,44]:[62,94,48]]];
- let k=1;while(k<ramp.length-1&&h>ramp[k][0])k++;
- const [a,ca]=ramp[k-1],[b,cb]=ramp[k],step=clamp((h-a)/(b-a),0,1);
- const base=type===2&&h>=3?[42,76,58]:ca.map((v,i)=>v+(cb[i]-v)*step);
+ const grown=clamp((h-2)/9,0,1),low=type===2?[66,96,66]:[108,132,66],tall=type===2?[38,73,58]:type===1?[86,120,50]:[80,111,58];
+ const base=low.map((v,i)=>v+(tall[i]-v)*grown);
  const f=(.86+.25*noise)*(skirt?.70:1);
  // Broadleaf foliage also varies from yellowish to deep green.
  const warm=type===2?0:(noise-.5)*(type===1?.24:.16);
@@ -104,8 +101,6 @@ function crowns(grid,n,metres,types,maxCount,seed,spread=1,ragged=false){
  // Half-open range: no bare strip between tiles and no tree drawn twice.
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
   const i=y*stride+x,h=grid[i];if(!valid(h))continue;
-  // Below 2 m it is grass; at 2 m only a bush here and there.
-  if(h<2||(h<3&&hash(i+seed+7)%8))continue;
   let peak=true;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(grid[clamp(y+dy,0,n)*stride+clamp(x+dx,0,n)]>h+.35)peak=false;
   // In the distance the outline of a stand is drawn by single crowns, not by the ground patch.
   let border=false;
@@ -113,15 +108,14 @@ function crowns(grid,n,metres,types,maxCount,seed,spread=1,ragged=false){
   candidates.push({x,y,i,h,priority:(border?3:0)+(peak?2:0)+hash(i+seed)/4294967296});
  }
  candidates.sort((a,b)=>b.priority-a.priority);
- const occupied=(x,y,min)=>{const h=grid[clamp(y,0,n)*stride+clamp(x,0,n)];return valid(h)&&h>=min;};
+ const occupied=(x,y)=>valid(grid[clamp(y,0,n)*stride+clamp(x,0,n)]);
  for(const p of candidates){
   if(chosen.length>=maxCount)break;if(used[p.i])continue;
   const type=types?.[p.i]||0,shrub=p.h<5,ideal=clamp(p.h*(shrub?1.1:type===2?.36:.48)*spread,.8,(shrub?4.8:type===2?7:11)*clamp(spread,1,3));
   const reach=Math.min(n,Math.ceil(ideal/(2*step)));
-  function extent(dx,dy){let r=.5,min=Math.min(3,p.h*.4);for(let k=1;k<=reach;k++){if(!occupied(p.x+k*dx,p.y+k*dy,min))break;r=k+.5;}return r*step;}
-  // A plant is as wide as the measured canopy under it: a single pixel is a
-  // small bush or a slim tree, with at most a slight overhang.
-  const rim=Math.min(ideal,step*(ragged?1.5:1.2));
+  function extent(dx,dy){let r=.5;for(let k=1;k<=reach;k++){if(!occupied(p.x+k*dx,p.y+k*dy))break;r=k+.5;}return r*step;}
+  // A tree on the rim keeps a natural crown: it may overhang by up to a cell.
+  const rim=ragged?ideal*.95:Math.min(ideal*.65,step*1.6);
   const wx=Math.max(rim,Math.min(ideal,2*Math.min(extent(-1,0),extent(1,0)))),wy=Math.max(rim,Math.min(ideal,2*Math.min(extent(0,-1),extent(0,1))));
   const rx=Math.max(.5,wx/step/2),ry=Math.max(.5,wy/step/2);
    
@@ -150,7 +144,7 @@ function coverage(grid,n){
  }
  return out;
 }
-function surface(grid,n,types,seeds,seed,lod="near",place=null,lift=0){
+function surface(grid,n,types,seeds,seed,lod="near",place=null){
  const stride=n+1,coords=[],full=[],detail=[],colors=[],indices=[],lookup=new Map(),covered=new Uint8Array(grid.length);
  for(const p of seeds||[]){
   const cx=p.u*n,cy=p.v*n,rx=Math.max(.6,p.rx*n),ry=Math.max(.6,p.ry*n);
@@ -162,13 +156,9 @@ function surface(grid,n,types,seeds,seed,lod="near",place=null,lift=0){
  const crest=(x,y)=>{if(!place)return 1;const a=2**place.z;
   const u=(place.x+x/n)*(WORLD/a)/wave,v=(place.y+y/n)*(WORLD/a)/wave;
   return .74+.26*relief(u,v);};
- // Where the crowns cover the stand, only a low, shaded ground cover lies under
- // them. Where the budget cannot pay for that many crowns (lift > 0), the canopy
- // itself rises into a lumpy mass, so that a forest never thins into scattered trees.
- const lump=(x,y)=>{if(!lift||!place)return .5;const a=2**place.z,size=Math.max(9,2.2*place.metres/n);
-  return relief((place.x+x/n)*(WORLD/a)/size,(place.y+y/n)*(WORLD/a)/size);};
- const under=(h,l)=>Math.max(Math.min(h*.12,1.2),h>=5?h*lift*(.52+.4*l):0);
- const get=(x,y)=>{const i=y*stride+x,h=grid[i],c=valid(h)?crest(x,y):1,l=valid(h)?lump(x,y):.5;return {x:x/n,y:y/n,h:valid(h)?h*c:0,d:valid(h)?Math.min(h,c*under(h,l)):0,c:share[i],tone:(.84+.62*(c-.74))*(1+lift*(.3+1.1*(l-.5))),type:types?.[i]||0,edge:false,fx:x/n,fy:y/n};};
+ // Under the trees only a low, shaded ground cover marks the measured extent.
+ const under=(i,h)=>Math.min(h*.12,1.2);
+ const get=(x,y)=>{const i=y*stride+x,h=grid[i],c=valid(h)?crest(x,y):1;return {x:x/n,y:y/n,h:valid(h)?h*c:0,d:valid(h)?c*under(i,h):0,c:share[i],tone:.84+.62*(c-.74),type:types?.[i]||0,edge:false};};
  // A boundary point lies between a canopy sample p and an empty one q: never
  // beyond the half-way line of the measured cell, closer to p on outer corners.
  function edge(a,b){const p=a.h>0?a:b,q=a.h>0?b:a,spread=p.c-q.c;
@@ -183,17 +173,13 @@ function surface(grid,n,types,seeds,seed,lod="near",place=null,lift=0){
   coords.push(px,py);full.push(bottom?Math.min(.5,p.h):p.h);detail.push(bottom?Math.min(.5,p.h):p.d);
   const noise=hash(Math.round(px*n*2)*73856093^Math.round(py*n*2)*19349663^seed)/4294967296;
   // Dips are darker than crests, which keeps the relief readable from afar.
-  // The forest floor is shaded; open grass and shrubland keep their light tone.
-  colors.push(...leafColor(p.h,p.type,noise,bottom).map(v=>v*p.tone*(p.h<2.6?1.4:p.h<3.5?1:.7)));return k;
+  colors.push(...leafColor(p.h,p.type,noise,bottom).map(v=>v*p.tone*.7));return k;
  }
  function polygon(poly){
   const ids=poly.map(p=>vertex(p));
   for(let j=1;j<ids.length-1;j++)indices.push(ids[0],ids[j],ids[j+1]);
   for(let j=0;j<poly.length;j++){const k=(j+1)%poly.length,a=poly[j],b=poly[k];
-   // A raised canopy also needs a side where it meets the next tile, or the
-   // ground shows through the step between them.
-   const border=lift&&((a.x===b.x&&(a.x===0||a.x===1))||(a.y===b.y&&(a.y===0||a.y===1)));
-   if(!(a.edge&&b.edge)&&!border)continue;
+   if(!a.edge||!b.edge)continue;
    const loA=vertex(a,true),loB=vertex(b,true);
    indices.push(ids[j],loA,loB,ids[j],loB,ids[k]);
   }
@@ -235,22 +221,14 @@ function build(grid,n,types,job){
  }
  // If they still do not fit, thin evenly: cutting by priority would leave whole
  // parts of a stand bare.
- const forestFirst=(a,b)=>(a.h<5)-(b.h<5)||a.seed-b.seed;
- if(trees.length>room)trees=trees.sort(forestFirst).slice(0,room);
+ if(trees.length>room)trees=trees.sort((a,b)=>a.seed-b.seed).slice(0,room);
  if(spread>1.8)for(const t of trees)t.grove=t.h>=5&&t.type!==2;
- // How much of the stand do the crowns cover? Groups of trees over a large tile
- // often cannot: then fewer crowns stand out of a raised canopy.
- const canopy=job.metres**2*grid.reduce((a,h)=>a+(valid(h)&&h>=5?1:0),0)/grid.length;
- const cover=canopy?trees.reduce((a,t)=>a+(t.h>=5?Math.PI/4*t.wx*t.wy:0),0)/canopy:1;
- const lift=job.distant||!trees.length?0:clamp((.9-cover)/.6,0,1);
- const keep=Math.floor(limit*.55/COST);
- if(lift>0&&trees.length>keep)trees=trees.sort(forestFirst).slice(0,keep);
  // The ground cover only marks the extent, so it needs few triangles.
- const skinLimit=job.distant?limit:lift>0?limit-trees.length*COST:Math.min(limit-trees.length*COST,Math.max(300,Math.floor(limit*.35)));
- let geometry=surface(grid,n,types,trees,seed,lod,job,lift);
+ const skinLimit=job.distant?limit:Math.min(limit-trees.length*COST,Math.max(300,Math.floor(limit*.35)));
+ let geometry=surface(grid,n,types,trees,seed,lod,job);
  while(geometry.indices.length/3>skinLimit&&n>6){
   const next=Math.max(6,Math.floor(n*Math.sqrt(skinLimit/(geometry.indices.length/3))*.90));
-  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,trees,seed,lod,job,lift);
+  [grid,types]=reduce(grid,types,n,next);n=next;geometry=surface(grid,n,types,trees,seed,lod,job);
  }
  if(geometry.indices.length/3>skinLimit)throw Error("Canopy tile exceeds geometry budget");
  return {...geometry,trees,n,lod,triangles:geometry.indices.length/3+trees.length*COST,positive,classified};

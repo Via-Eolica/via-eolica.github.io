@@ -1,6 +1,6 @@
  
 "use strict";
-importScripts("vendor/geotiff-2.1.3.js","canopy-landscape-core.js?v=10");
+importScripts("vendor/geotiff-2.1.3.js","canopy-landscape-core.js?v=9");
 const C=self.VECanopyCore,GT=self.GeoTIFF;
 const tiffs=new Map(),leafCache=new Map(),jobs=new Map();
 const PARALLEL=2;
