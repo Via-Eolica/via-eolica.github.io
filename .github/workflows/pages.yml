@@ -218,8 +218,9 @@ jobs:
           from pathlib import Path
           p=Path("_site/index.html")
           s=p.read_text(encoding="utf-8")
-          tag='<script src="sky-3d.js?v=13" defer></script>'
-          if tag not in s:
+          tag='<script src="sky-3d.js?v=14" defer></script>'
+          # The Python build already adds the script; never load it a second time.
+          if 'src="sky-3d.js' not in s:
               assert "</body>" in s
               s=s.replace("</body>",tag+"\n</body>",1)
           s=s.replace("wind-projects.js?v=4","wind-projects.js?v=21",1)
