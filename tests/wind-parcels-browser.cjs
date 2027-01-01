@@ -2,15 +2,15 @@
 // real data and credentials are never written by this test.
 const {chromium}=require("playwright-core");
 const assert=require("node:assert/strict"),http=require("http"),fs=require("fs");
-const {encode,decode,validateCollection,OWNER,REPO,PUBLIC_REPO,HISTORY_FIELDS,HISTORY_BRANCH,HISTORY_SEED,validateHistoryEdits,REGISTRY_SEED,REGISTRY_CLASSES,REG_TABLES}=require("../wind-parcels.js");
+const {encode,decode,validateCollection,OWNER,REPO,PUBLIC_REPO,HISTORY_FIELDS,HISTORY_BRANCH,HISTORY_SEED,validateHistoryEdits,V20_BRANCH}=require("../wind-parcels.js");
 const hash=require("node:crypto").createHash;
 const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"></div><button id="langbtn"></button><div id="canvas" style="position:fixed;right:0;top:0;width:500px;height:400px;background:#ddd;"></div>
 <script src="/wind-parcels.js"></script><script src="/ve-language.js"></script>
 <script>
 const sources=new Map(),layers=new Map(),handlers={};
-window.maplibregl={Popup:class {constructor(){this.el=document.createElement("div");this.el.className="mock-history-popup";this.el.style.cssText="position:fixed;left:480px;top:15px;z-index:5000;background:white;max-width:350px";}setLngLat(xy){this.xy=xy;return this;}setDOMContent(el){this.el.replaceChildren(el);return this;}addTo(){document.body.append(this.el);return this;}on(event,fn){this.closed=fn;return this;}remove(){this.el.remove();this.closed?.();return this;}}};
+window.lastFit=null;window.maplibregl={LngLatBounds:class {constructor(){this.points=[];}extend(c){this.points.push(c);return this;}},Popup:class {constructor(){this.el=document.createElement("div");this.el.className="mock-history-popup";this.el.style.cssText="position:fixed;left:480px;top:15px;z-index:5000;background:white;max-width:350px";}setLngLat(xy){this.xy=xy;return this;}setDOMContent(el){this.el.replaceChildren(el);return this;}addTo(){document.body.append(this.el);return this;}on(event,fn){this.closed=fn;return this;}remove(){this.el.remove();this.closed?.();return this;}}};
 window.historyHit=null;window.registryHit=null;window.markedHit=null;window.normalClicks=0;document.querySelector("#canvas").addEventListener("click",()=>window.normalClicks++);
-window.boxZoomEnabled=true;window.fakeMap={boxZoom:{isEnabled:()=>window.boxZoomEnabled,disable:()=>window.boxZoomEnabled=false,enable:()=>window.boxZoomEnabled=true},getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:opts?.layers?.includes("ve-private-register-db-points")&&window.registryHit?[{properties:{feature_id:window.registryHit}}]:opts?.layers?.includes("ve-wind-parcels-fill")&&window.markedHit?[{properties:{cadnum:window.markedHit}}]:[]};
+window.boxZoomEnabled=true;window.fakeMap={fitBounds:bounds=>{window.lastFit=bounds.points;},boxZoom:{isEnabled:()=>window.boxZoomEnabled,disable:()=>window.boxZoomEnabled=false,enable:()=>window.boxZoomEnabled=true},getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:opts?.layers?.includes("ve-private-register-v20-position")&&window.registryHit?window.registryHit.map(properties=>({properties})):opts?.layers?.includes("ve-wind-parcels-fill")&&window.markedHit?[{properties:{cadnum:window.markedHit}}]:[]};
 window.synthetic={type:"Feature",geometry:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},properties:{cadnum:"12345.1.1",scope_ekatte:"12345",AREA:1234}};
 window.openParcel=(exact=true)=>{{const box=window.veWindParcels?.popupContent("12345.1.1",exact?synthetic:null,{province:"Тест",municipality:"Тест",land:"Тест"},"a".repeat(40));document.querySelector("#popup").replaceChildren(...(box?[box]:[]));}};
 const controller=window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
@@ -34,13 +34,14 @@ const server=http.createServer((req,res)=>{
  for(let i=0;i<historySeed.length;i+=300){const path="points-"+String(i/300+1).padStart(2,"0")+".geojson",features=historySeed.slice(i,i+300);historyShards.push({path,count:features.length});historyFiles[path]={type:"FeatureCollection",features};}
  historyFiles["manifest.json"]={schema_version:1,initial_point_count:4485,fields:HISTORY_FIELDS,shards:historyShards};
  let historyJournal={schema_version:1,changes:{}},historySha="6".repeat(40),historyWrites=0,historyReads=0;
- let registryReads=0;
- const classes=Object.keys(REGISTRY_CLASSES),counts={project_positions:363,project_scope:659,plan_scope:169,infrastructure_parcels:67,mixed_scope:37,archive_positions:26,archive_scope:398,archive_infrastructure:17,datum_uncertain_positions:35,historical_scope_unresolved:95,candidate_parcels:7};
- const registryProjects=Array.from({length:100},(_,i)=>({project_id:"REG-"+(i+1),name:"Synthetic project "+(i+1),dossier:"DOS-"+i,investor_reported:"Synthetic investor",observed_procedure_status:"procedure",source_urls:["https://example.com/official-document"],declared_parcel_ids:["12345.1."+i],registry_lot_ids:[String(i)]}));
- const registryGeoms=[];for(const k of classes)for(let i=0;i<counts[k];i++){const id=k+"-"+i,g=k.endsWith("positions")?{type:"Point",coordinates:[25,42]}:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]};registryGeoms.push({type:"Feature",id,geometry:g,properties:{feature_id:id,project_id:"REG-"+(i%94+1),layer:k,procedural_status:"procedure",parcel_id:"12345.1."+i,source:"https://example.com/official-document"}});}
- const registryTables={projects:registryProjects,geometries:registryGeoms,procedures:Array.from({length:244},(_,i)=>({project_id:"REG-"+(i%100+1),procedure_id:"P"+i,decision:"TEST",source_url:"https://example.com/official-document"})),followup:Array.from({length:38},(_,i)=>({category:"terminated",lot:String(i+1),url:"https://example.com/dossier"}))};
- const registryFiles={},registryManifest={schema_version:1,baseline_date:"2026-12-25",review_date:"2026-12-29",geometry_counts:counts,tables:{}};
- for(const k of REG_TABLES){const arr=registryTables[k]||[{project_id:"REG-1"}],path=k+"-01.json",str=JSON.stringify(k==="geometries"?{type:"FeatureCollection",features:arr}:arr);registryFiles[path]=str;registryManifest.tables[k]=[{path,count:arr.length,bytes:Buffer.byteLength(str),sha256:hash("sha256").update(str).digest("hex")}];}
+ let registryReads=0,corruptRegistryOnce=true;
+ // Synthetic V20 register: 100 records covering 1199 dossier ids; no real data.
+ const v20Projects=Array.from({length:100},(_,i)=>({id:"MOSV-"+(i+1),lots:i?[i+1]:[1,...Array.from({length:1099},(_,j)=>101+j)],name:"Synthetic project "+(i+1),dossier:"DOS-"+i,investor:"Synthetic investor",period:i<60?"historical":"new",year:i<60?2012:2023,year_basis:"notification",registry_status:i<10||i>=90?"Текуща на Етап Преценяване":"Приключила с решение",legal_status:i===1?"loss_confirmed":"unverified",dossiers:["https://example.com/dossier"],documents:[{type:"decision",name:"Synthetic decision",url:"https://example.com/official-document"}]}));
+ const v20Square={type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},v20Point={type:"Point",coordinates:[25,42]};
+ const v20Geoms=[];v20Projects.forEach((project,i)=>{const kinds=i<90?[i<80?"parcel":"associated_parcel","hull",i%2?"position":"centroid"]:["reference"];for(const kind of kinds)v20Geoms.push({type:"Feature",id:project.id+"-"+kind,geometry:["position","centroid","reference"].includes(kind)?v20Point:v20Square,properties:{project_id:project.id,period:project.period,kind}});});
+ const v20Count=kinds=>v20Geoms.filter(f=>kinds.includes(f.properties.kind)).length;
+ const registryFiles={},registryManifest={schema:"via-eolica-private-register-v20-map",private_only:true,source_version:"V20-100pct-COVERAGE",dossier_count:1199,project_record_count:100,period_counts:{historical:60,new:40},feature_counts:Object.fromEntries(["hull","parcel","associated_parcel","position","centroid","reference"].map(k=>[k,v20Count([k])])),tables:{}};
+ for(const [k,arr] of [["projects",v20Projects],["geometries",v20Geoms]]){const path=k+"-01.json",str=JSON.stringify(arr);registryFiles[path]=str;registryManifest.tables[k]=[{path,count:arr.length,bytes:Buffer.byteLength(str),sha256:hash("sha256").update(str).digest("hex")}];}
  registryFiles["manifest.json"]=JSON.stringify(registryManifest);
  let publishedData=structuredClone(data),publishedSha=sha;
  const synchronize=()=>{publishedData=structuredClone(data);publishedSha=sha;};
@@ -57,8 +58,8 @@ const server=http.createServer((req,res)=>{
     }
     if(req.url().includes("/repos/"+PUBLIC_REPO+"/contents/")){assert.equal(token,undefined);assert.equal(req.method(),"GET");return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({sha:publishedSha})});}
     requests++;assert.ok(token?.startsWith("Bearer github_pat_"));
-    if(req.url().includes("/contents/")&&req.url().includes("ref="+REGISTRY_SEED)){
-     assert.ok(req.url().includes("/repos/"+REPO+"/"));assert.equal(req.method(),"GET");registryReads++;const path=new URL(req.url()).pathname.split("/").at(-1),str=registryFiles[path];assert.ok(str);obj={type:"file",sha:"a".repeat(40),size:Buffer.byteLength(str),encoding:"base64",content:encode(str)};return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(obj)});
+    if(req.url().includes("/contents/")&&req.url().includes("ref="+V20_BRANCH)){
+     assert.ok(req.url().includes("/repos/"+REPO+"/"));assert.equal(req.method(),"GET");registryReads++;const path=new URL(req.url()).pathname.split("/").at(-1);let str=registryFiles[path];assert.ok(str);if(corruptRegistryOnce&&path==="projects-01.json"){corruptRegistryOnce=false;str=str.replace("Synthetic project 1","Synthetic project X");}obj={type:"file",sha:"a".repeat(40),size:Buffer.byteLength(str),encoding:"base64",content:encode(str)};return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(obj)});
     }
     if(req.url().includes("/contents/")&&(req.url().includes("ref="+HISTORY_SEED)||req.url().includes("ref="+HISTORY_BRANCH)||req.url().endsWith("/edits.json"))){
      assert.ok(req.url().includes("/repos/"+REPO+"/"));const url=new URL(req.url()),path=url.pathname.split("/").at(-1);historyReads++;
@@ -93,7 +94,7 @@ const server=http.createServer((req,res)=>{
   }
   async function assertLocked(page){
    assert.equal(await page.locator("#veWindParcelsPanel,#veHistoryPrivatePanel,#veRegistryDatabasePanel,.mock-history-popup").count(),0);
-   assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-private-history-2013")||!!fakeMap.getSource("ve-private-register-db")),false);
+   assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-private-history-2013")||!!fakeMap.getSource("ve-private-register-v20")),false);
    assert.equal(await page.locator("#veWindBoxOverlay,#veWindBoxResult,#veWindBoxSelect,#veWindClickSelect").count(),0);assert.equal(await page.evaluate(()=>boxZoomEnabled),true);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels-selection")),false);
    assert.equal(await page.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),false);
@@ -268,26 +269,38 @@ const server=http.createServer((req,res)=>{
   console.log("PASS: private 4485-point history loads only on demand; note, delete, restore, map addition, second browser persistence, language switch, no public exposure.");
   // Registry catalogue and private map geometries are separate from archive and parcel edits.
   assert.equal(registryReads,0);assert.equal(await guest.locator("#veRegistryDatabasePanel").count(),0);
-  await p.locator("#veHistoryPrivateToggle").uncheck();await p.locator("#veRegistryDatabasePanel summary").first().click();
-  await p.locator("#veRegistryDatabaseToggle").check();const expected=classes.filter(k=>REGISTRY_CLASSES[k][3]).reduce((a,k)=>a+counts[k],0);
-  await p.waitForFunction(count=>fakeMap.getSource("ve-private-register-db")?.data.features.length===count,expected);
-  assert.equal(await p.locator("#veRegistryProjectResults option").count(),100);assert.ok(registryReads>0);
-  await p.locator("#veRegistryProjectSearch").fill("DOS-0");await p.locator("#veRegistryProjectResults").selectOption("REG-1");
-  await p.locator("#veRegistryProjectDetails").getByText("REG-1 · Synthetic project 1",{exact:true}).waitFor();
-  assert.ok(await p.locator("#veRegistryProjectDetails a[href='https://example.com/official-document']").count()>0);
-  await p.locator("#veRegistryOnlySelected").check();await p.waitForFunction(()=>fakeMap.getSource("ve-private-register-db").data.features.every(f=>f.properties.project_id==="REG-1"));
-  await p.evaluate(()=>document.documentElement.lang="en");await p.getByText("Wind projects from registers – database",{exact:true}).waitFor();assert.equal(await p.locator("#veRegistryProjectSearch").inputValue(),"DOS-0");assert.equal(await p.locator("#veRegistryProjectResults").inputValue(),"REG-1");
-  await p.evaluate(()=>document.documentElement.lang="bg");await p.getByText("Вятърни проекти от регистрите – база данни",{exact:true}).waitFor();
-  await p.evaluate(()=>window.registryHit="project_positions-0");const rbox=await p.locator("#canvas").boundingBox();await p.mouse.click(rbox.x+25,rbox.y+25);await p.evaluate(()=>window.registryHit=null);
-  await p.locator(".mock-history-popup").getByText("Synthetic project 1",{exact:true}).waitFor();assert.ok(await p.locator(".mock-history-popup a[href='https://example.com/official-document']").count()>0);
-  await p.locator("#veRegistryProjectSearch").fill("DOS-99");await p.locator("#veRegistryProjectResults").selectOption("REG-100");
-  await p.locator("#veRegistryProjectDetails").getByText("Няма потвърдена геометрия; записът остава само в базата.",{exact:true}).waitFor();
-  await p.waitForFunction(()=>fakeMap.getSource("ve-private-register-db").data.features.length===0);
-  await p.locator("#veRegistryOnlySelected").uncheck();for(const k of classes)await p.locator('input[data-registry-class="'+k+'"]').check();
-  await p.waitForFunction(()=>fakeMap.getSource("ve-private-register-db").data.features.length===1873);
-  assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-private-register-db")),false);
-  const dlPromise=p.waitForEvent("download");await p.getByRole("button",{name:"Експортирай базата (JSON)",exact:true}).click();const dl=await dlPromise;assert.equal(dl.suggestedFilename(),"Via-Eolica-register-database-2026-12-29.json");const exported=JSON.parse(fs.readFileSync(await dl.path(),"utf8"));assert.equal(exported.geometries.length,1873);assert.equal(exported.projects.length,100);assert.ok(exported.geometry_evidence.length);
-  console.log("PASS: owner-only registry database, 100 project records, 1873 geometries, class filters, searchable unlocalized record, source links, popup, language switch, full export and no public exposure.");
+  await p.locator("#veHistoryPrivateToggle").uncheck();const panel=p.locator("#veRegistryDatabasePanel");await panel.locator("summary").first().click();
+  const toggle=p.locator("#veRegistryDatabaseToggle"),results=p.locator("#veRegistryProjectResults"),search=p.locator("#veRegistryProjectSearch"),title=panel.locator("strong").getByText("Synthetic project 1",{exact:true});
+  const shown=predicate=>p.waitForFunction(`(${predicate})(fakeMap.getSource("ve-private-register-v20")?.data.features||[])`);
+  const total=n=>shown(`f=>f.length===${n}`);
+  // A tampered shard must be refused before anything reaches the map.
+  await toggle.check();await panel.getByRole("status").filter({hasText:"V20 не е достъпна"}).waitFor();
+  assert.equal(await p.evaluate(()=>!!fakeMap.getSource("ve-private-register-v20")),false);
+  await toggle.uncheck();await toggle.check();await total(v20Geoms.length);
+  await panel.getByRole("status").filter({hasText:"1199 досиета · "+v20Geoms.length+" видими обекта"}).waitFor();
+  assert.equal(await results.locator("option").count(),100);assert.ok(registryReads>0);
+  await search.fill("DOS-0");assert.equal(await results.locator("option").count(),1);await results.selectOption("MOSV-1");await title.waitFor();
+  assert.ok(await panel.locator("a[href='https://example.com/official-document']").count()>0);assert.ok(await p.evaluate(()=>lastFit.length>0));
+  const only=p.locator("#veRegistryOnlySelected");await only.check();await shown(f=>f.length===3&&f.every(x=>x.properties.project_id==="MOSV-1"));await only.uncheck();await total(v20Geoms.length);
+  const box=name=>panel.getByRole("checkbox",{name});
+  for(const [name,kinds] of [[/convex hull/,["hull"]],[/Имоти по документи/,["parcel","associated_parcel"]],[/Позиции на ВГ/,["position","centroid","reference"]]]){
+   await box(name).uncheck();await total(v20Geoms.length-v20Count(kinds));await box(name).check();await total(v20Geoms.length);
+  }
+  await box(/До 2020/).uncheck();await shown(f=>f.length>0&&f.every(x=>x.properties.period==="new"));await box(/До 2020/).check();
+  await box(/От 2021/).uncheck();await shown(f=>f.length>0&&f.every(x=>x.properties.period==="historical"));await box(/От 2021/).check();
+  // Only historical records with an ongoing status: projects 1-10, never the new ones with the same status.
+  await p.locator("#veRegistryHistoricalOngoing").check();await shown(f=>new Set(f.map(x=>x.properties.project_id)).size===10&&f.every(x=>x.properties.period==="historical"));await p.locator("#veRegistryHistoricalOngoing").uncheck();await total(v20Geoms.length);
+  await p.evaluate(()=>document.documentElement.lang="en");await panel.getByText("Wind projects from registers · V20",{exact:true}).waitFor();await panel.getByText("Investor",{exact:true}).waitFor();assert.equal(await search.inputValue(),"DOS-0");assert.equal(await results.inputValue(),"MOSV-1");
+  await p.evaluate(()=>document.documentElement.lang="bg");await panel.getByText("Вятърни проекти от регистрите · V20",{exact:true}).waitFor();assert.equal(await results.inputValue(),"MOSV-1");
+  // Overlapping hits: the documented position wins, the other project stays selectable.
+  await p.evaluate(()=>window.registryHit=[{project_id:"MOSV-1",kind:"centroid"},{project_id:"MOSV-2",kind:"position"}]);const rbox=await p.locator("#canvas").boundingBox();await p.mouse.click(rbox.x+25,rbox.y+25);await p.evaluate(()=>window.registryHit=null);
+  const popup=p.locator(".mock-history-popup").filter({hasText:"Припокриващи се проекти"});await popup.locator("strong").getByText("Synthetic project 2",{exact:true}).waitFor();
+  await popup.getByText("Загубило правно действие (публикувана справка на РИОСВ)",{exact:true}).waitFor();
+  await popup.locator("select").selectOption("MOSV-1");await popup.getByText("Центроид на имот – не позиция на ВГ.",{exact:true}).waitFor();assert.ok(await popup.locator("a[href='https://example.com/official-document']").count()>0);
+  await search.fill("DOS-99");await results.selectOption("MOSV-100");await only.check();await shown(f=>f.length===1&&f[0].properties.kind==="reference");await only.uncheck();
+  await toggle.uncheck();assert.equal(await p.evaluate(()=>!!fakeMap.getSource("ve-private-register-v20")),false);await toggle.check();await total(v20Geoms.length);
+  assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-private-register-v20")),false);
+  console.log("PASS: owner-only V20 register, tampered shard refusal, 100 project records, period/type/ongoing filters, search, source links, overlapping popup, language switch and no public exposure.");
   await p2.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p2);
   await p.getByRole("button",{name:"Заключи редактирането",exact:true}).click();await assertLocked(p);
   assert.equal(await guest.evaluate(()=>!!fakeMap.getSource("ve-wind-parcels")),true);
