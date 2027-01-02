@@ -315,6 +315,9 @@ const server=http.createServer((req,res)=>{if(req.url.startsWith('/?')){res.writ
    return route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify(body)});});
   await page.goto('http://127.0.0.1:'+server.address().port+'/?private=1');await page.waitForFunction(()=>window.realReady&&m.isSourceLoaded('ve-ne-cadastre'));
   await page.locator('input[type=password]').fill('github_pat_browser_fixture');await page.getByRole('button',{name:'Отключи редактирането',exact:true}).click();await page.getByText('Правото за запис в личния слой е потвърдено.',{exact:true}).waitFor();assert.equal(await page.locator('#vePrivateBirdGPS').count(),1);
+  const pvTick=()=>page.evaluate(()=>{document.querySelector('#veWindParcelsCategory-pv').click();return ['ve-wind-parcels-fill','ve-wind-parcels-line'].map(id=>m.getFilter(id)?.[2]?.[1]);});
+  for(const keys of await pvTick())assert.deepEqual(keys,['turbine','substation','prepared','review']);
+  for(const keys of await pvTick())assert.deepEqual(keys,['turbine','substation','prepared','pv','review']);
   const click=async(index,shift=false)=>{const pt=await page.evaluate(i=>{const p=m.project([i===1?25:25.008,42]),r=m.getCanvas().getBoundingClientRect();return [p.x+r.left,p.y+r.top];},index);if(shift)await page.keyboard.down('Shift');try{await page.mouse.click(...pt);}finally{if(shift)await page.keyboard.up('Shift');}};
   const expectCount=async(n)=>{await page.getByText(n+' · Избрани кадастрални имоти',{exact:true}).waitFor();assert.equal(await page.locator('.maplibregl-popup').count(),0);assert.ok(await page.evaluate(()=>!!m.getSource('ve-wind-parcels-selection')&&!!m.getLayer('ve-wind-parcels-selection-line')));};
   assert.equal(await page.evaluate(()=>m.boxZoom.isEnabled()),false);await click(1);await expectCount(1);await click(2,true);await expectCount(2);await click(1,true);await expectCount(1);await click(2,true);assert.equal(await page.locator('#veWindBoxResult').count(),0);

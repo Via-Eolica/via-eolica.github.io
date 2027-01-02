@@ -10,7 +10,7 @@ const html=`<!DOCTYPE html><html lang="bg"><div id="panel"></div><div id="popup"
 const sources=new Map(),layers=new Map(),handlers={};
 window.lastFit=null;window.maplibregl={LngLatBounds:class {constructor(){this.points=[];}extend(c){this.points.push(c);return this;}},Popup:class {constructor(){this.el=document.createElement("div");this.el.className="mock-history-popup";this.el.style.cssText="position:fixed;left:480px;top:15px;z-index:5000;background:white;max-width:350px";}setLngLat(xy){this.xy=xy;return this;}setDOMContent(el){this.el.replaceChildren(el);return this;}addTo(){document.body.append(this.el);return this;}on(event,fn){this.closed=fn;return this;}remove(){this.el.remove();this.closed?.();return this;}}};
 window.historyHit=null;window.registryHit=null;window.markedHit=null;window.normalClicks=0;document.querySelector("#canvas").addEventListener("click",()=>window.normalClicks++);
-window.boxZoomEnabled=true;window.fakeMap={fitBounds:bounds=>{window.lastFit=bounds.points;},boxZoom:{isEnabled:()=>window.boxZoomEnabled,disable:()=>window.boxZoomEnabled=false,enable:()=>window.boxZoomEnabled=true},getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:opts?.layers?.includes("ve-private-register-v20-position")&&window.registryHit?window.registryHit.map(properties=>({properties})):opts?.layers?.includes("ve-wind-parcels-fill")&&window.markedHit?[{properties:{cadnum:window.markedHit}}]:[]};
+window.boxZoomEnabled=true;window.fakeMap={fitBounds:bounds=>{window.lastFit=bounds.points;},boxZoom:{isEnabled:()=>window.boxZoomEnabled,disable:()=>window.boxZoomEnabled=false,enable:()=>window.boxZoomEnabled=true},getCanvas:()=>document.querySelector("#canvas"),unproject:()=>({lng:25.12345,lat:42.54321}),getCanvasContainer:()=>document.querySelector("#canvas"),getSource:id=>sources.get(id),getLayer:id=>layers.get(id),addSource:(id,o)=>sources.set(id,{...o,setData(d){this.data=d}}),addLayer:l=>layers.set(l.id,l),removeLayer:id=>layers.delete(id),removeSource:id=>sources.delete(id),getStyle:()=>({layers:[...layers.values()]}),setLayoutProperty:(id,k,v)=>{layers.get(id).layout[k]=v},setFilter:(id,f)=>{layers.get(id).filter=f},on:(name,fn)=>handlers[name]=fn,queryRenderedFeatures:(point,opts)=>opts?.layers?.includes("ve-private-history-2013-points")&&window.historyHit?[{properties:{record_id:window.historyHit}}]:opts?.layers?.includes("ve-private-register-v20-position")&&window.registryHit?window.registryHit.map(properties=>({properties})):opts?.layers?.includes("ve-wind-parcels-fill")&&window.markedHit?[{properties:{cadnum:window.markedHit}}]:[]};
 window.synthetic={type:"Feature",geometry:{type:"Polygon",coordinates:[[[25,42],[25.01,42],[25.01,42.01],[25,42]]]},properties:{cadnum:"12345.1.1",scope_ekatte:"12345",AREA:1234}};
 window.openParcel=(exact=true)=>{{const box=window.veWindParcels?.popupContent("12345.1.1",exact?synthetic:null,{province:"Тест",municipality:"Тест",land:"Тест"},"a".repeat(40));document.querySelector("#popup").replaceChildren(...(box?[box]:[]));}};
 const controller=window.veWindParcelsMount(fakeMap,document.querySelector("#panel"));
@@ -138,6 +138,19 @@ const server=http.createServer((req,res)=>{
   assert.equal(await guest.evaluate(()=>fakeMap.getSource("ve-wind-parcels").data.features.length),0);assert.equal(publishedData.features.length,0);synchronize();
   await refreshGuest(1);assert.equal(await guest.evaluate(()=>fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status),"turbine");
   await guest.evaluate(()=>openParcel(true));assert.equal(await guest.locator("#popup select,#popup button").count(),0);assert.ok((await guest.locator("#popup").innerText()).includes("Устроен за ветрогенератор"));
+  // Each category is ticked on and off by itself; the map keeps one fill and one line layer.
+  const shownCategories=page=>page.evaluate(()=>["ve-wind-parcels-fill","ve-wind-parcels-line"].map(id=>fakeMap.getLayer(id).filter[2][1]));
+  const tick=(page,key)=>page.evaluate(k=>document.querySelector('#veWindParcelsPanel input[data-category="'+k+'"]').click(),key);
+  assert.equal(await guest.locator("#veWindParcelsPanel input[data-category]").count(),4);assert.equal(await p.locator("#veWindParcelsPanel input[data-category]").count(),5);
+  await tick(guest,"turbine");
+  for(const keys of await shownCategories(guest))assert.deepEqual(keys,["substation","prepared","pv"]);
+  assert.equal(await guest.evaluate(()=>veWindParcels.legend().entries.length),3);
+  for(const key of ["substation","prepared","pv"])await tick(guest,key);assert.equal(await guest.evaluate(()=>veWindParcels.legend()),null);
+  for(const key of ["substation","prepared","pv"])await tick(guest,key);
+  await guest.evaluate(()=>openParcel(true));assert.equal(await guest.locator("#popup .ve-wind-parcels-public-popup").count(),0);
+  await tick(guest,"turbine");
+  for(const keys of await shownCategories(guest))assert.deepEqual(keys,["turbine","substation","prepared","pv"]);
+  await guest.evaluate(()=>openParcel(true));
 
   assert.deepEqual(data.features[0].geometry,await p.evaluate(()=>synthetic.geometry));
   assert.equal(await p.locator("#veWindParcelsToggle").isChecked(),true);
@@ -149,8 +162,13 @@ const server=http.createServer((req,res)=>{
   const p2=await getPage();await assertLocked(p2);await login(p2);await p2.getByText("Правото за запис в личния слой е потвърдено.",{exact:true}).waitFor();
   await p2.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="turbine");
   await p2.evaluate(()=>openParcel(false));assert.equal(await p2.locator("#popup select").inputValue(),"turbine");
+  await tick(p,"substation");
+  for(const keys of await shownCategories(p))assert.ok(!keys.includes("substation"));
+  assert.ok(!(await p.evaluate(()=>veWindParcels.legend().entries.some(e=>e.label==="Устроен за подстанция"))));
   await p.locator("#popup select").selectOption("substation");await p.locator("#popup button").filter({hasText:"Запази"}).click();
   await p.waitForFunction(()=>window.fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
+  assert.equal(await p.locator('#veWindParcelsPanel input[data-category="substation"]').isChecked(),true);
+  for(const keys of await shownCategories(p))assert.ok(keys.includes("substation"));
   synchronize();await guest.bringToFront();await guest.evaluate(()=>{window.publicTimeOffset+=31000;window.dispatchEvent(new Event("focus"));});
   await guest.waitForFunction(()=>fakeMap.getSource("ve-wind-parcels").data.features[0].properties.wind_status==="substation");
   await guest.getByText("Устроен за подстанция",{exact:true}).last().waitFor();

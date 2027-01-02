@@ -1554,6 +1554,21 @@ const MSG={
 
 };
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+// One tick per category; they only filter the single parcel layer on the map.
+function categoryToggles(keys,onChange){
+ const hidden=new Set(),boxes=new Map(),element=node("div");element.style.cssText="display:grid;gap:2px;margin:8px 0";
+ for(const key of keys){
+  const info=CATEGORIES[key],row=node("label"),box=node("input"),sw=node("span");
+  row.style.cssText="display:flex;align-items:center;gap:6px;min-height:28px";box.type="checkbox";box.id="veWindParcelsCategory-"+key;box.checked=true;box.dataset.category=key;
+  box.onchange=()=>{if(box.checked)hidden.delete(key);else hidden.add(key);onChange();};
+  sw.style.cssText="display:inline-block;width:15px;height:12px;flex-shrink:0;border:1px solid "+info.color+";background:"+info.color;sw.setAttribute("aria-hidden","true");
+  row.append(box,sw,node("span",info.bg));element.append(row);boxes.set(key,box);
+ }
+ const visible=()=>keys.filter(key=>!hidden.has(key));
+ return {element,visible,isHidden:key=>hidden.has(key),
+  filter:()=>["in",["get","wind_status"],["literal",visible()]],
+  show(key){if(!hidden.delete(key))return;boxes.get(key).checked=true;onChange();}};
+}
 // Public UI has no password field, editor controls, selection or write path.
 function mountPublic(m,host){
  if(root.veWindParcels)return root.veWindParcels;
@@ -1563,12 +1578,12 @@ function mountPublic(m,host){
  const details=node("details");details.append(node("summary",TITLE));section.append(details);
  const toggle=node("input");toggle.type="checkbox";toggle.id="veWindParcelsToggle";toggle.checked=true;
  const label=node("label");label.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";label.append(toggle,node("span","Покажи класифицираните имоти"));details.append(label);
- const legend=node("div");legend.style.cssText="display:grid;gap:5px;margin:8px 0";
- for(const info of PUBLIC_CATEGORIES){const row=node("div"),sw=node("span");row.style.cssText="display:flex;align-items:center;gap:6px";sw.style.cssText="display:inline-block;width:15px;height:12px;flex-shrink:0;border:1px solid "+info.color+";background:"+info.color;sw.setAttribute("aria-hidden","true");row.append(sw,node("span",info.bg));legend.append(row);}
+ const categories=categoryToggles(Object.keys(CATEGORIES).filter(k=>k!=="review"),()=>applyVisibility());
+ const legend=categories.element;
  const status=node("small");status.setAttribute("role","status");status.style.display="block";
  const note=node("small","Ръчно въведен статус във Via Eolica — не е официален атрибут на кадастъра.");note.style.display="block";details.append(legend,status,note);host.append(section);
  function applyVisibility(){
-  for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility",loaded&&toggle.checked?"visible":"none");
+  for(const id of [FILL,LINE])if(m.getLayer(id)){m.setFilter(id,categories.filter());m.setLayoutProperty(id,"visibility",loaded&&toggle.checked?"visible":"none");}
   root.veRefreshMapLegend?.();
  }
  function ensure(){
@@ -1599,9 +1614,9 @@ function mountPublic(m,host){
   editor:false,
   hit(point){if(!loaded||!toggle.checked||!m.getLayer(FILL))return null;try{return m.queryRenderedFeatures(point,{layers:[FILL]})[0]||null;}catch(_){return null;}},
   isHit:f=>loaded&&toggle.checked&&(f?.layer?.id===FILL||f?.source===SOURCE),
-  popupContent(id){if(!loaded||!toggle.checked)return null;const f=at(collection,id);if(!f)return null;const box=node("div");box.className="ve-wind-parcels-public-popup";box.dataset.cadnum=id;box.style.cssText="display:grid;gap:6px;border-top:1px solid #8885;margin:8px 0;padding-top:8px";box.append(node("strong","Статус във Via Eolica"),node("span",CATEGORIES[f.properties.wind_status].bg));return box;},
+  popupContent(id){if(!loaded||!toggle.checked)return null;const f=at(collection,id);if(!f||categories.isHidden(f.properties.wind_status))return null;const box=node("div");box.className="ve-wind-parcels-public-popup";box.dataset.cadnum=id;box.style.cssText="display:grid;gap:6px;border-top:1px solid #8885;margin:8px 0;padding-top:8px";box.append(node("strong","Статус във Via Eolica"),node("span",CATEGORIES[f.properties.wind_status].bg));return box;},
   reset(){toggle.checked=false;applyVisibility();},
-  legend:()=>loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:PUBLIC_CATEGORIES.map(x=>({label:x.bg,background:x.color}))}:null
+  legend:()=>loaded&&toggle.checked&&categories.visible().length?{id:"wind-parcels",title:TITLE,entries:categories.visible().map(k=>({label:CATEGORIES[k].bg,background:CATEGORIES[k].color}))}:null
  };
  root.addEventListener("focus",()=>{if(!document.hidden)reload();});
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)reload();});
@@ -1619,8 +1634,8 @@ function mount(m,host){
  const details=node("details");details.open=true;details.append(node("summary",TITLE));section.append(details);
  const toggle=node("input");toggle.type="checkbox";toggle.id="veWindParcelsToggle";
  const toggleLabel=node("label");toggleLabel.style.cssText="display:flex;align-items:center;gap:6px;margin:6px 0";toggleLabel.append(toggle,node("span","Покажи класифицираните имоти"));details.append(toggleLabel);
- const legend=node("div");legend.style.cssText="display:grid;gap:5px;margin:8px 0";
- for(const info of Object.values(CATEGORIES)){const row=node("div"),sw=node("span");row.style.cssText="display:flex;align-items:center;gap:6px";sw.style.cssText="display:inline-block;width:15px;height:12px;flex-shrink:0;border:1px solid "+info.color+";background:"+info.color;sw.setAttribute("aria-hidden","true");row.append(sw,node("span",info.bg));legend.append(row);}
+ const categories=categoryToggles(Object.keys(CATEGORIES),()=>applyVisibility());
+ const legend=categories.element;
  details.append(legend);
  const status=node("div","Зареждане на личния слой…");status.setAttribute("role","status");status.style.cssText="font-size:12px;overflow-wrap:anywhere;margin:5px 0";details.append(status);
  const syncStatus=node("small");syncStatus.setAttribute("role","status");syncStatus.style.cssText="display:block;margin:5px 0";details.append(syncStatus);
@@ -1677,7 +1692,7 @@ function mount(m,host){
  }
  cancelButton.onclick=()=>{const url=new URL(root.location.href);url.searchParams.delete("private");root.location.replace(url.href);};
  function applyVisibility(){
-  for(const id of [FILL,LINE])if(m.getLayer(id))m.setLayoutProperty(id,"visibility",token&&loaded&&toggle.checked?"visible":"none");
+  for(const id of [FILL,LINE])if(m.getLayer(id)){m.setFilter(id,categories.filter());m.setLayoutProperty(id,"visibility",token&&loaded&&toggle.checked?"visible":"none");}
   root.veRefreshMapLegend?.();
  }
  function ensure(){
@@ -1826,7 +1841,7 @@ function mount(m,host){
    saving=true;++generation;renderAuth();emit();select.disabled=saveButton.disabled=cancel.disabled=attributes.disabled=true;feedback.textContent="Записване в личния слой…";say("Записване в личния слой…");
    try{
     const result=await service.saveMany(authToken,changes);if(token!==authToken)return;
-    setData(result);cancelBox();toggle.checked=true;applyVisibility();say("Избраните имоти са записани в личния слой.");
+    setData(result);cancelBox();toggle.checked=true;categories.show(category);applyVisibility();say("Избраните имоти са записани в личния слой.");
    }catch(e){
     if(token!==authToken)return;
     if(expired(e))clearSession(errorText(e));
@@ -1967,7 +1982,7 @@ function mount(m,host){
    catch(e){feedback.textContent=errorText(e);return;}
    saving=true;++generation;renderAuth();emit();feedback.textContent="Записване в личния слой…";
    try{
-    const result=await service.save(authToken,id,old,record);setData(result);dirty=false;toggle.checked=true;applyVisibility();say("Промяната е записана в личния слой.");feedback.textContent="Промяната е записана в личния слой.";
+    const result=await service.save(authToken,id,old,record);setData(result);dirty=false;toggle.checked=true;if(record)categories.show(record.properties.wind_status);applyVisibility();say("Промяната е записана в личния слой.");feedback.textContent="Промяната е записана в личния слой.";
    }catch(e){
     if(expired(e))clearSession(errorText(e));
     else{if(e.code==="changed"||e.code==="conflict"){try{setData(await service.read(authToken));}catch(err){if(expired(err))clearSession(errorText(err));}}
@@ -1978,7 +1993,7 @@ function mount(m,host){
  }
  const safeEnsure=()=>{try{ensure();}catch(_){}};
  m.on("style.load",safeEnsure);m.on("idle",()=>{if(!m.getLayer(FILL))safeEnsure();});
- root.veWindParcels={editor:true,hit,isHit,popupContent,handleParcelClick,setBoxSelector(selector){boxSelector=selector;},invalidateBoxSelection,isBoxSelecting:()=>!!drag,reset(){cancelBox();toggle.checked=false;applyVisibility();historyEditor?.reset();registryEditor?.reset();birdGpsEditor?.reset();},legend:()=>token&&loaded&&toggle.checked?{id:"wind-parcels",title:TITLE,entries:Object.values(CATEGORIES).map(x=>({label:x.bg,background:x.color}))}:null};
+ root.veWindParcels={editor:true,hit,isHit,popupContent,handleParcelClick,setBoxSelector(selector){boxSelector=selector;},invalidateBoxSelection,isBoxSelecting:()=>!!drag,reset(){cancelBox();toggle.checked=false;applyVisibility();historyEditor?.reset();registryEditor?.reset();birdGpsEditor?.reset();},legend:()=>token&&loaded&&toggle.checked&&categories.visible().length?{id:"wind-parcels",title:TITLE,entries:categories.visible().map(k=>({label:CATEGORIES[k].bg,background:CATEGORIES[k].color}))}:null};
  root.addEventListener("focus",()=>{if(token&&!document.hidden)reload();});
  // A back/forward-cached page must never resurrect an unlocked private session.
  root.addEventListener("pagehide",()=>{if(token)clearSession();});

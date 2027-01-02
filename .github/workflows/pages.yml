@@ -541,7 +541,7 @@ jobs:
           s=re.sub(r'shared-view\.js\?v=[^"\s]+','shared-view.js?v=wind-parcels-public-7',s)
           tag='<script src="regional-cadastre.js?v=click-selection-2" defer></script>'
           assert s.count(tag)==1
-          s=s.replace(tag,'<script src="wind-parcels.js?v=click-selection-2" defer></script>\n'+tag)
+          s=s.replace(tag,'<script src="wind-parcels.js?v=category-toggles-1" defer></script>\n'+tag)
           p.write_text(s,encoding="utf-8")
           PYMAP
       - name: Verify real MapLibre cadastral canvas clicks before publication
