@@ -243,7 +243,7 @@ window.veCreateCanopyLandscape=function(map,visible,onBusy){
    geos=Object.fromEntries(["near","mid","far"].map(lod=>[lod,[0,1,2,3].map(type=>crown(type,lod))]));
    ambient=new T.HemisphereLight(0xe4f0ff,0xa69b7f,1.3);sun=new T.DirectionalLight(0xfff1d5,1.6);scene.add(ambient,sun);
    renderer=new T.WebGLRenderer({canvas:m.getCanvas(),context:gl});renderer.autoClear=false;setOpacity(opacity);
-   worker=new Worker("canopy-landscape-worker.js?v=9");
+   worker=new Worker("canopy-landscape-worker.js?v=10");
    worker.onmessage=e=>{const job=pending.get(e.data.id);if(!job)return;pending.delete(e.data.id);if(e.data.error){errors++;console.warn("Via Eolica CHM data",e.data.error);notify();finish();return;}cacheMesh(job.key,e.data.mesh);queue.push({job,mesh:e.data.mesh});orderQueue();scheduleDrain();};
    worker.onerror=e=>{console.warn("Via Eolica CHM worker",e.message);errors+=pending.size;pending.clear();finish();};
   },

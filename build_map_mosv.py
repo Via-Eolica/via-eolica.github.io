@@ -490,12 +490,10 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node","tests/canopy-height.cjs"],check=True)
     subprocess.run(["node","tests/canopy-landscape.cjs"],check=True)
     subprocess.run(["node","tests/canopy-streaming.cjs"],check=True)
-    from scripts.stage_dlt_fallback import stage as stage_dlt_fallback
-    stage_dlt_fallback(dest)
     for name in ("canopy-landscape-core.js","canopy-landscape-worker.js","canopy-landscape-layer.js"):
         subprocess.run(["node","--check",name],check=True)
         shutil.copy2(name,dest/name)
-    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=9" defer></script>\n<script src="canopy-landscape-layer.js?v=15" defer></script>\n</body>',1)
+    s=s.replace("</body>",'<script src="canopy-landscape-core.js?v=9" defer></script>\n<script src="canopy-landscape-layer.js?v=16" defer></script>\n</body>',1)
     shutil.copy2("canopy-height.js",dest/"canopy-height.js")
     s=s.replace("</body>",'<script src="canopy-height.js?v=25" defer></script>\n</body>',1)
     subprocess.run(["node","--check","canopy-loading.js"],check=True)
