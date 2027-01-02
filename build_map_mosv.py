@@ -410,6 +410,19 @@ with tempfile.TemporaryDirectory() as tmp:
     existing_catalog=extract_turbines(dest/"obstacles",data_dir/"wind-existing.geojson")
     partition_audited_turbines(existing_catalog,Path("data/wind-osm-audit.json"),data_dir/"wind-existing.geojson",data_dir/"wind-removed-or-unbuilt.geojson")
     shutil.copy2("data/wind-projects.geojson",data_dir/"wind-projects.geojson")
+    # The top-left weather chip shows the wind at turbine height (120 m).
+    chip_start = "  var ws = c.wind_speed_10m, wd = c.wind_direction_10m, hsfx = '';\n"
+    chip_end = "  var nm = wxShortName(wxNameHere()); // short form in the chip"
+    assert s.count(chip_start) == 1 and s.count(chip_end) == 1
+    chip_wind = chip_start + """  if (wxData.hourly){
+    var whr = window.wxWindState && window.wxWindState.on && window.wxFcState ? window.wxFcState.hour : 0;
+    var sk = wxData.hourly.wind_speed_120m, dk = wxData.hourly.wind_direction_120m;
+    var widx = wxNowHourIdx() + whr;
+    if (widx >= 0 && sk && dk && widx < sk.length && Number.isFinite(sk[widx])){ ws = sk[widx]; wd = dk[widx];
+      hsfx = ' (120m)' + (whr > 0 ? ' +' + whr + (wxLang() === 'en' ? 'h' : 'ч') : ''); }
+  }
+"""
+    s = s[:s.index(chip_start)] + chip_wind + s[s.index(chip_end):]
     # Share the weather chip's local 120 m forecast without duplicate requests.
     wx_hook = "function wxFetch(){"
     assert wx_hook in s
